@@ -1246,9 +1246,36 @@ textes (aucun débordement nouveau) ; code-barres relu (Code 128), QR de la pré
    saisie sur un poste) et le 423 affichent désormais le `msg` du serveur, rien n'est supprimé. Aucune nouvelle route
    (`vente-saisie/signal` non implémentée, comme demandé).
 
-Point à confirmer côté serveur, sans nouvelle demande : le refus 423 doit rester **avant** la mémoire des réponses par
-`X-Client-Ref` (un 423 ne doit pas être mémorisé sous la clé, sinon le renvoi après correction rendrait encore 423) —
-c'est ce que dit la transmission (« rejouée après déblocage sans doublon grâce à X-Client-Ref »).
+Point à confirmer côté serveur : le refus 423 doit rester **avant** la mémoire des réponses par `X-Client-Ref`.
+**Vérifié le 25/11** dans `plan/24112026` (2671ca6) : `filter/HorlogeBlocageFilter` refuse par `abortWith` avant la
+méthode de la ressource, donc avant tout enregistrement de la clé ; le renvoi après correction est réellement traité.
+
+### Demande 73 — Refus 423 : message propre aux applications (P3)
+
+**Constat.** Le `msg` du 423 (`HorlogeBlocageFilter.refus`) est : « Opération refusée : l'heure du serveur est fausse.
+Faites « Mettre à jour » ou appelez l'administrateur pour remettre l'heure dans Windows. » Le bouton « Mettre à jour »
+n'existe que sur le web : sur un terminal, une tablette ou un téléphone, la consigne est fausse. Les applications
+affichent le `msg` tel quel (transmission du 24/11), elles ne doivent pas le réécrire.
+
+**Demande.** Ajouter au corps du 423 un champ **`msgAppli`**, sans rien changer d'autre (`success`, `horlogeBloquee` et
+`msg` inchangés pour le web) :
+
+```json
+{"success": false, "horlogeBloquee": true,
+ "msg": "Opération refusée : l'heure du serveur est fausse. Faites « Mettre à jour » ou appelez l'administrateur pour remettre l'heure dans Windows.",
+ "msgAppli": "Opération refusée : l'heure du serveur Prestige est fausse. Demandez à l'administrateur de la remettre à l'heure."}
+```
+
+- Texte libre côté serveur, mais **sans** action propre au web (« Mettre à jour », fenêtre, menu) ni cause, écart ou nom.
+- Un champ plutôt qu'une détection de l'application (en-tête, `User-Agent`) : aucune règle fragile, le web n'est pas
+  touché, et un ancien serveur sans le champ reste compris.
+- Côté applications (Mobile, PrestigePOS, Prestige Pointage, Inventaire, Pharmacien) : `msgAppli` affiché s'il est
+  présent et non vide, sinon `msg` comme aujourd'hui. Chaque application ajoute déjà son propre contexte (« Pointage
+  gardé sur le terminal… », « N saisies en attente d'envoi. », etc.).
+- Tests attendus côté serveur : `refus(true, "POST", …)` contient `msgAppli` ; lectures, `v1/user/auth*`, `logout` et
+  `v1/horloge/*` toujours permis ; `msg` inchangé.
+
+Réponse attendue : branche et commit, texte exact retenu.
 
 ---
 
@@ -1282,5 +1309,6 @@ c'est ce que dit la transmission (« rejouée après déblocage sans doublon gr�
 | 66 | Taux des organismes plafonnés à 100 % au total (`CreditLigne.tauxAffiches`) aussi sur le ticket de prévente (`TicketPrevente.lignes`) et le ticket client combiné (`TicketCombine`), images comprises : 80 % + 30 % → 80 % + 20 % | Mobile, PrestigePOS | P2 |
 | 69 | Réédition des ventes de chaque terminal : NON ÉMISE (`GET v1/ventestats` avec `poste`, et la route image, suffisent) | Mobile, PrestigePOS | — |
 | 70 | Image du ticket en 58 mm : textes normaux d'au moins 2 points d'imprimante (9 points minimum, ou trait doublé d'un point, ou police non « Narrow ») dans `RenduTicket.imageImprimante` ; noir pur, code-barres et QR inchangés | Mobile, PrestigePOS | P2 |
+| 73 | Refus 423 (heure du serveur fausse) : champ `msgAppli` sans « Mettre à jour » (propre au web), `msg` inchangé | Mobile, PrestigePOS, Prestige Pointage, Inventaire, Pharmacien | P3 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.
