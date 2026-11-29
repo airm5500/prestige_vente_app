@@ -18,6 +18,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
+import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
 import 'package:prestige_vente_app/serveur/panne_serveur.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
 
@@ -142,8 +143,11 @@ String isoLocal(DateTime t) {
   return '${t.year.toString().padLeft(4, '0')}-${d2(t.month)}-${d2(t.day)}T${d2(t.hour)}:${d2(t.minute)}:${d2(t.second)}';
 }
 
-/// Message d'une réponse Prestige (`message`, sinon `msg`).
+/// Message d'une réponse Prestige (`message`, sinon `msg`). 5.6.1 (demande 73) : refus « heure du serveur fausse »
+/// (`horlogeBloquee`) : `msgAppli` s'il est présent et non vide, sinon `msg` ([messageHorlogeDuCorps]).
 String messageRh(Map<String, dynamic>? b, String defaut) {
+  final h = messageHorlogeDuCorps(b);
+  if (h != null) return h;
   final m = '${b?['message'] ?? b?['msg'] ?? ''}'.trim();
   return m.isEmpty ? defaut : m;
 }

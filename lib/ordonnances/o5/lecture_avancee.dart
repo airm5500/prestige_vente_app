@@ -21,6 +21,7 @@ import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
 import 'package:prestige_vente_app/horsligne/routes_app_vente.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
 import 'package:prestige_vente_app/serveur/panne_serveur.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
 
@@ -242,6 +243,9 @@ class LectureAvancee {
     if (enCours.value) return const ResultatLectureAvancee(erreur: 'Une lecture avancée est déjà en cours.');
     enCours.value = true;
     ResultatLectureAvancee res;
+    // 5.6.1 (demande 73) : refus « heure du serveur fausse » (423) : `msgAppli` affiché (sinon `msg`), journal par sa
+    // catégorie seulement (jamais le message du serveur).
+    String? horloge;
     try {
       final r = await s.lire(jpeg);
       final b = r.body;
@@ -252,7 +256,8 @@ class LectureAvancee {
           quotaRestant: b['quotaRestant'] is num ? (b['quotaRestant'] as num).toInt() : null,
         );
       } else {
-        final msg = b is Map && b['msg'] != null ? '${b['msg']}' : null;
+        horloge = horlogeBloqueeDe(r.status, b);
+        final msg = horloge ?? (b is Map && b['msg'] != null ? '${b['msg']}' : null);
         res = ResultatLectureAvancee(
           erreur: switch (r.status) {
             401 || 403 => 'Session expirée : reconnectez-vous.',
@@ -280,7 +285,7 @@ class LectureAvancee {
       resultat: ResultatJournal.info,
       motif: res.ok
           ? 'image ${_taille(jpeg.length)}, ${res.lignes.length} médicament(s) lu(s)$cout'
-          : 'image ${_taille(jpeg.length)}, échec : ${res.erreur}',
+          : 'image ${_taille(jpeg.length)}, échec : ${horloge != null ? motifJournalHorloge : res.erreur}',
     );
     return res;
   }

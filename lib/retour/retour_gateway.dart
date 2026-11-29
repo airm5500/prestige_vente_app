@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
 import 'package:prestige_vente_app/reception/reception_models.dart';
 import 'package:prestige_vente_app/retour/retour_models.dart';
+import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
 import 'package:prestige_vente_app/serveur/panne_serveur.dart';
 
 abstract class RetourGateway {
@@ -58,6 +59,9 @@ class DioRetourGateway implements RetourGateway {
       final r = e.response;
       final panne = panneDe(e);
       if (panne != null) return MessagesServeur.message(panne);
+      // 5.6.1 (demande 73) : heure du serveur fausse (423) : `msgAppli` s'il est présent et non vide, sinon `msg`.
+      final horloge = horlogeBloqueeDe(r?.statusCode, r?.data);
+      if (horloge != null) return horloge;
       if (r?.data is Map && (r!.data as Map)['msg'] != null) return '${(r.data as Map)['msg']}';
       if (r != null) return 'Erreur du serveur (${r.statusCode}). Le produit appartient-il bien à ce BL ?';
       return MessagesServeur.injoignable;

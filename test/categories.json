@@ -282,6 +282,11 @@
     "test/reserve_560_integration_test.dart": "integration",
     "test/reserve_560_ergonomie_test.dart": "ergonomie",
     "test/performance/reserve_560_perf_test.dart": "performance",
-    "test/reseau/reserve_560_reseau_test.dart": "reseau"
+    "test/reseau/reserve_560_reseau_test.dart": "reseau",
+    "test/horloge_msg_appli_test.dart": "unitaires",
+    "test/horloge_msg_appli_integration_test.dart": "integration",
+    "test/prestigepointage/horloge_borne_msg_appli_test.dart": "integration",
+    "test/reserve_561_ecrans_test.dart": "ecrans",
+    "test/reserve_561_integration_test.dart": "integration"
   }
 }

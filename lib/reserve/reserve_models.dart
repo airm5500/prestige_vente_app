@@ -103,7 +103,8 @@ class ArticleReserve {
 }
 
 /// 5.6.0 (demande 74) : noms acceptés pour le code géographique de la réserve (le premier est celui demandé au serveur :
-/// la colonne `t_famille.str_CODE_GEO_ARTICLE_RESERVE`, migration V6.9.78).
+/// la colonne `t_famille.str_CODE_GEO_ARTICLE_RESERVE`, migration V6.9.78). 5.6.1 : livré sous ce premier nom
+/// (integration 936be80, GET v1/reserve/articles et lignes des suggestions ; trim, "" si vide).
 const clesEmplacementReserve = ['str_CODE_GEO_ARTICLE_RESERVE', 'str_CODE_GEO_RESERVE', 'code_geo_reserve'];
 
 /// Code géographique de la réserve d'une ligne JSON ; null si aucun des champs n'est présent (serveur sans la demande
@@ -116,7 +117,10 @@ String? emplacementReserveDe(Map<String, dynamic> j) {
 }
 
 /// 5.6.0 : emplacement rayon d'une ligne de suggestion (`lg_ZONE_GEO_ID` : libellé de la zone, comme les articles) ;
-/// null si absent (les lignes de suggestion ne le portent pas encore : demande 74).
+/// null si absent (serveur sans la demande 74). 5.6.1 : demande 74 livrée (integration 936be80) : les lignes de
+/// GET {id}, PUT {id}/ouvrir, GET {id}/compte-rendu, PUT {id}/traiter et PUT {id}/reessayer portent `lg_ZONE_GEO_ID`
+/// ("" : pas de zone rayon, rien d'affiché) et `str_CODE_GEO_ARTICLE_RESERVE` ("" : « Réserve : non renseigné ») ;
+/// GET {id}/compte-rendu n'est pas lue par l'application (même forme que la réponse de traiter / reessayer).
 String? emplacementRayonDe(Map<String, dynamic> j) => j.containsKey('lg_ZONE_GEO_ID') ? txt(j['lg_ZONE_GEO_ID']) : null;
 
 /// Page d'articles (`{total, results}`).
