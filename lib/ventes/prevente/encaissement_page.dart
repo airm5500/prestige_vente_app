@@ -8,6 +8,7 @@
 // bouton, la page reste exactement le paiement en un seul mode.
 // Hors ligne ([horsLigneNote]) : espèces seulement (fournies par l'appelant), avertissement en tête,
 // encaissement PROVISOIRE enregistré sur l'appareil ; sans ce paramètre, rien ne change.
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:prestige_vente_app/api/models/payment_method_qr.dart';
@@ -49,6 +50,9 @@ List<TicketReglement>? ticketReglementsOf(EncaissementDone d) => d.reglements.le
         for (final l in d.reglements)
           (mode: l.method.name, montant: l.montant, recu: l.especes ? l.recu : null, rendu: l.especes ? l.monnaie : null),
       ];
+
+/// 5.6.0 : attente maximale des QR statiques avant d'afficher les modes de règlement.
+const Duration attenteQr = Duration(seconds: 6);
 
 /// Monnaie rendue au-delà de laquelle le montant est refusé (erreur de scan), comme avant.
 const int maxMonnaie = maxMonnaieRendue;
@@ -167,6 +171,20 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
 
   /// Dernier montant corrigé (mode, message).
   ({String id, String text})? _correction;
+
+  /// 5.6.0 : zone du mode choisi (QR statique / consigne) et parts « autre mode » du paiement multiple, amenées à
+  /// l'écran dès le choix du mode. Sur un Sunmi 360 dp, avec 4 rangées de modes, le QR tombait SOUS la barre
+  /// « VALIDER » et n'était plus vu (retour du pharmacien du 29/11 : « on ne voit plus le QR code »).
+  final _cleVueMode = GlobalKey(debugLabel: 'encaissement-vue-mode');
+  final Map<String, GlobalKey> _clesParts = {};
+
+  void _montrer(GlobalKey Function() cle) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = cle().currentContext;
+      if (!mounted || c == null) return;
+      Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 220), curve: Curves.easeOut, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    });
+  }
 
   int get _net => widget.summary.montantNet;
 
@@ -332,7 +350,12 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
     });
     final a = _actions;
     final r = await a.paymentMethods();
-    await a.loadQrMethods();
+    // 5.6.0 : les QR (images) sont attendus au plus [attenteQr] : une lecture qui traîne (images lourdes, réseau
+    // lent) ne bloque plus les modes de règlement ; le QR s'affiche dès qu'il arrive (sinon celui de la session).
+    final qr = a.loadQrMethods();
+    var qrLu = false;
+    await qr.then((_) => qrLu = true).timeout(attenteQr, onTimeout: () => false);
+    if (!qrLu) unawaited(qr.then((_) => mounted ? setState(() {}) : null, onError: (_) {}));
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -500,6 +523,8 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
       _syncParts();
       if (_failure?.caisse != true) _failure = null;
     });
+    // 5.6.0 : part du mode ajouté (QR statique, case « Reçu ») rendue visible.
+    if (!estEspeces(m)) _montrer(() => _clesParts.putIfAbsent(m.id, GlobalKey.new));
   }
 
   /// Retour au paiement en un seul mode (comportement d'origine) avec [m].
@@ -1112,7 +1137,7 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
     final l = p.lignes[i];
     final id = l.method.id;
     final qr = _actions.qrFor(id)?.qrCode;
-    return Column(children: [
+    return Column(key: _clesParts.putIfAbsent(id, GlobalKey.new), children: [
       if (qr != null) ...[
         SizedBox(
           key: ValueKey('reglement-qr-$id'),
@@ -1220,10 +1245,14 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
   Widget _tile(PaymentMethod m, {required bool selected}) => _tileAction(m,
       selected: selected,
       key: ValueKey('mode-${m.id}'),
-      onTap: () => setState(() {
-            _selected = m;
-            if (_failure?.caisse != true) _failure = null;
-          }));
+      onTap: () {
+        setState(() {
+          _selected = m;
+          if (_failure?.caisse != true) _failure = null;
+        });
+        // 5.6.0 : QR statique (ou consigne) du mode choisi rendu visible, au-dessus de la barre « VALIDER ».
+        if (m.id != '1') _montrer(() => _cleVueMode);
+      });
 
   Widget _tileAction(PaymentMethod m, {required bool selected, required VoidCallback onTap, Key? key}) => Material(
         color: selected ? const Color(0xFFE3ECF7) : Colors.white,
@@ -1235,11 +1264,13 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
           key: key,
           borderRadius: BorderRadius.circular(14),
           onTap: _busy ? null : onTap,
-          child: SizedBox(
-            height: 74,
+          // 5.6.0 : 74 dp comme avant, plus haut seulement si le libellé (2 lignes, texte agrandi) ne tient pas.
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 74),
+            alignment: Alignment.center,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
                 ModePaiementLogo(modeId: m.id, libelle: m.name, size: 28),
                 const SizedBox(height: 4),
                 Text(m.name,
@@ -1314,6 +1345,7 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
   Widget _otherView(PaymentMethod m) {
     final qr = _actions.qrFor(m.id)?.qrCode;
     return Container(
+      key: _cleVueMode,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: Pal.line)),
       child: Column(children: [

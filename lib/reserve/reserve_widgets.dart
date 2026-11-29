@@ -58,6 +58,63 @@ class StocksLigne extends StatelessWidget {
   }
 }
 
+/// 5.6.0 : texte d'un emplacement (« Réserve : R-03 », « Rayon : A12 ») ; null : rien à afficher (champ absent).
+/// Emplacement réserve envoyé mais vide : « Réserve : non renseigné » (la fiche article ne le porte pas encore).
+String? texteEmplacement(String lieu, String? code) {
+  if (code == null) return null;
+  final c = code.trim();
+  if (c.isEmpty) return lieu == 'Réserve' ? 'Réserve : non renseigné' : null;
+  return '$lieu : $c';
+}
+
+/// 5.6.0 : emplacements (code géographique) du rayon et de la réserve, dans l'ordre du mouvement : d'où partent les
+/// boîtes, puis où elles vont (« Réserve : R-03 → Rayon : A12 » pour Réserve → Rayon). L'emplacement de la réserve
+/// n'apparaît que si le serveur l'envoie (demande 74) ; passe à la ligne sur un écran étroit (Sunmi 360 dp).
+class EmplacementsLigne extends StatelessWidget {
+  final String? rayon;
+  final String? reserve;
+  final SensReserve sens;
+  const EmplacementsLigne({super.key, required this.rayon, required this.reserve, required this.sens});
+
+  @override
+  Widget build(BuildContext context) {
+    final tr = texteEmplacement('Rayon', rayon), tv = texteEmplacement('Réserve', reserve);
+    if (tr == null && tv == null) return const SizedBox.shrink();
+    Widget puce(Key key, String texte, bool source) => Container(
+          key: key,
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            color: source ? const Color(0xFFFFF7E6) : const Color(0xFFEFF4FA),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: source ? const Color(0xFFF5C26B) : const Color(0xFFC9D6E6)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.place_outlined, size: 14, color: Color(0xFF3D4B60)),
+            const SizedBox(width: 3),
+            Flexible(
+              child: Text(texte,
+                  softWrap: true,
+                  style: TextStyle(fontSize: 12.5, fontWeight: source ? FontWeight.w700 : FontWeight.w600, color: Pal.ink)),
+            ),
+          ]),
+        );
+    final versRayon = sens == SensReserve.versRayon;
+    final r = tr == null ? null : puce(const ValueKey('reserve-empl-rayon'), tr, !versRayon);
+    final v = tv == null ? null : puce(const ValueKey('reserve-empl-reserve'), tv, versRayon);
+    final ordre = [if (versRayon) v else r, if (versRayon) r else v].whereType<Widget>().toList();
+    return Semantics(
+      label: 'Emplacements : ${[if (versRayon) tv else tr, if (versRayon) tr else tv].whereType<String>().join(', puis ')}',
+      excludeSemantics: true,
+      child: Wrap(spacing: 4, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        for (var i = 0; i < ordre.length; i++) ...[
+          if (i > 0) const Icon(Icons.arrow_forward, size: 14, color: Pal.muted),
+          ordre[i],
+        ],
+      ]),
+    );
+  }
+}
+
 /// Saisie d'une quantité à déplacer : entier > 0, borné par le stock source. Renvoie null si annulé.
 Future<int?> demanderQuantite(
   BuildContext context, {

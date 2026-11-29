@@ -824,10 +824,15 @@ class VenteController extends ChangeNotifier implements RemiseVenteHote {
   Future<void> loadQrMethods() async {
     if (_qr.isNotEmpty) return;
     final r = await gateway.paymentMethodsWithQr();
-    if (r case VenteOk(:final value)) _qr = value;
+    if (r case VenteOk(:final value)) {
+      _qr = value;
+      QrStatiquesSession.retenir(value);
+    }
   }
 
-  PaymentMethodQr? qrFor(String methodId) => _qr.where((m) => m.id == methodId).firstOrNull;
+  /// 5.6.0 : QR statique du mode (lecture de cet écran, sinon copie de la session lue à la connexion, comme les
+  /// anciens écrans) ; par type de règlement puis id du mode, celui qui a une image d'abord.
+  PaymentMethodQr? qrFor(String methodId) => qrStatiquePour(methodId, [_qr, QrStatiquesSession.liste]);
 
   /// Préventes comptant à encaisser, sans doublon, les plus récentes d'abord.
   Future<VenteResult<List<PreventeListItem>>> preventes() async {

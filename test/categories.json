@@ -268,6 +268,20 @@
     "test/horloge_serveur_ergonomie_test.dart": "ergonomie",
     "test/horloge_serveur_performance_test.dart": "performance",
     "test/reseau/horloge_serveur_reseau_test.dart": "reseau",
-    "test/prestigepointage/horloge_borne_test.dart": "integration"
+    "test/prestigepointage/horloge_borne_test.dart": "integration",
+    "test/qr_statique_test.dart": "unitaires",
+    "test/qr_statique_ecrans_test.dart": "ecrans",
+    "test/qr_statique_integration_test.dart": "integration",
+    "test/qr_statique_e2e_test.dart": "e2e",
+    "test/qr_statique_garde_test.dart": "non_regression",
+    "test/qr_statique_ergonomie_test.dart": "ergonomie",
+    "test/performance/qr_statique_perf_test.dart": "performance",
+    "test/reseau/qr_statique_reseau_test.dart": "reseau",
+    "test/reserve_560_test.dart": "unitaires",
+    "test/reserve_560_ecrans_test.dart": "ecrans",
+    "test/reserve_560_integration_test.dart": "integration",
+    "test/reserve_560_ergonomie_test.dart": "ergonomie",
+    "test/performance/reserve_560_perf_test.dart": "performance",
+    "test/reseau/reserve_560_reseau_test.dart": "reseau"
   }
 }

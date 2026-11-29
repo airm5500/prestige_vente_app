@@ -249,12 +249,8 @@ class _AssuranceSummaryFooterState extends State<AssuranceSummaryFooter> {
 
       await saleProvider.fetchPaymentMethodsWithQr();
 
-      PaymentMethodQr? qrMethod;
-      try {
-        qrMethod = saleProvider.paymentMethodsWithQr.firstWhere((m) => m.id == paymentMethod.id);
-      } catch (e) {
-        qrMethod = null;
-      }
+      // 5.6.0 : même résolution que les nouveaux écrans (type de règlement puis id du mode, celui qui a une image).
+      final PaymentMethodQr? qrMethod = qrStatiquePour(paymentMethod.id, [saleProvider.paymentMethodsWithQr]);
 
       await _showPaymentConfirmationDialog(
           context: context,

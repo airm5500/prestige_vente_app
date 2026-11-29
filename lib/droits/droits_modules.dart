@@ -74,6 +74,11 @@ class DroitsModules extends ChangeNotifier {
   /// 4.11.0 (plan du 08/11, demande 60) : droit « Voir les suggestions de réserve » (`voirSuggestions` de
   /// GET v1/reserve/droits). Champ absent (serveur sans la demande 60) : vrai, comportement d'avant.
   bool get reserveSuggestions => _reserveSuggestions != false;
+
+  /// 5.6.0 : contrôle des suggestions traitées (`PUT suggestion-reserve/{id}/controler`), mêmes droits que le web :
+  /// voir les suggestions ET traiter la réserve (`traiter` de GET v1/reserve/droits ; inconnu : pas d'obstacle, le
+  /// serveur reste juge et son refus est affiché).
+  bool get reserveControle => reserveSuggestions && _reserveDedie != false;
   DroitsOrdonnances? get ordonnances => _ordonnances;
   bool get ordonnancesConsulter => menuOrdonnancesVisible(_ordonnances);
   bool get ordonnancesModifier => saisieFicheClientAutorisee(_ordonnances);

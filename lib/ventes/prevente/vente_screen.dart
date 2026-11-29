@@ -376,8 +376,9 @@ class _VenteViewState extends State<_VenteView> with PresentationAware {
       builder: (_) => EncaissementPage(
         actions: EncaissementActions(
           paymentMethods: () async => VenteOk([await especesHorsLigne()]),
+          // Hors ligne : aucune lecture du serveur ; espèces seulement (QR de la session si un mode en avait un).
           loadQrMethods: () async {},
-          qrFor: (_) => null,
+          qrFor: c.qrFor,
           encaisser: (method, recu, remis) async {
             final r = await c.enregistrerHorsLigne(
                 fin: FinVenteHL.especes, userId: user.userId, userName: user.fullName, montantRecu: recu, montantRendu: remis, modeNom: method.name);

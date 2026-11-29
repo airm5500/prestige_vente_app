@@ -322,6 +322,11 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
               Text('CIP ${l.cip} · proposé ${l.qteProposee}', style: const TextStyle(fontSize: 12, color: Pal.muted)),
               const SizedBox(height: 4),
               StocksLigne(rayon: l.stockRayon, reserve: l.stockReserve, sens: _sens),
+              // 5.6.0 : emplacements rayon / réserve dès que le serveur les envoie sur la ligne (demande 74).
+              if (l.emplacementRayon != null || l.emplacementReserve != null) ...[
+                const SizedBox(height: 4),
+                EmplacementsLigne(rayon: l.emplacementRayon, reserve: l.emplacementReserve, sens: _sens),
+              ],
               const SizedBox(height: 4),
               Wrap(spacing: 6, runSpacing: 4, children: [
                 StatusBadge(EtatLigne.libelle(l.etat), fg: fg, bg: bg),
@@ -432,6 +437,9 @@ class _VueCompteRendu extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.check_circle, color: Pal.green),
               title: Text(l.nom, maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: l.emplacementRayon != null || l.emplacementReserve != null
+                  ? EmplacementsLigne(rayon: l.emplacementRayon, reserve: l.emplacementReserve, sens: sens)
+                  : null,
               trailing: Text('${l.qteDeplacee}', style: const TextStyle(fontWeight: FontWeight.bold)),
             ),
         ],

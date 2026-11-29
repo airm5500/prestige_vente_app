@@ -1279,6 +1279,44 @@ Réponse attendue : branche et commit, texte exact retenu.
 
 ---
 
+### Demande 74 — Réserve : code géographique de la RÉSERVE dans les routes du mobile (P2, retour du pharmacien du 29/11)
+
+**Besoin (pharmacien) :** « afficher le code géographique (emplacement) de la réserve dans les deux sens : Réserve →
+Rayon et Rayon → Réserve ».
+
+**Ce qui existe (vérifié dans le code, branche `plan/24112026`)**
+- La colonne existe : `t_famille.str_CODE_GEO_ARTICLE_RESERVE` (migration `V6.9.78__fiche_article_code_geo_reserve.sql`,
+  « localisation dans la RESERVE », `TFamille.strCODEGEOARTICLERESERVE`), saisie dans la fiche article du web.
+- Elle n'est renvoyée par **aucune** route utilisée par le mobile :
+  - `GET v1/reserve/articles` (`ReserveServiceImpl.buildArticleJson` et la requête native `lignesSuggestions`) :
+    seulement `lg_ZONE_GEO_ID` (libellé de la zone du **rayon**) ;
+  - lignes des suggestions (`SuggestionReserveServiceImpl.ligneJson`) de `PUT v1/suggestion-reserve/{id}/ouvrir`,
+    `GET v1/suggestion-reserve/{id}`, `PUT {id}/traiter`, `PUT {id}/reessayer` et `GET {id}/compte-rendu` : ni la
+    zone du rayon, ni l'emplacement de la réserve.
+- Le contrôle des suggestions traitées (5.6.0 du mobile, comme l'onglet Suggestions du web) n'a besoin d'**aucune**
+  nouvelle route : `GET liste?statut=TRAITEE&controle=N|O`, `GET {id}` et `PUT {id}/controler {observation}` existent
+  et sont utilisés tels quels (mêmes droits que le web).
+
+**Demande**
+1. `GET v1/reserve/articles` (les deux chemins de `ReserveServiceImpl`) : ajouter
+   `"str_CODE_GEO_ARTICLE_RESERVE": "<texte>"` (`""` si la fiche ne le porte pas).
+2. Lignes de suggestion (`ligneJson`, donc `ouvrir`, `{id}`, `traiter`, `reessayer`, `compte-rendu`) : ajouter le même
+   champ **et** `"lg_ZONE_GEO_ID": "<libellé de la zone du rayon>"`, comme `GET v1/reserve/articles`
+   (`zoneLibelle(f)`).
+3. Rien d'autre ne change (noms existants, calculs, droits, verrou).
+
+**Côté application (Prestige Mobile 5.6.0+56, déjà livré, tolérant)** : le champ est lu dès qu'il existe et affiché
+dans le panier, la liste des produits proposés, le traitement, le compte rendu et le contrôle, dans l'ordre du
+mouvement (« Réserve : R-03 → Rayon : A12 » pour Réserve → Rayon, « Rayon : A12 → Réserve : R-03 » pour Rayon →
+Réserve) ; présent mais vide : « Réserve : non renseigné » ; absent (serveur actuel) : rien, comme avant.
+
+**Tests attendus :** champ présent sur les cinq routes ; `""` quand la fiche est vide ; aucun autre champ modifié ;
+une ligne d'un produit sans zone rayon renvoie `"lg_ZONE_GEO_ID": ""`.
+
+Réponse attendue : branche et commit.
+
+---
+
 ## 5. Récapitulatif des nouvelles demandes
 
 | N° | Demande | Application(s) | Priorité |
@@ -1310,5 +1348,6 @@ Réponse attendue : branche et commit, texte exact retenu.
 | 69 | Réédition des ventes de chaque terminal : NON ÉMISE (`GET v1/ventestats` avec `poste`, et la route image, suffisent) | Mobile, PrestigePOS | — |
 | 70 | Image du ticket en 58 mm : textes normaux d'au moins 2 points d'imprimante (9 points minimum, ou trait doublé d'un point, ou police non « Narrow ») dans `RenduTicket.imageImprimante` ; noir pur, code-barres et QR inchangés | Mobile, PrestigePOS | P2 |
 | 73 | Refus 423 (heure du serveur fausse) : champ `msgAppli` sans « Mettre à jour » (propre au web), `msg` inchangé | Mobile, PrestigePOS, Prestige Pointage, Inventaire, Pharmacien | P3 |
+| 74 | Réserve : `str_CODE_GEO_ARTICLE_RESERVE` (emplacement réserve, V6.9.78) dans `GET v1/reserve/articles` et les lignes des suggestions (`ouvrir`, `{id}`, `traiter`, `reessayer`, `compte-rendu`), plus `lg_ZONE_GEO_ID` sur ces lignes ; aucune nouvelle route (contrôle des suggestions : routes existantes) | Mobile, PrestigePOS | P2 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.
