@@ -76,6 +76,8 @@ class SaleProvider with ChangeNotifier {
     if (_paymentMethodsWithQr.isNotEmpty) return;
     try {
       _paymentMethodsWithQr = await _apiService.getPaymentMethodsWithQr();
+      // 5.6.0 : copie de la session pour les écrans de vente (QR statique gardé si leur lecture échoue).
+      QrStatiquesSession.retenir(_paymentMethodsWithQr);
     } catch (e) {
       journalErreur('Error fetching QR methods', e);
     } finally {

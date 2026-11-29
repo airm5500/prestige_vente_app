@@ -74,7 +74,12 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.5.0+55** (`pubspec.yaml`) : heure du serveur fausse (transmission
+Version en préparation (pas encore publiée) : **5.6.0+56** (`pubspec.yaml`) : retours du pharmacien du 29/11 : QR
+configuré du mobile money de nouveau visible à l'encaissement (amené à l'écran, QR de la connexion si la lecture
+échoue), emplacement de la réserve affiché dès que le serveur l'envoie (demande 74), contrôle des suggestions de
+réserve traitées comme sur le web (voir `docs/NOTE_VERSION_5.6.0.md`).
+
+Avant : **5.5.0+55** (`pubspec.yaml`) : heure du serveur fausse (transmission
 du serveur du 24/11, `plan/24112026`) : refus HTTP 423 affiché avec le message du serveur (jamais « injoignable »),
 aucune relance, ventes / stock / pointages en file gardés puis envoyés une fois après la correction (même clé), bandeau
 « Heure du serveur fausse » à la connexion (après un refus constaté) ; Prestige Pointage 1.2.0+3 (voir `docs/NOTE_VERSION_5.5.0.md`).

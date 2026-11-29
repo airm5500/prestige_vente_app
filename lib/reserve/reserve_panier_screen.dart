@@ -476,9 +476,14 @@ class _ReservePanierScreenState extends State<ReservePanierScreen> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(a.nom, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, color: Pal.ink)),
-              Text('CIP ${a.cip}${a.zone.isEmpty ? '' : ' · ${a.zone}'}', style: const TextStyle(fontSize: 12, color: Pal.muted)),
+              Text('CIP ${a.cip}', style: const TextStyle(fontSize: 12, color: Pal.muted)),
               const SizedBox(height: 4),
               StocksLigne(rayon: a.stockRayon, reserve: a.stockReserve, sens: _sens),
+              // 5.6.0 : emplacement rayon et, si le serveur l'envoie (demande 74), emplacement réserve.
+              if (a.zone.isNotEmpty || a.emplacementReserve != null) ...[
+                const SizedBox(height: 4),
+                EmplacementsLigne(rayon: a.zone, reserve: a.emplacementReserve, sens: _sens),
+              ],
             ]),
           ),
           InkWell(
@@ -559,7 +564,15 @@ class _ChoixProposesState extends State<_ChoixProposes> {
                   value: _coches.contains(a.familleId),
                   onChanged: (v) => setState(() => v == true ? _coches.add(a.familleId) : _coches.remove(a.familleId)),
                   title: Text(a.nom, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('Rayon ${a.stockRayon} · Réserve ${a.stockReserve} · proposé ${quantiteParDefaut(a, widget.sens)}'),
+                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Rayon ${a.stockRayon} · Réserve ${a.stockReserve} · proposé ${quantiteParDefaut(a, widget.sens)}'),
+                    // 5.6.0 : emplacements rayon / réserve (réserve : si le serveur l'envoie, demande 74).
+                    if (a.zone.isNotEmpty || a.emplacementReserve != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: EmplacementsLigne(rayon: a.zone, reserve: a.emplacementReserve, sens: widget.sens),
+                      ),
+                  ]),
                 ),
             ]),
           ),

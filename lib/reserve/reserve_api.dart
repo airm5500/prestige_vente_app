@@ -11,6 +11,12 @@
 //   DELETE suggestion-reserve/ligne/{detailId}?motif=                         retire la ligne
 //   PUT  suggestion-reserve/{id}/traiter | reessayer                          DÉPLACE LE STOCK, renvoie le compte rendu
 //   GET  roles/est-admin                                                      {authorize} : profil administrateur
+// 5.6.0 — contrôle des suggestions traitées, comme l'onglet Suggestions du web (SuggestionsGrid.onControler) :
+//   GET  suggestion-reserve/liste?statut=TRAITEE&controle=N|O&categorie=&start=&limit=   {total, results}
+//   GET  suggestion-reserve/{id}                                              détail en lecture (aucun verrou)
+//   PUT  suggestion-reserve/{id}/controler {observation}                      « le déplacement a bien été réalisé »
+//        (TRAITEE seulement, jamais deux fois : refus {success:false, message} affiché tel quel ; droits du web :
+//        P_TRAITER_RESERVE ou P_SM_RESERVE, et P_RESERVE_SUGGESTION) ; aucun stock ne bouge
 // Aucun mouvement direct (assort / reassort) : décision du pharmacien, tout passe par une suggestion.
 // 4.12.0 (demande 60) : sans le droit P_RESERVE_SUGGESTION, toutes les routes ci-dessus sauf `creer` et `motifs`
 // répondent 403 {interdit:true, msg:"Droit manquant : Voir les suggestions de réserve"} : message du serveur affiché,
@@ -118,6 +124,30 @@ class ReserveApi {
   /// traitées sont exclues).
   Future<CompteRendu> traiter(String id) async =>
       CompteRendu.fromJson(await _voir(() => client.put('/suggestion-reserve/${Uri.encodeComponent(id)}/traiter')));
+
+  /// 5.6.0 : suggestions TRAITÉES à contrôler ([controlees] faux, filtre « À contrôler » du web) ou déjà contrôlées
+  /// (vrai, « Contrôlées »), plus récentes d'abord ; [sens] null : les deux sens.
+  Future<PageSuggestions> suggestionsControle({required bool controlees, SensReserve? sens, int start = 0, int limit = 30}) async =>
+      PageSuggestions.fromJson(await _voir(() => client.get('/suggestion-reserve/liste', {
+            'statut': StatutSuggestion.traitee,
+            'controle': controlees ? 'O' : 'N',
+            'categorie': sens?.categorieApi ?? '',
+            'start': start,
+            'limit': limit,
+          })));
+
+  /// 5.6.0 : détail d'une suggestion en LECTURE (GET {id}) : ni verrou ni écriture.
+  Future<SuggestionOuverte> detail(String id) async {
+    final j = await _voir(() => client.get('/suggestion-reserve/${Uri.encodeComponent(id)}'));
+    return SuggestionOuverte.fromJson({...j, 'modifiable': false});
+  }
+
+  /// 5.6.0 : contrôle d'une suggestion traitée (observation facultative, 500 caractères comme la colonne).
+  Future<ResultatControle> controler(String id, {String observation = ''}) async {
+    final o = observation.trim();
+    return ResultatControle.fromJson(await _voir(() => client.put(
+        '/suggestion-reserve/${Uri.encodeComponent(id)}/controler', {'observation': o.length > 500 ? o.substring(0, 500) : o})));
+  }
 
   /// Rejoue seulement les lignes en échec.
   Future<CompteRendu> reessayer(String id) async =>

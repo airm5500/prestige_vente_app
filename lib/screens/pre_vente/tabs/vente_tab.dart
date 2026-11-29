@@ -493,7 +493,7 @@ class _VenteTabState extends State<VenteTab> {
                     } else {
                       final paymentQrMethods = saleProvider.paymentMethodsWithQr;
                       PaymentMethodQr? qrM;
-                      try { qrM = paymentQrMethods.firstWhere((m) => m.id == method.id); } catch (e) { qrM = null; }
+                      qrM = qrStatiquePour(method.id, [paymentQrMethods]); // 5.6.0 : même résolution que les nouveaux écrans
                       _showPaymentConfirmationDialog(method: method, currentUser: currentUser, qrMethod: qrM);
                     }
                   }

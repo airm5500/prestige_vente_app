@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/droits/droits_modules.dart';
 import 'package:prestige_vente_app/reserve/reserve_api.dart';
+import 'package:prestige_vente_app/reserve/reserve_controle_screen.dart';
 import 'package:prestige_vente_app/reserve/reserve_models.dart';
 import 'package:prestige_vente_app/reserve/reserve_panier_screen.dart';
 import 'package:prestige_vente_app/reserve/reserve_regles.dart';
@@ -86,6 +87,31 @@ class _ReserveScreenState extends State<ReserveScreen> {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReserveListeScreen(sens: s, origine: o, api: _api)));
     _charger();
   }
+
+  /// 5.6.0 : contrôle des suggestions traitées (comme l'onglet Suggestions du web).
+  Future<void> _ouvrirControle() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReserveControleScreen(api: _api)));
+    _charger();
+  }
+
+  /// 5.6.0 : carte « Contrôler les suggestions traitées » (droits du web : voir les suggestions et traiter la réserve).
+  Widget _carteControle(String cle) => SoftCard(
+        key: ValueKey(cle),
+        band: Pal.green,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Row(children: [
+            Icon(Icons.fact_check_outlined, color: Pal.green),
+            SizedBox(width: 8),
+            Expanded(child: Text('Contrôler les suggestions traitées', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Pal.ink))),
+          ]),
+          const SizedBox(height: 4),
+          const Text('Une seconde personne vérifie en rayon et en réserve que les boîtes ont bien été déplacées, puis confirme '
+              '(observation facultative), comme sur le web.',
+              style: TextStyle(fontSize: 13, color: Pal.muted)),
+          const SizedBox(height: 12),
+          SizedBox(height: 48, child: ElevatedButton(style: navyButton, onPressed: _ouvrirControle, child: const Text('Contrôler'))),
+        ]),
+      );
 
   Widget _carte({
     required SensReserve sens,
@@ -212,6 +238,7 @@ class _ReserveScreenState extends State<ReserveScreen> {
                       onTap: () => _ouvrirPanier(SensReserve.versRayon),
                     ),
                   ]),
+                  if (DroitsModules.instance.reserveControle) _section('Contrôle', [_carteControle('reserve-controle-manuel')]),
                   if (!voir)
                     const Padding(
                       key: ValueKey('reserve-sans-droit-suggestions'),
@@ -242,7 +269,8 @@ class _ReserveScreenState extends State<ReserveScreen> {
                       nombre: _nombre(SensReserve.versReserve, auto),
                       onTap: () => _ouvrirListe(SensReserve.versReserve, auto),
                     ),
-                  ])
+                  ]),
+                  if (DroitsModules.instance.reserveControle) _section('Contrôle', [_carteControle('reserve-controle-auto')]),
                 ]),
               ],
             ),

@@ -68,6 +68,10 @@ class ArticleReserve {
   final int? seuilMiniRayon;
   final int? qteSuggeree;
 
+  /// 5.6.0 : code géographique de l'article dans la RÉSERVE (`str_CODE_GEO_ARTICLE_RESERVE`, fiche article du web,
+  /// demande 74). null : le serveur n'envoie pas le champ (rien n'est affiché) ; '' : envoyé mais non renseigné.
+  final String? emplacementReserve;
+
   const ArticleReserve({
     required this.familleId,
     required this.cip,
@@ -78,6 +82,7 @@ class ArticleReserve {
     this.seuilReserve,
     this.seuilMiniRayon,
     this.qteSuggeree,
+    this.emplacementReserve,
   });
 
   factory ArticleReserve.fromJson(Map<String, dynamic> j) => ArticleReserve(
@@ -90,11 +95,29 @@ class ArticleReserve {
         seuilReserve: entier(j['int_SEUIL_RESERVE']),
         seuilMiniRayon: entier(j['int_SEUIL_MINI_RAYON']),
         qteSuggeree: entier(j['int_QTE_SUGGEREE']),
+        emplacementReserve: emplacementReserveDe(j),
       );
 
   /// Stock d'où partent les boîtes.
   int disponible(SensReserve sens) => sens == SensReserve.versReserve ? stockRayon : stockReserve;
 }
+
+/// 5.6.0 (demande 74) : noms acceptés pour le code géographique de la réserve (le premier est celui demandé au serveur :
+/// la colonne `t_famille.str_CODE_GEO_ARTICLE_RESERVE`, migration V6.9.78).
+const clesEmplacementReserve = ['str_CODE_GEO_ARTICLE_RESERVE', 'str_CODE_GEO_RESERVE', 'code_geo_reserve'];
+
+/// Code géographique de la réserve d'une ligne JSON ; null si aucun des champs n'est présent (serveur sans la demande
+/// 74), '' si présent mais vide.
+String? emplacementReserveDe(Map<String, dynamic> j) {
+  for (final k in clesEmplacementReserve) {
+    if (j.containsKey(k)) return txt(j[k]);
+  }
+  return null;
+}
+
+/// 5.6.0 : emplacement rayon d'une ligne de suggestion (`lg_ZONE_GEO_ID` : libellé de la zone, comme les articles) ;
+/// null si absent (les lignes de suggestion ne le portent pas encore : demande 74).
+String? emplacementRayonDe(Map<String, dynamic> j) => j.containsKey('lg_ZONE_GEO_ID') ? txt(j['lg_ZONE_GEO_ID']) : null;
 
 /// Page d'articles (`{total, results}`).
 class PageArticles {
@@ -157,6 +180,13 @@ class EnteteSuggestion {
   final String dateTraitement;
   final int nbProduits;
 
+  /// 5.6.0 : contrôle d'une suggestion TRAITÉE (onglet Suggestions du web, migration V6.5.17) : qui, quand,
+  /// observation facultative.
+  final String controleur;
+  final String dateControle;
+  final String observationControle;
+  final bool controlee;
+
   const EnteteSuggestion({
     required this.id,
     required this.ref,
@@ -171,6 +201,10 @@ class EnteteSuggestion {
     this.dateCreation = '',
     this.dateTraitement = '',
     this.nbProduits = 0,
+    this.controleur = '',
+    this.dateControle = '',
+    this.observationControle = '',
+    this.controlee = false,
   });
 
   factory EnteteSuggestion.fromJson(Map<String, dynamic> j) => EnteteSuggestion(
@@ -187,10 +221,25 @@ class EnteteSuggestion {
         dateCreation: txt(j['dt_CREATED']),
         dateTraitement: txt(j['dt_TRAITEE']),
         nbProduits: entier0(j['nb_produits']),
+        controleur: txt(j['str_USER_CONTROLE']),
+        dateControle: txt(j['dt_CONTROLE']),
+        observationControle: txt(j['str_OBSERVATION_CONTROLE']),
+        // Comme le serveur (bl_CONTROLEE = dt_CONTROLE non nul) ; une date seule suffit (champ absent).
+        controlee: booleen(j['bl_CONTROLEE']) || txt(j['dt_CONTROLE']).isNotEmpty,
       );
 
   /// Encore à traiter (A_TRAITER ou EN_COURS).
   bool get ouverte => statut == StatutSuggestion.aTraiter || statut == StatutSuggestion.enCours;
+
+  /// 5.6.0 : contrôle possible, comme l'icône du web : suggestion TRAITÉE pas encore contrôlée (le premier contrôleur
+  /// n'est jamais remplacé).
+  bool get aControler => statut == StatutSuggestion.traitee && !controlee;
+
+  /// « Contrôlée par X le Y — observation », comme la bulle du web.
+  String get texteControle => controlee
+      ? 'Contrôlée par ${controleur.isEmpty ? '—' : controleur}${dateControle.isEmpty ? '' : ' le $dateControle'}'
+          '${observationControle.isEmpty ? '' : ' — $observationControle'}'
+      : (statut == StatutSuggestion.traitee ? 'À contrôler' : '');
 }
 
 /// États d'une ligne.
@@ -236,6 +285,10 @@ class LigneSuggestion {
   /// Raison de non-traitement (compte rendu seulement).
   final String raison;
 
+  /// 5.6.0 : emplacements (null : non envoyés par le serveur, rien d'affiché).
+  final String? emplacementRayon;
+  final String? emplacementReserve;
+
   const LigneSuggestion({
     required this.detailId,
     required this.familleId,
@@ -254,6 +307,8 @@ class LigneSuggestion {
     this.codeEchec = '',
     this.motifLigne = '',
     this.raison = '',
+    this.emplacementRayon,
+    this.emplacementReserve,
   });
 
   factory LigneSuggestion.fromJson(Map<String, dynamic> j) => LigneSuggestion(
@@ -274,6 +329,8 @@ class LigneSuggestion {
         codeEchec: txt(j['str_CODE_ECHEC']),
         motifLigne: txt(j['str_MOTIF_LIGNE']),
         raison: txt(j['str_RAISON']),
+        emplacementRayon: emplacementRayonDe(j),
+        emplacementReserve: emplacementReserveDe(j),
       );
 
   /// Quantité qui sera déplacée au traitement (retenue, sinon proposée) — comme le serveur.
@@ -311,6 +368,31 @@ class LigneSuggestion {
         etat: EtatLigne.modifiee,
         codeEchec: codeEchec,
         motifLigne: motifLigne,
+        emplacementRayon: emplacementRayon,
+        emplacementReserve: emplacementReserve,
+      );
+
+  /// 5.6.0 : emplacements connus par l'article (GET v1/reserve/articles) quand la ligne ne les porte pas.
+  LigneSuggestion avecEmplacements({String? rayon, String? reserve}) => LigneSuggestion(
+        detailId: detailId,
+        familleId: familleId,
+        cip: cip,
+        nom: nom,
+        qteProposee: qteProposee,
+        qteRetenue: qteRetenue,
+        qteDeplacee: qteDeplacee,
+        stockRayonCreation: stockRayonCreation,
+        stockReserveCreation: stockReserveCreation,
+        stockRayonActuel: stockRayonActuel,
+        stockReserveActuel: stockReserveActuel,
+        propositionActuelle: propositionActuelle,
+        formule: formule,
+        etat: etat,
+        codeEchec: codeEchec,
+        motifLigne: motifLigne,
+        raison: raison,
+        emplacementRayon: emplacementRayon ?? rayon,
+        emplacementReserve: emplacementReserve ?? reserve,
       );
 }
 
@@ -414,4 +496,27 @@ class LignePanier {
   final ArticleReserve article;
   final int quantite;
   const LignePanier(this.article, this.quantite);
+}
+
+/// 5.6.0 : page de suggestions (GET v1/suggestion-reserve/liste : `{total, results}`).
+class PageSuggestions {
+  final List<EnteteSuggestion> suggestions;
+  final int total;
+  const PageSuggestions(this.suggestions, this.total);
+
+  factory PageSuggestions.fromJson(Map<String, dynamic> j) {
+    final l = [for (final o in objets(j['results'])) EnteteSuggestion.fromJson(o)]..removeWhere((s) => s.id.isEmpty);
+    return PageSuggestions(l, entier(j['total']) ?? l.length);
+  }
+}
+
+/// 5.6.0 : réponse de PUT v1/suggestion-reserve/{id}/controler (`{success, str_USER_CONTROLE, dt_CONTROLE, message}`).
+class ResultatControle {
+  final String controleur;
+  final String date;
+  final String message;
+  const ResultatControle({this.controleur = '', this.date = '', this.message = ''});
+
+  factory ResultatControle.fromJson(Map<String, dynamic> j) =>
+      ResultatControle(controleur: txt(j['str_USER_CONTROLE']), date: txt(j['dt_CONTROLE']), message: txt(j['message']));
 }
