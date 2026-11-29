@@ -27,6 +27,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:prestige_vente_app/rh/rh_api.dart';
 import 'package:uuid/uuid.dart';
 import 'package:prestige_vente_app/rh/rh_models.dart';
+import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
 import 'package:prestige_vente_app/serveur/panne_serveur.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
 
@@ -513,7 +514,10 @@ class MobileApi extends ChangeNotifier {
     return b;
   }
 
+  /// 5.6.1 (demande 73) : refus 423 `horlogeBloquee` : `msgAppli` s'il est présent et non vide, sinon `msg`.
   static String _message(Map<String, dynamic> b, String defaut) {
+    final h = messageHorlogeDuCorps(b);
+    if (h != null) return h;
     final m = '${b['message'] ?? b['msg'] ?? ''}'.trim();
     return m.isEmpty ? defaut : m;
   }

@@ -1317,6 +1317,14 @@ Réponse attendue : branche et commit.
 
 ---
 
+### Demandes 73 et 74 : livrées (`integration/recette-2026-10-29`, commit `936be80`), prises en compte en 5.6.1
+
+Prestige Mobile 5.6.1+57 (Prestige Pointage 1.2.1+4, PrestigePOS 1.19.1+43) : 423 → `msgAppli` affiché s'il est
+présent et non vide, sinon `msg` comme avant ; `str_CODE_GEO_ARTICLE_RESERVE` et `lg_ZONE_GEO_ID` (`""` : pas de zone
+rayon) lus sous les noms livrés. Aucune nouvelle demande.
+
+---
+
 ## 5. Récapitulatif des nouvelles demandes
 
 | N° | Demande | Application(s) | Priorité |

@@ -6,7 +6,8 @@
 // `{"success":false, "horlogeBloquee":true, "msg":"Opération refusée : l'heure du serveur est fausse. …"}`, AVANT de
 // rien exécuter. Les lectures (GET) restent permises. Ce n'est ni une panne réseau, ni une erreur inconnue, ni un
 // serveur en panne :
-//  - le `msg` du serveur est affiché TEL QUEL ([horlogeBloqueeDe]) ;
+//  - le `msg` du serveur est affiché TEL QUEL ([horlogeBloqueeDe]) ; 5.6.1 (demande 73, integration 936be80) : le
+//    `msgAppli` (texte propre aux applications) l'emporte s'il est présent et non vide ([messageHorlogeDuCorps]) ;
 //  - aucune relance automatique de l'écriture refusée (pas de boucle) ;
 //  - une opération mise en file (ventes / stock / pointages hors ligne, avec leur `X-Client-Ref`) RESTE dans la file,
 //    jamais « à vérifier » ni « refusée » : elle repart après le déblocage (même clé, aucun doublon) ;
@@ -36,9 +37,15 @@ const String motifJournalHorloge = 'Heure du serveur fausse (HTTP 423 horlogeBlo
 /// Titre court (bandeaux, boîtes de dialogue).
 const String titreHorlogeBloquee = 'Heure du serveur fausse';
 
-/// Message du refus « heure du serveur fausse » (HTTP 423 `{horlogeBloquee:true, msg}`), null sinon.
-String? horlogeBloqueeDe(int? statut, Object? corps) {
-  if (statut != codeHorlogeBloquee) return null;
+/// Message du refus « heure du serveur fausse » (HTTP 423 `{horlogeBloquee:true, msg, msgAppli}`), null sinon.
+String? horlogeBloqueeDe(int? statut, Object? corps) => statut == codeHorlogeBloquee ? messageHorlogeDuCorps(corps) : null;
+
+/// 5.6.1 (demande 73, serveur integration 936be80) : message à AFFICHER d'un corps de refus `horlogeBloquee` (objet,
+/// texte ou octets) : `msgAppli` (texte propre aux applications, sans « Mettre à jour » ni Windows) s'il est présent et
+/// non vide, sinon `msg` (puis `message`) comme en 5.5.0, sinon [messageHorlogeParDefaut] ; null si le corps n'est pas
+/// ce refus. Pour les lecteurs génériques d'un corps sans le code HTTP (le marqueur `horlogeBloquee` suffit) ; jamais
+/// journalisé.
+String? messageHorlogeDuCorps(Object? corps) {
   Object? c = corps;
   if (c is List<int>) {
     try {
@@ -49,6 +56,8 @@ String? horlogeBloqueeDe(int? statut, Object? corps) {
   }
   final j = corpsJson(c);
   if (j == null || (j['horlogeBloquee'] != true && j['horlogeBloquee'] != 'true')) return null;
+  final a = '${j['msgAppli'] ?? ''}'.trim();
+  if (a.isNotEmpty) return a;
   final m = '${j['msg'] ?? j['message'] ?? ''}'.trim();
   return m.isEmpty ? messageHorlogeParDefaut : m;
 }

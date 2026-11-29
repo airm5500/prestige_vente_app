@@ -568,6 +568,13 @@ class FauxServeurPrestige extends ServeurJsonLocal {
   static const messageHorloge =
       'Opération refusée : l\'heure du serveur est fausse. L\'administrateur doit la corriger sur le serveur.';
 
+  /// 5.6.1 (demande 73, serveur integration 936be80) : `msgAppli` du 423 ; null = champ absent (serveur antérieur).
+  String? msgAppliHorloge;
+
+  /// Corps du 423 tel que le serveur l'envoie (`msgAppli` seulement si [msgAppliHorloge] n'est pas null).
+  Map<String, dynamic> get corpsHorloge =>
+      {'success': false, 'horlogeBloquee': true, 'msg': messageHorloge, if (msgAppliHorloge != null) 'msgAppli': msgAppliHorloge};
+
   static bool _horsBlocageHorloge(String c) =>
       c.endsWith('/user/auth') || c.endsWith('/user/auth-badge') || c.endsWith('/user/logout') || c.contains('/horloge/');
 
@@ -581,7 +588,7 @@ class FauxServeurPrestige extends ServeurJsonLocal {
     }
     if (horlogeBloquee && r.methode != 'GET' && !_horsBlocageHorloge(r.chemin)) {
       refusHorloge.add('${r.methode} ${r.chemin} ${r.clientRef}'.trim());
-      return const ReponseLocale({'success': false, 'horlogeBloquee': true, 'msg': messageHorloge}, statut: 423);
+      return ReponseLocale(corpsHorloge, statut: 423);
     }
     final f = filtreAvantSession;
     if (f != null) {

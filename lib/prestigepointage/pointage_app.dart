@@ -10,6 +10,7 @@
 //    contrôle, nouvel enrôlement, retrait de l'appareil. 1.1.0 (Prestige Mobile 5.3.0) : « Confirmer le pointage par
 //    empreinte » (désactivé par défaut) et détails techniques du lecteur d'empreinte. 1.2.0 (Prestige Mobile 5.5.0) :
 //    heure du serveur fausse (HTTP 423) : pointage gardé en file avec le message du serveur, envoyé après correction.
+//    1.2.1 (Prestige Mobile 5.6.1) : ce message est le `msgAppli` du serveur s'il est présent et non vide (demande 73).
 // Le secret de la borne n'est jamais affiché ; le contenu d'un badge QR non plus (masqué par le terminal).
 import 'dart:async';
 
