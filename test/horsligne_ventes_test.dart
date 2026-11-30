@@ -44,6 +44,7 @@ import 'package:provider/provider.dart';
 import 'package:prestige_vente_app/support/support_centre.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'outils/validation_finale_outil.dart';
 
 // -----------------------------------------------------------------------------
 // Faux serveur Prestige
@@ -882,6 +883,7 @@ void main() {
       await tester.enterText(find.byType(TextField).last, '2000');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('encaissement-valider')));
+      await validerVueFinale(tester); // 5.7.0 : vue de validation finale
       await tester.pumpAndSettle();
       // 4.14.0 : ticket de vente mis en page comme le serveur, caractères d'une colonne (« — » imprimé « - »).
       expect(find.text('PROVISOIRE - HL-0002'), findsOneWidget);

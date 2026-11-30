@@ -15,6 +15,7 @@ import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'outils/app_e2e.dart';
 import 'outils/parcours_vente.dart';
 import 'outils/ticket_capture.dart';
+import 'outils/validation_finale_outil.dart';
 
 final _pause = find.byKey(const ValueKey('ticket-suivant'));
 final _imprimer = find.byKey(const ValueKey('ticket-suivant-imprimer'));
@@ -44,6 +45,7 @@ Future<void> _encaisser(WidgetTester t, AppE2E app, {Finder? bouton}) async {
   await t.ensureVisible(valider);
   await t.pump();
   await t.tap(valider);
+  await validerVueFinale(t); // 5.7.0 : vue de validation finale
 }
 
 /// Ferme l'aperçu de la copie en cours (mode test).

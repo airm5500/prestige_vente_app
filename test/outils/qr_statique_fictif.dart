@@ -168,3 +168,25 @@ class AgregateurFictif implements PaiementsMobileApi {
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('${invocation.memberName}');
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 5.7.0 — serveur du 26/11 (journal support J26-7, commit serveur 56e0e1c) : la liste ne porte plus les octets mais
+// `qrCodeUrl` = « ../api/v1/modereglement/{id du mode}/qrcode?v=<taille> » ; l'image est servie par
+// GET v1/modereglement/{id}/qrcode (image/png ; 404 sans image ; 401 sans session).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Réponse de GET v1/modereglement/all du serveur du 26/11 : aucun octet, adresse de l'image des mobile money.
+Map<String, dynamic> modereglementAllAdresses({Set<String> sansQr = const {}}) {
+  final data = [
+    for (final e in modesOfficineFictive.entries)
+      {
+        'id': 'MR-${e.key}',
+        'typeReglementId': e.key,
+        'name': e.value,
+        'mobileMoney': int.parse(e.key) >= 7,
+        'clientRequis': false,
+        'qrCodeUrl': int.parse(e.key) >= 7 && !sansQr.contains(e.key) ? '../api/v1/modereglement/MR-${e.key}/qrcode?v=${pngQrFictif.length}' : null,
+      },
+  ];
+  return {'total': data.length, 'data': data};
+}

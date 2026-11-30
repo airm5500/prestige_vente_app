@@ -27,6 +27,7 @@ import 'package:prestige_vente_app/ventes/core/vente_result.dart';
 import 'package:prestige_vente_app/ventes/prevente/encaissement_page.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'outils/validation_finale_outil.dart';
 
 ProductSearchResult _p(String id, String name, String cip, {int price = 1500, int stock = 10}) => ProductSearchResult(
       lgFAMILLEID: id,
@@ -579,6 +580,7 @@ void main() {
     await tester.tap(_encaissementImprimer); // un seul choix d'impression, sur la page
     await tester.pump();
     await tester.tap(_encaissementValider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(find.text('Vente validée ✓ (AS-V1)'), findsOneWidget);
 
@@ -618,6 +620,7 @@ void main() {
     await tester.tap(_encaissementImprimer);
     await tester.pump();
     await tester.tap(_encaissementValider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(find.text('Confirmation de paiement'), findsNothing);
     expect(find.textContaining('Vente validée'), findsOneWidget);
@@ -856,6 +859,7 @@ void main() {
     await tester.tap(find.text('WAVE'));
     await tester.pumpAndSettle();
     await tester.tap(_encaissementValider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(find.text('Caisse Fermée'), findsOneWidget);
     await tester.tap(find.text('Non'));
@@ -879,6 +883,7 @@ void main() {
     await tester.tap(find.text('WAVE'));
     await tester.pumpAndSettle();
     await tester.tap(_encaissementValider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(find.byType(EncaissementPage), findsNothing); // page fermée : retour à la couverture
     expect(find.text('Le numéro de bon B-1 est déjà utilisé'), findsOneWidget);
@@ -944,7 +949,9 @@ void main() {
     await tester.tap(_encaissementImprimer);
     await tester.pump();
     await tester.tap(_encaissementValider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.tap(_encaissementValider, warnIfMissed: false);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(gw.clotures.length, 1);
     expect(tester.takeException(), isNull);

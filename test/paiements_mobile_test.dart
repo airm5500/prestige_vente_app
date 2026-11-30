@@ -27,6 +27,7 @@ import 'package:prestige_vente_app/ventes/core/vente_result.dart';
 import 'package:prestige_vente_app/ventes/prevente/encaissement_page.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'outils/validation_finale_outil.dart';
 
 /// Faux module serveur : montant = net de la vente (jamais celui du téléphone), clé client idempotente.
 class _Srv implements PaiementsMobileApi {
@@ -340,6 +341,7 @@ void main() {
       final valider = find.byKey(const ValueKey('encaissement-valider'));
       await voir(tester, valider);
       await tester.tap(valider);
+      await validerVueFinale(tester); // 5.7.0 : vue de validation finale
       await tester.pumpAndSettle();
       final l = r.multiples.single;
       expect(l.map((x) => (x.method.id, x.montant)), [('1', 5000), ('10', 7500)]);

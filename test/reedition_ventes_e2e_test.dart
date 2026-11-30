@@ -19,6 +19,7 @@ import 'outils/demande63_fictive.dart';
 import 'outils/parcours_vente.dart';
 import 'outils/remises_fictives.dart';
 import 'outils/ticket_capture.dart';
+import 'outils/validation_finale_outil.dart';
 
 final _pause = find.byKey(const ValueKey('ticket-suivant'));
 
@@ -92,6 +93,7 @@ void main() {
     await t.ensureVisible(valider);
     await t.pump();
     await t.tap(valider);
+    await validerVueFinale(t); // 5.7.0 : vue de validation finale
     expect(await app.attendreQue(t, _pause), isTrue, reason: 'question du 2e ticket (absente en 5.3.0)');
     expect(d.images, hasLength(1));
     expect(d.images.single, startsWith('vno V-1 58'));

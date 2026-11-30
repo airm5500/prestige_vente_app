@@ -18,6 +18,7 @@ import 'clients_vente_fictifs.dart';
 import 'parcours_vente.dart';
 import 'remises_fictives.dart';
 import 'tickets_vente_fictifs.dart';
+import 'validation_finale_outil.dart';
 
 final _actif = Platform.environment.containsKey('APERCUS');
 final _dossier = Platform.environment['CAPTURES'] ?? '/tmp/captures_ticket_remise';
@@ -107,6 +108,7 @@ void main() {
       final v = find.byKey(const ValueKey('encaissement-valider'));
       await t.ensureVisible(v);
       await t.tap(v);
+      await validerVueFinale(t); // 5.7.0 : vue de validation finale
       await app.attendre(t, const Duration(seconds: 3));
       await _capture(t, '${code}_4_ticket_comptant_remise');
       await t.tap(find.text('Fermer'));

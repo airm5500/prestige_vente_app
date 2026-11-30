@@ -1,0 +1,122 @@
+// lib/reception/controle_bl_serveur.dart
+// 5.7.0 — Contrôle des BL : réglages communs à tous les terminaux (retour du pharmacien du 30/11, demande 75 au
+// serveur, docs/serveur/TRANSMISSION_SERVEUR_2026-10-15.md).
+//
+// Contrat de la demande 75 :
+//   GET v1/reception/parametres → "controleBlCentralise": true (capacité) et "comparaisonStockBl": "THEORIQUE"|"MACHINE"
+//     (paramètre KEY_BL_COMPARAISON_STOCK : 0 Théorique, 1 Machine) ;
+//   GET v1/user/droits → P_BL_MODIFIER_CONTROLE_LIVRAISON (POST v1/commande/item/checked-quantities) et
+//     P_BL_MODIFIER_POINTAGE (POST v1/commande/bon/items/checked-quantities), vérifiés par le serveur (403 + msg).
+//
+// Règles de l'application (tolérante) :
+//  - capacité présente : la comparaison suit le serveur ; les deux « Modifier » suivent les droits du profil, DÈS QUE
+//    les droits du compte sont connus (lecture réussie de GET v1/user/droits) ; les réglages du terminal sont
+//    affichés en lecture seule (« Défini sur le serveur ») ;
+//  - capacité absente (ancien serveur), route absente, serveur injoignable, droits pas encore lus : réglages du
+//    terminal, inchangés. Aucun droit n'est retiré tant que le serveur n'a pas répondu.
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:prestige_vente_app/api/dio_client.dart';
+import 'package:prestige_vente_app/api/session_expiree.dart';
+import 'package:prestige_vente_app/droits/droits_vente.dart';
+
+class ControleBlServeur extends ChangeNotifier {
+  ControleBlServeur({DroitsVente? droits}) : _droitsSource = droits;
+
+  static final ControleBlServeur instance = ControleBlServeur();
+
+  static const droitControleLivraison = 'P_BL_MODIFIER_CONTROLE_LIVRAISON';
+  static const droitPointageBl = 'P_BL_MODIFIER_POINTAGE';
+
+  /// Libellé des réglages imposés par le serveur.
+  static const definiSurServeur = 'Défini sur le serveur';
+
+  final DroitsVente? _droitsSource;
+  DroitsVente get _droits => _droitsSource ?? DroitsVente.instance;
+
+  bool _centralise = false;
+  String _comparaison = 'theorique';
+
+  /// Diagnostic (tests) : lectures de GET v1/reception/parametres.
+  int lectures = 0;
+
+  /// Le serveur annonce le contrôle des BL centralisé (`controleBlCentralise: true`).
+  bool get centralise => _centralise;
+
+  /// Comparaison imposée par le serveur ('theorique' | 'machine'), ou null (réglage du terminal).
+  String? get comparaison => _centralise ? _comparaison : null;
+
+  bool? _droit(String d) => _centralise && _droits.connus ? _droits.droits.contains(d) : null;
+
+  /// « Modifier le contrôle livraison » imposé par le profil, ou null (réglage du terminal).
+  bool? get modifierControleLivraison => _droit(droitControleLivraison);
+
+  /// « Modifier le pointage BL » imposé par le profil, ou null (réglage du terminal).
+  bool? get modifierPointageBl => _droit(droitPointageBl);
+
+  /// Relit GET v1/reception/parametres avec [dio] (client de la session). Jamais d'exception. 404 / 405 / 501 : ancien
+  /// serveur (réglages du terminal) ; 401, 5xx, réseau : dernière lecture gardée.
+  Future<void> actualiser(Dio dio) async {
+    lectures++;
+    try {
+      final r = await dio.get<dynamic>('/reception/parametres',
+          options: Options(
+              validateStatus: (_) => true,
+              receiveTimeout: const Duration(seconds: 8),
+              sendTimeout: const Duration(seconds: 8),
+              // Lecture d'information : un 401 ne déclenche jamais de reconnexion.
+              extra: {IntercepteurSession.cleRejouee: true}));
+      final s = r.statusCode ?? 0;
+      final j = r.data;
+      if (s == 200 && j is Map) {
+        _appliquer(j['controleBlCentralise'] == true, '${j['comparaisonStockBl'] ?? ''}');
+      } else if (s == 404 || s == 405 || s == 501) {
+        _appliquer(false, '');
+      }
+    } catch (_) {}
+  }
+
+  DateTime? _derniere;
+
+  /// Relit à l'ouverture des écrans du contrôle des BL et des réglages Stock (client de la session) ; pas plus d'une
+  /// fois par [intervalle]. La connexion n'en fait aucune requête de plus.
+  Future<void> relire({Dio? dio, Duration intervalle = const Duration(seconds: 60)}) {
+    final d = _derniere;
+    if (d != null && DateTime.now().difference(d) < intervalle) return Future.value();
+    _derniere = DateTime.now();
+    return actualiser(dio ?? DioClient.session);
+  }
+
+  void _appliquer(bool centralise, String comparaison) {
+    final c = comparaison.trim().toUpperCase() == 'MACHINE' ? 'machine' : 'theorique';
+    if (centralise == _centralise && c == _comparaison) return;
+    _centralise = centralise;
+    _comparaison = c;
+    notifyListeners();
+  }
+
+  /// Changement de serveur.
+  void oublier() {
+    _derniere = null;
+    _appliquer(false, '');
+  }
+
+  /// Tests : état fixé sans serveur.
+  @visibleForTesting
+  void fixer({required bool centralise, String comparaison = 'THEORIQUE'}) {
+    _derniere = DateTime.now();
+    _appliquer(centralise, comparaison);
+  }
+}
+
+/// 5.7.0 : dernier refus 403 du serveur sur une écriture du contrôle des BL (`msg` affiché tel quel), lu une fois.
+class RefusControleBl {
+  RefusControleBl._();
+  static String? _dernier;
+  static void noter(String? msg) => _dernier = (msg ?? '').trim().isEmpty ? null : msg!.trim();
+  static String? prendre() {
+    final m = _dernier;
+    _dernier = null;
+    return m;
+  }
+}

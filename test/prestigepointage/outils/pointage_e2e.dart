@@ -11,6 +11,7 @@ import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/horsligne/local_store.dart';
 import 'package:prestige_vente_app/main_pointage.dart';
 import 'package:prestige_vente_app/prestigepointage/identite_borne.dart';
+import 'package:prestige_vente_app/prestigepointage/mode_pointage.dart';
 import 'package:prestige_vente_app/prestigepointage/pointage_app.dart';
 import 'package:prestige_vente_app/rh/identification.dart';
 import 'package:prestige_vente_app/rh/photo_controle.dart';
@@ -85,12 +86,15 @@ class PointageE2E {
 
   /// Prépare l'appareil : adresse du serveur NON configurée (premier lancement) sauf [configure] ; nom de l'appareil
   /// déjà enregistré sauf [sansNom] ; photo de contrôle coupée sauf [photo].
-  Future<void> preparer({bool configure = false, bool sansNom = false, bool photo = false, Map<String, Object> prefs = const {}}) async {
+  /// 1.3.0 : [borne] (défaut, tests de la borne) : usage « borne » déjà choisi par l'administrateur ; false :
+  /// usage par défaut d'une installation neuve (téléphone de l'employé).
+  Future<void> preparer({bool configure = false, bool sansNom = false, bool photo = false, Map<String, Object> prefs = const {}, bool borne = true}) async {
     SharedPreferences.setMockInitialValues({
       if (configure) ...{'local_ip': FauxServeurPrestige.hoteMemoire, 'port': FauxServeurPrestige.portMemoire, 'app_name': 'prestige'},
       if (!sansNom) NomAppareil.prefNom: 'Borne entrée',
       ReglagesPointageTerminal.prefPhoto: photo,
       PhotoControle.prefPermissionExpliquee: true,
+      if (borne) ModePointage.cle: ModePointage.borne,
       ...prefs,
     });
     FlutterSecureStorage.setMockInitialValues({});

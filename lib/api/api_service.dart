@@ -27,6 +27,8 @@ import 'package:prestige_vente_app/api/models/bon_livraison.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
 import 'package:prestige_vente_app/api/models/rayon.dart';
 import 'package:prestige_vente_app/api/models/payment_method_qr.dart';
+import 'package:prestige_vente_app/api/qr_images_modes.dart';
+import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:prestige_vente_app/api/models/product_info.dart';
 import 'package:prestige_vente_app/services/classement_code.dart';
 
@@ -235,7 +237,15 @@ class ApiService {
         () => _dio.get('/commande/commande-en-cours-items', queryParameters: {'orderId': orderId, 'page': 1, 'start': 0, 'limit': 9999}),
         CommandeItem.fromJson,
       );
-  Future<bool> postCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/item/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); return response.statusCode == 200; } catch (e) { journalErreur('Error posting checked quantity', e); return false; } }
+  /// 5.7.0 (demande 75) : refus 403 d'une écriture du contrôle des BL (droit du profil manquant) : `msg` du serveur
+  /// gardé pour le message affiché (RefusControleBl).
+  static void _noterRefusBl(Object e) {
+    if (e is DioException && e.response?.statusCode == 403) {
+      final d = e.response?.data;
+      RefusControleBl.noter(d is Map ? '${d['msg'] ?? d['message'] ?? ''}' : 'Vous n\'avez pas le droit de modifier cette quantité.');
+    }
+  }
+  Future<bool> postCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/item/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); return response.statusCode == 200; } catch (e) { journalErreur('Error posting checked quantity', e); _noterRefusBl(e); return false; } }
   Future<List<BonLivraison>> getBonsLivraison({String query = '', String? dtStart, String? dtEnd}) {
     final queryParameters = <String, dynamic>{
       'query': query,
@@ -254,10 +264,10 @@ class ApiService {
         () => _dio.get('/commande/bon/items/$blId', queryParameters: {'page': 1, 'start': 0, 'limit': 9999}),
         BonLivraisonItem.fromJson,
       );
-  Future<bool> postBonItemCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/bon/items/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); return response.statusCode == 200 || response.statusCode == 202; } catch (e) { journalErreur('Error posting BL checked quantity', e); return false; } }
+  Future<bool> postBonItemCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/bon/items/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); return response.statusCode == 200 || response.statusCode == 202; } catch (e) { journalErreur('Error posting BL checked quantity', e); _noterRefusBl(e); return false; } }
   Future<List<Rayon>> getRayons() async { try { final response = await _dio.get( '/common/rayons', queryParameters: { 'query': '', 'page': 1, 'start': 0, 'limit': 9999 }, ); if (response.statusCode == 200 && response.data['data'] is List) { return (response.data['data'] as List).map((r) => Rayon.fromJson(r)).toList(); } return []; } catch (e) { journalErreur('Error fetching rayons', e); return []; } }
   Future<bool> updateLiteInfo(Map<String, dynamic> data) async { try { final response = await _dio.post( '/fichearticle/produit/update-lite-info', data: data, ); if (response.statusCode == 202) { return true; } if (response.statusCode == 200 && response.data['success'] == true) { return true; } return false; } on DioException catch (e) { if (e.response?.statusCode == 202) return true; journalErreur('Error in updateLiteInfo', e); return false; } catch (e) { journalErreur('Error in updateLiteInfo', e); return false; } }
-  Future<List<PaymentMethodQr>> getPaymentMethodsWithQr() async { try { final response = await _dio.get( '/modereglement/all', queryParameters: { 'page': 1, 'start': 0, 'limit': 20 }, ); if (response.statusCode == 200 && response.data['data'] is List) { final List data = response.data['data']; final List<PaymentMethodQr> methods = []; for (var item in data) { if (item is Map<String, dynamic>) { methods.add(PaymentMethodQr.fromJson(item)); } } return methods; } return []; } catch (e) { journalErreur('Error fetching payment methods with QR', e); return []; } }
+  Future<List<PaymentMethodQr>> getPaymentMethodsWithQr() async { try { final response = await _dio.get( '/modereglement/all', queryParameters: { 'page': 1, 'start': 0, 'limit': 20 }, ); if (response.statusCode == 200 && response.data['data'] is List) { final List data = response.data['data']; final List<PaymentMethodQr> methods = []; for (var item in data) { if (item is Map<String, dynamic>) { methods.add(PaymentMethodQr.fromJson(item)); } } return QrImagesModes.completer(_dio, methods); /* 5.7.0 : images lues par leur adresse (serveur du 26/11) */ } return []; } catch (e) { journalErreur('Error fetching payment methods with QR', e); return []; } }
   Future<ProductInfo?> getProductInfoForStats(String codeCip) async { try { final response = await _dio.get('/info', queryParameters: { 'search': codeCip }, options: optionsInfo()); final lignes = response.statusCode == 200 ? lignesInfo(response.data) : null; if (lignes != null && lignes.isNotEmpty) { return ProductInfo.fromJson(ligneInfoDuCip(lignes, codeCip)!); } return null; } catch (e) { journalErreur('Error fetching product info for stats', e); return null; } }
   Future<List<ProductInfo>> searchProductInfoForSearch(String query) async { try { final response = await _dio.get( '/info', queryParameters: { 'search': query }, options: optionsInfo()); final lignes = response.statusCode == 200 ? lignesInfo(response.data) : null; if (lignes != null) { return lignes.map(ProductInfo.fromJson).toList(); } return []; } catch (e) { journalErreur('Error in searchProductInfoForSearch', e); return []; } }
   Future<ProductDetails?> getProductDetailsForSearch(String codeCip) async { try { final response = await _dio.get( '/produit-search/fiche', queryParameters: { 'search_value': codeCip, 'page': 1, 'start': 0, 'limit': 1 }, ); if (response.statusCode == 200 && response.data['results'] is List) { final results = response.data['results'] as List; if (results.isNotEmpty) { return ProductDetails.fromJson(results.first); } } return null; } catch (e) { journalErreur('Error in getProductDetailsForSearch', e); return null; } }

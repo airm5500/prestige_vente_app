@@ -1,5 +1,6 @@
 // lib/screens/delivery_control/delivery_detail_screen.dart
 // 10/10/2026 : présentations A/B/C, progression, filtres, quantités contrôlées bornées.
+import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:prestige_vente_app/api/models/commande_item.dart';
@@ -62,6 +63,10 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> with Presen
     super.initState();
     loadPresentation();
     _provider = Provider.of<DeliveryControlProvider>(context, listen: false);
+    // 5.7.0 (demande 75) : réglages communs du contrôle des BL relus (paramètre du serveur, droits du profil).
+    ControleBlServeur.instance.relire().then((_) {
+      if (mounted) setState(() {});
+    });
     _initializeControllers(_provider);
 
     _searchController.addListener(_filterList);

@@ -73,7 +73,8 @@ class SaleProvider with ChangeNotifier {
   List<PaymentMethodQr> get paymentMethodsWithQr => _paymentMethodsWithQr;
 
   Future<void> fetchPaymentMethodsWithQr() async {
-    if (_paymentMethodsWithQr.isNotEmpty) return;
+    // 5.7.0 : relue tant qu'une image annoncée (`qrCodeUrl`) n'a pas pu être lue (réseau, session).
+    if (_paymentMethodsWithQr.isNotEmpty && !_paymentMethodsWithQr.any((m) => m.imageALire)) return;
     try {
       _paymentMethodsWithQr = await _apiService.getPaymentMethodsWithQr();
       // 5.6.0 : copie de la session pour les écrans de vente (QR statique gardé si leur lecture échoue).

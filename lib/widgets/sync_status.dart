@@ -1,6 +1,7 @@
 // lib/widgets/sync_status.dart
 // Bandeaux communs : échec de chargement (≠ liste vide) et quantités non enregistrées sur le serveur.
 import 'package:flutter/material.dart';
+import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:prestige_vente_app/providers/quantity_sync.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 
@@ -121,9 +122,11 @@ class LineSyncMark extends StatelessWidget {
 /// Message après un envoi refusé.
 void showUnsyncedSnack(BuildContext context) {
   if (!context.mounted) return;
+  // 5.7.0 (demande 75) : refus du serveur (droit du profil) : son message, tel quel.
+  final refus = RefusControleBl.prendre();
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    backgroundColor: Colors.orange.shade900,
-    content: const Text('Quantité non enregistrée sur le serveur (réseau ou serveur indisponible). Touchez « Réessayer ».'),
+    backgroundColor: refus != null ? const Color(0xFF8B1A1A) : Colors.orange.shade900,
+    content: Text(refus ?? 'Quantité non enregistrée sur le serveur (réseau ou serveur indisponible). Touchez « Réessayer ».'),
   ));
 }
 

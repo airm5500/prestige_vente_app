@@ -8,6 +8,10 @@
 // bouton, la page reste exactement le paiement en un seul mode.
 // Hors ligne ([horsLigneNote]) : espèces seulement (fournies par l'appelant), avertissement en tête,
 // encaissement PROVISOIRE enregistré sur l'appareil ; sans ce paramètre, rien ne change.
+// 5.7.0 (retour du pharmacien du 30/11) : le bouton de la page ouvre d'abord la VUE DE VALIDATION FINALE
+// (lib/ventes/common/validation_finale.dart : QR du mode en grand s'il est configuré, montant, mode, « Retour » /
+// « Valider la vente ») ; rien n'est envoyé avant « Valider la vente ». Sans cette vue : paiement par l'agrégateur B3
+// (déjà confirmé par le serveur), prévente déjà payée (demande 62) et « Réessayer » après une panne.
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +21,7 @@ import 'package:prestige_vente_app/providers/settings_provider.dart';
 import 'package:prestige_vente_app/screens/auth/settings_screen.dart';
 import 'package:prestige_vente_app/services/receipt_service.dart' show TicketReglement;
 import 'package:prestige_vente_app/utils/constants.dart';
+import 'package:prestige_vente_app/ventes/common/validation_finale.dart';
 import 'package:prestige_vente_app/ventes/common/vente_messages.dart';
 import 'package:prestige_vente_app/paiements/attente_paiement_screen.dart';
 import 'package:prestige_vente_app/paiements/mode_paiement_logo.dart';
@@ -350,9 +355,9 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
     });
     final a = _actions;
     final r = await a.paymentMethods();
+    final qr = _qrChargement = a.loadQrMethods();
     // 5.6.0 : les QR (images) sont attendus au plus [attenteQr] : une lecture qui traîne (images lourdes, réseau
     // lent) ne bloque plus les modes de règlement ; le QR s'affiche dès qu'il arrive (sinon celui de la session).
-    final qr = a.loadQrMethods();
     var qrLu = false;
     await qr.then((_) => qrLu = true).timeout(attenteQr, onTimeout: () => false);
     if (!qrLu) unawaited(qr.then((_) => mounted ? setState(() {}) : null, onError: (_) {}));
@@ -397,13 +402,42 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
   }
 
   // --- Validation --------------------------------------------------------------
-  Future<void> _validate(PaymentMethod method) async {
-    if (_busy) return;
+  /// 5.7.0 : lecture des QR en cours (la vue de validation finale affiche l'image dès qu'elle arrive).
+  Future<void>? _qrChargement;
+
+  /// Vue de validation finale ouverte (un second appui ne l'ouvre pas deux fois).
+  bool _vueFinale = false;
+
+  /// 5.7.0 : vue de validation finale ; true = « Valider la vente ». Rien n'est envoyé avant.
+  Future<bool> _confirmerFinale(List<LigneValidation> lignes) async {
+    if (_vueFinale) return false;
+    _vueFinale = true;
+    try {
+      return await showValidationFinale(
+        context,
+        lignes: lignes,
+        total: _net,
+        qrFor: _actions.qrFor,
+        qrChargement: _qrChargement,
+        totalLabel: widget.totalLabel,
+        note: widget.horsLigneNote == null ? null : 'Hors ligne : encaissement PROVISOIRE enregistré sur cet appareil.',
+      );
+    } finally {
+      _vueFinale = false;
+    }
+  }
+
+  /// [confirmer] false : paiement déjà confirmé (agrégateur B3) ou nouvel essai après une panne.
+  Future<void> _validate(PaymentMethod method, {bool confirmer = true}) async {
+    if (_busy || _vueFinale) return;
     int? recu, remis;
     if (method.id == '1') {
       if (_cashError != null) return;
       recu = _recu;
       remis = (recu ?? 0) - _net;
+    }
+    if (confirmer && !(_failure?.panne ?? false)) {
+      if (!await _confirmerFinale([(method: method, montant: _net, recu: recu, rendu: remis)]) || !mounted) return;
     }
     await _submit(
       () => _actions.encaisser(method, recu, remis),
@@ -414,8 +448,12 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
   /// Paiement en plusieurs modes : une seule clôture avec la liste des règlements.
   Future<void> _validateMulti() async {
     final p = _multi, call = _actions.encaisserReglements;
-    if (_busy || p == null || call == null || !p.valide) return;
+    if (_busy || _vueFinale || p == null || call == null || !p.valide) return;
     final lignes = p.lignes, recu = p.montantRecu, remis = p.monnaie, principal = p.principal.method;
+    if (!(_failure?.panne ?? false)) {
+      final vue = [for (final l in lignes) (method: l.method, montant: l.montant, recu: l.especes ? l.recu : null, rendu: l.especes ? l.monnaie : null)];
+      if (!await _confirmerFinale(vue) || !mounted) return;
+    }
     await _submit(
       () => call(lignes, recu, remis),
       (deja) => (method: principal, recu: recu, remis: remis, dejaCloturee: deja, copies: _print ? _copies : 0, reglements: lignes),
@@ -1370,7 +1408,7 @@ class _EncaissementPageState extends State<EncaissementPage> with PresentationAw
         if (_opMobile(m) case final op?)
           _boutonQr(op, 'pm-qr-unique', () async {
             final p = await _payerParQr(op, null);
-            if (p != null && mounted) await _validate(m);
+            if (p != null && mounted) await _validate(m, confirmer: false);
           }),
       ]),
     );

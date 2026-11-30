@@ -14,6 +14,7 @@ import 'package:prestige_vente_app/api/models/assurance_sale_summary.dart';
 import 'package:prestige_vente_app/api/models/ayant_droit.dart';
 import 'package:prestige_vente_app/api/models/client_assurance.dart';
 import 'package:prestige_vente_app/api/models/payment_method_qr.dart';
+import 'package:prestige_vente_app/api/qr_images_modes.dart';
 import 'package:prestige_vente_app/api/models/product.dart';
 import 'package:prestige_vente_app/api/models/sale.dart';
 import 'package:prestige_vente_app/api/models/tiers_payant_assurance.dart';
@@ -727,11 +728,16 @@ class DioVenteGateway implements VenteGateway, ClientRefGateway, ClientVenteGate
       );
 
   @override
-  Future<VenteResult<List<PaymentMethodQr>>> paymentMethodsWithQr() async => _list(
-        await _call(() => _dio.get('/modereglement/all', queryParameters: {'page': 1, 'start': 0, 'limit': 20}), what: 'charger les QR de paiement'),
-        'QR de paiement',
-        PaymentMethodQr.fromJson,
-      );
+  Future<VenteResult<List<PaymentMethodQr>>> paymentMethodsWithQr() async {
+    final r = _list(
+      await _call(() => _dio.get('/modereglement/all', queryParameters: {'page': 1, 'start': 0, 'limit': 20}), what: 'charger les QR de paiement'),
+      'QR de paiement',
+      PaymentMethodQr.fromJson,
+    );
+    // 5.7.0 : serveur du 26/11 : images lues par leur adresse (`qrCodeUrl`), en parallèle borné, gardées en mémoire.
+    if (r case VenteOk(:final value)) return VenteOk(await QrImagesModes.completer(_dio, value));
+    return r;
+  }
 
   @override
   Future<VenteResult<List<PreventeListItem>>> preventes() async => _list(

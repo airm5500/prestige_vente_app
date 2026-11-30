@@ -130,10 +130,13 @@ class PointageMobile {
   final String heure;
   final SensPointage? sens;
   final String source;
-  const PointageMobile({required this.heure, this.sens, this.source = ''});
+
+  /// 5.7.0 (demande 76, facultatif) : jour du pointage « yyyy-MM-dd » ; '' si le serveur ne le donne pas.
+  final String date;
+  const PointageMobile({required this.heure, this.sens, this.source = '', this.date = ''});
 
   factory PointageMobile.fromJson(Map<String, dynamic> j) =>
-      PointageMobile(heure: _s(j['heure']), sens: sensDepuisCode(j['sens']), source: _s(j['source']));
+      PointageMobile(heure: _s(j['heure']), sens: sensDepuisCode(j['sens']), source: _s(j['source']), date: _s(j['date']).trim());
 
   String get sourceLabel => switch (source.toUpperCase()) {
         'MOBILE' => 'téléphone',

@@ -68,11 +68,15 @@ class ReponseLocale {
   /// Corps envoyé (texte brut tel quel, sinon JSON).
   String get texte => corps is String ? corps as String : jsonEncode(corps);
 
+  /// 5.7.0 : octets envoyés ; un corps [Uint8List] (image du QR d'un mode de règlement) part tel quel.
+  List<int> get octets => corps is Uint8List ? corps as Uint8List : utf8.encode(texte);
+
   /// Type de contenu envoyé.
   String get typeContenu {
     for (final e in entetes.entries) {
       if (e.key.toLowerCase() == 'content-type') return e.value;
     }
+    if (corps is Uint8List) return 'application/octet-stream';
     return corps is String ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8';
   }
 }
@@ -143,7 +147,7 @@ class ServeurJsonLocal {
           if (k.toLowerCase() != 'content-type') req.response.headers.add(k, v);
         });
         req.response.headers.set('content-type', rep.typeContenu);
-        final octets = utf8.encode(rep.texte);
+        final octets = rep.octets;
         final coupe = rep.coupeeApres;
         if (coupe != null && coupe < octets.length) {
           // Réponse tronquée : longueur annoncée complète, connexion fermée au milieu du corps.

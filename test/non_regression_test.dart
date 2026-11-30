@@ -44,6 +44,7 @@ const _horsCI = {
   'test/outils/captures_pointage_530_test.dart': 'génère les captures PNG du pointage 5.3.0 (bandeau badge / code, réglage et demande de confirmation par empreinte) (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_contraste_540_test.dart': 'génère les images 1 bit avant / après du contraste d\'impression 5.4.0 (CAPTURES=dossier, SOURCE=PNG gris), jamais en CI',
   'test/outils/captures_reedition_540_test.dart': 'génère les captures PNG de la réédition des ventes et du contraste d\'impression 5.4.0 (CAPTURES=dossier), jamais en CI',
+  'test/outils/captures_570_test.dart': 'génère les captures PNG de la vue de validation finale, de l\'aperçu des QR, des réglages BL du serveur et de Prestige Pointage 1.3.0 (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_560_test.dart': 'génère les captures PNG du QR du mobile money, des emplacements de la réserve et du contrôle des suggestions 5.6.0 (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_metro_test.dart': 'génère les captures PNG des présentations de l\'accueil 5.2.0 et de leur réglage (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_demande63_test.dart': 'génère les captures PNG de la demande 63 (ticket gris du serveur et ticket imprimé en 1 bit, 58 / 80 mm) (APERCUS=1), jamais en CI',

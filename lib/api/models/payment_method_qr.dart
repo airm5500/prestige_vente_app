@@ -5,6 +5,10 @@
 //    donc celui de l'encaissement ; [modeId] = `id` du mode (lgMODEREGLEMENTID), gardé pour la correspondance de repli ;
 //  - `qrCode` : tableau d'octets (org.json : octets SIGNÉS, -128..127, ramenés à 0..255), ou texte base64 (data URI
 //    comprise) ; vide ou illisible = pas de QR (jamais d'exception : un mode illisible ne fait plus perdre les autres).
+// 5.7.0 — serveur du 26/11 (journal support J26-7, commit serveur 56e0e1c, intégration 3bcae89 du 28/11) : la liste
+//  ne porte PLUS les octets (`qrCode` absent) mais `qrCodeUrl` = « ../api/v1/modereglement/{id du mode}/qrcode?v=<taille> »
+//  (null sans QR) ; l'image est lue à part (lib/api/qr_images_modes.dart) puis rangée dans [qrCode]. Les deux formes
+//  sont lues : ancien serveur (octets) et nouveau (adresse).
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -16,12 +20,22 @@ class PaymentMethodQr {
   /// Identifiant du mode de règlement (lgMODEREGLEMENTID) ; '' si absent.
   final String modeId;
 
+  /// 5.7.0 : adresse de l'image du QR (serveur du 26/11), telle que donnée par le serveur ; null : pas de QR annoncé.
+  final String? qrCodeUrl;
+
   PaymentMethodQr({
     required this.id,
     required this.name,
     this.qrCode,
     this.modeId = '',
+    this.qrCodeUrl,
   });
+
+  /// QR annoncé par l'adresse mais image pas encore lue.
+  bool get imageALire => qrCode == null && (qrCodeUrl ?? '').trim().isNotEmpty;
+
+  /// Copie avec l'image lue.
+  PaymentMethodQr avecImage(Uint8List? image) => PaymentMethodQr(id: id, name: name, qrCode: image ?? qrCode, modeId: modeId, qrCodeUrl: qrCodeUrl);
 
   /// Octets de l'image d'un champ `qrCode` du serveur ; null : absent, vide ou illisible.
   static Uint8List? octetsQr(Object? v) {
@@ -61,6 +75,7 @@ class PaymentMethodQr {
       name: _texte(json['name']),
       qrCode: octetsQr(json['qrCode']),
       modeId: mode,
+      qrCodeUrl: _texte(json['qrCodeUrl']).isEmpty || _texte(json['qrCodeUrl']) == 'null' ? null : _texte(json['qrCodeUrl']),
     );
   }
 }

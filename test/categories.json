@@ -287,6 +287,14 @@
     "test/horloge_msg_appli_integration_test.dart": "integration",
     "test/prestigepointage/horloge_borne_msg_appli_test.dart": "integration",
     "test/reserve_561_ecrans_test.dart": "ecrans",
-    "test/reserve_561_integration_test.dart": "integration"
+    "test/reserve_561_integration_test.dart": "integration",
+    "test/qr_adresse_570_test.dart": "integration",
+    "test/validation_finale_570_test.dart": "ecrans",
+    "test/controle_bl_570_test.dart": "integration",
+    "test/prestigepointage/pointage_employe_e2e_test.dart": "e2e",
+    "test/garde_570_test.dart": "non_regression",
+    "test/ergonomie_570_test.dart": "ergonomie",
+    "test/performance/qr_adresse_570_perf_test.dart": "performance",
+    "test/reseau/qr_adresse_570_reseau_test.dart": "reseau"
   }
 }

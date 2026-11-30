@@ -14,6 +14,7 @@ import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
 import 'package:prestige_vente_app/horsligne/local_store.dart';
 import 'package:prestige_vente_app/prestigepointage/controleur_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/identite_borne.dart';
+import 'package:prestige_vente_app/prestigepointage/mode_pointage.dart';
 import 'package:prestige_vente_app/prestigepointage/pointage_app.dart';
 import 'package:prestige_vente_app/rh/identification.dart';
 import 'package:prestige_vente_app/rh/photo_controle.dart';
@@ -30,6 +31,8 @@ Future<void> initialiserPrestigePointage({LocalStore? store, CoffreBorne? coffre
   final local = store ?? SqfliteLocalStore();
   JournalTerminal.instance = local is SqfliteLocalStore ? JournalTerminal.app(local) : JournalTerminal();
   await NomAppareil.instance.charger();
+  // 1.3.0 : téléphone de l'employé (par défaut) ou borne de l'officine (choix de l'administrateur).
+  await ModePointage.charger();
   final ph = photos ?? (PhotoControle.instance ??= PhotoControle());
   PointageApp.controleur = ControleurBorne(
     coffre: coffre ?? const CoffreBorneSecurise(),

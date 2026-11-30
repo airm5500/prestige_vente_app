@@ -15,6 +15,7 @@ import 'package:prestige_vente_app/widgets/presentation_style.dart';
 
 import 'outils/app_e2e.dart';
 import 'outils/parcours_vente.dart';
+import 'outils/validation_finale_outil.dart';
 
 Finder get _filtre => find.byKey(const ValueKey('liste-produits-filtre'));
 EditableText _champ(WidgetTester t) => t.widget<EditableText>(find.descendant(of: _filtre, matching: find.byType(EditableText)));
@@ -108,6 +109,7 @@ void main() {
     await t.ensureVisible(valider);
     await t.pump();
     await t.tap(valider);
+    await validerVueFinale(t); // 5.7.0 : vue de validation finale
     await app.attendre(t, const Duration(seconds: 6));
     expect(c.clotures, 1);
     expect(appels, contains('PRINT_TEXT'), reason: 'ticket imprimé');

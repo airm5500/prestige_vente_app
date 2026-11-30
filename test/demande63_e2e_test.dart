@@ -14,6 +14,7 @@ import 'outils/clients_vente_fictifs.dart';
 import 'outils/demande63_fictive.dart';
 import 'outils/parcours_vente.dart';
 import 'outils/remises_fictives.dart';
+import 'outils/validation_finale_outil.dart';
 
 final _zone = find.byKey(const ValueKey('remise-vente-zone'));
 final _choisir = find.byKey(const ValueKey('remise-vente-choisir'));
@@ -72,6 +73,7 @@ void main() {
       final v = find.byKey(const ValueKey('encaissement-valider'));
       await t.ensureVisible(v);
       await t.tap(v);
+      await validerVueFinale(t); // 5.7.0 : vue de validation finale
       await app.attendre(t, const Duration(seconds: 3));
       expect(find.byKey(const ValueKey('ticket-serveur-apercu')), findsOneWidget);
       expect(d.images.single, startsWith('vno V-1 '));
@@ -109,6 +111,7 @@ void main() {
     final v = find.byKey(const ValueKey('encaissement-valider'));
     await t.ensureVisible(v);
     await t.tap(v);
+    await validerVueFinale(t); // 5.7.0 : vue de validation finale
     await app.attendre(t, const Duration(seconds: 3));
     expect(find.text('Aperçu du Ticket'), findsOneWidget, reason: 'route absente : gabarit local');
     expect(d.images, isEmpty);

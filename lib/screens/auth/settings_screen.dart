@@ -292,9 +292,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                       Text('Droits & Limites', style: Theme.of(context).textTheme.titleLarge),
                       const SizedBox(height: 10),
-                      Row( mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [ const Flexible(child: Text("Modifier Contrôle Livraison", style: TextStyle(fontSize: 16))), Switch( value: settings.canEditDeliveryControl, onChanged: (value) { settings.setCanEditDeliveryControl(value); } ), ], ),
+                      Row( mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [ const Flexible(child: Text("Modifier Contrôle Livraison", style: TextStyle(fontSize: 16))), Switch( value: settings.canEditDeliveryControl, onChanged: settings.controleLivraisonServeur ? null : (value) { settings.setCanEditDeliveryControl(value); } ) /* 5.7.0 : défini sur le serveur → lecture seule */, ], ),
                       const SizedBox(height: 10),
-                      Row( mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [ const Flexible(child: Text("Modifier Pointage BL", style: TextStyle(fontSize: 16))), Switch( value: settings.canEditBlControl, onChanged: (value) { settings.setCanEditBlControl(value); } ), ], ),
+                      Row( mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [ const Flexible(child: Text("Modifier Pointage BL", style: TextStyle(fontSize: 16))), Switch( value: settings.canEditBlControl, onChanged: settings.pointageBlServeur ? null : (value) { settings.setCanEditBlControl(value); } ), ], ),
 
                       // NOUVEAU PARAMÈTRE : COMPARAISON STOCK
                       const SizedBox(height: 10),
@@ -305,9 +305,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             settings.blStockComparisonMode == 'theorique',
                             settings.blStockComparisonMode == 'machine'
                           ],
-                          onPressed: (index) {
-                            settings.setBlStockComparisonMode(index == 0 ? 'theorique' : 'machine');
-                          },
+                          onPressed: settings.comparaisonBlServeur
+                              ? null
+                              : (index) {
+                                  settings.setBlStockComparisonMode(index == 0 ? 'theorique' : 'machine');
+                                },
                           borderRadius: BorderRadius.circular(8),
                           children: const [
                             Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Théorique')),

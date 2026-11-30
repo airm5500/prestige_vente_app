@@ -25,6 +25,7 @@ import 'package:prestige_vente_app/ventes/prevente/vente_screen.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'outils/validation_finale_outil.dart';
 
 ProductSearchResult _p(String id, String name, String cip, {int price = 1500, int stock = 10}) => ProductSearchResult(
       lgFAMILLEID: id,
@@ -354,6 +355,7 @@ void main() {
 
       // Impression demandée : officine absente → message, aucune impression silencieuse.
       await tester.tap(_valider);
+      await validerVueFinale(tester); // 5.7.0 : vue de validation finale
       await tester.pumpAndSettle();
       expect(gw.clotureCalls, 1);
       expect(gw.clotures.single, (recu: 5000, remis: 500, type: '1'));
@@ -384,6 +386,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('encaissement-imprimer')));
       await tester.pump();
       await tester.tap(_valider);
+      await validerVueFinale(tester); // 5.7.0 : vue de validation finale
       await tester.pumpAndSettle();
       expect(gw.clotures.single, (recu: null, remis: null, type: '10'));
       expect(find.textContaining('Vente encaissée'), findsOneWidget);
@@ -400,6 +403,7 @@ void main() {
       await tester.tap(find.text('WAVE'));
       await tester.pumpAndSettle();
       await tester.tap(_valider);
+      await validerVueFinale(tester); // 5.7.0 : vue de validation finale
       await tester.pumpAndSettle();
       expect(find.text('Caisse Fermée'), findsOneWidget); // proposition actuelle
       await tester.tap(find.text('Non'));
@@ -463,6 +467,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('encaissement-imprimer')));
     await tester.tap(_valider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(find.text('Pas de réponse du serveur : la vente a été vérifiée.'), findsOneWidget);
     expect(find.text('Vente non encaissée'), findsOneWidget);
@@ -491,6 +496,7 @@ void main() {
     await tester.tap(find.text('Exact'));
     await tester.pump();
     await tester.tap(_valider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(find.text('Montant incohérent'), findsOneWidget);
     expect(find.text('Encaissement'), findsOneWidget);
@@ -508,9 +514,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('encaissement-imprimer')));
     await tester.pump();
     await tester.tap(_valider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.tap(_valider, warnIfMissed: false);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pump(const Duration(milliseconds: 10));
     await tester.tap(_valider, warnIfMissed: false);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(gw.clotureCalls, 1);
     expect(find.textContaining('Vente encaissée'), findsOneWidget);
@@ -593,6 +602,7 @@ void main() {
     await tester.tap(find.text('Exact'));
     await tester.pump();
     await tester.tap(_valider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(gw.clotureCalls, 1);
     expect(find.text('Le panier est vide'), findsOneWidget);

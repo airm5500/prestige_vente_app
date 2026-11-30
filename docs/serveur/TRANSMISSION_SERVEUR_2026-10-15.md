@@ -1325,6 +1325,219 @@ rayon) lus sous les noms livrés. Aucune nouvelle demande.
 
 ---
 
+### Retour du 30/11 — QR des modes de règlement : changement du serveur du 26/11 pris en compte (aucune demande)
+
+Le journal support du 26/11 (J26-7, commit serveur `56e0e1c` du 26/11, fusionné dans `plan/24112026` par `ec9bdfa` le
+26/11 puis dans `integration/recette-2026-10-29` par `3bcae89` le 28/11) a retiré les octets des QR codes de
+`GET v1/modereglement/all` (5,7 Mo → 1,3 Ko) : chaque mode porte `qrCodeUrl` =
+`../api/v1/modereglement/{id du mode}/qrcode?v=<taille>` (null sans QR), l'image est servie par
+`GET v1/modereglement/{id}/qrcode` (`image/png`, cache privé 24 h, 404 sans image, 401 sans session). Les applications
+ne lisaient que `qrCode` : plus aucun QR. Prestige Mobile 5.7.0 / PrestigePOS 1.20.0 lisent les deux formes (octets
+de l'ancien serveur, adresse du nouveau) avec la session de l'application. Aucune demande au serveur.
+
+---
+
+### Demande 75 — Contrôle des BL : réglage commun et droits au profil (P2, retour du pharmacien du 30/11)
+
+#### Besoin du pharmacien
+
+> « Je veux un paramètre unique pour le contrôle des BL, "comparaison stock BL" : 0 - Théorique, 1 - Machine. Comme
+> ça, pas besoin de le faire sur chaque terminal. Pareil pour "modifier le contrôle livraison" et "modifier pointage
+> BL" : il faut un droit au profil. »
+
+#### Ce qui existe aujourd'hui
+
+**Côté application.** Ces trois réglages sont enregistrés sur chaque terminal (préférences locales) et doivent être
+refaits sur chacun :
+
+| Réglage du terminal | Effet dans l'application | Écriture concernée |
+|---|---|---|
+| « Comparaison stock BL » : Théorique (défaut) / Machine | stock comparé dans le contrôle et le rapport du BL : `stockFinalTheorique` ou `stockFinal` | aucune, affichage seulement |
+| « Modifier le contrôle livraison » (défaut : oui) | quantités contrôlées modifiables dans le Contrôle livraison | `POST v1/commande/item/checked-quantities` |
+| « Modifier le pointage BL » (défaut : oui) | quantités pointées modifiables dans le Pointage BL | `POST v1/commande/bon/items/checked-quantities` |
+
+**Côté serveur.**
+- `GET v1/reception/parametres` (`ReceptionMobileRessource.parametres` → `ReceptionMobileService.parametres`, D10)
+  sert déjà au mobile les paramètres de réception lus dans `t_parameters` : `peremptionObligatoire`,
+  `moisPeremptionCourte`, `motifObligatoirePeremptionCourte`, `scansRepetesActifs`, `clotureRecu`, `retourManquants`.
+- `GET v1/user/droits` donne au mobile les privilèges de l'utilisateur.
+- Aucun paramètre « comparaison stock BL » ni aucun privilège dédié à la modification du contrôle livraison ou du
+  pointage BL n'a été trouvé. Le menu Pointage BL du web utilise `P_SM_POINTAGE_BL`, qui ne concerne pas les deux
+  écritures du mobile ci-dessus.
+
+#### Demande
+
+1. **Paramètre commun `KEY_BL_COMPARAISON_STOCK`** dans `t_parameters` (migration) :
+   - valeurs `0` = Théorique, `1` = Machine ; défaut `0`, comme aujourd'hui sur les terminaux ;
+   - modifiable sur le web, dans l'écran des paramètres existant, avec le libellé « Comparaison stock BL (0 : Théorique,
+     1 : Machine) » ;
+   - servi au mobile dans `GET v1/reception/parametres` sous la forme
+     `"comparaisonStockBl": "THEORIQUE" | "MACHINE"`. Toute valeur autre que `1` vaut `THEORIQUE`.
+2. **Deux privilèges** (migration, noms proposés ; tout autre nom convient s'il est indiqué dans la réponse) :
+   - `P_BL_MODIFIER_CONTROLE_LIVRAISON` : « Modifier le contrôle livraison (quantités contrôlées) » ;
+   - `P_BL_MODIFIER_POINTAGE` : « Modifier le pointage BL (quantités pointées) ».
+
+   Exigences :
+   - **attribués par la migration à tous les profils qui ont aujourd'hui accès au contrôle livraison / au pointage BL**,
+     pour que personne ne perde rien à l'installation ; le pharmacien les retire ensuite profil par profil sur le web ;
+   - listés par `GET v1/user/droits` ;
+   - **vérifiés par le serveur** sur les écritures :
+     - `POST v1/commande/item/checked-quantities` exige `P_BL_MODIFIER_CONTROLE_LIVRAISON` ;
+     - `POST v1/commande/bon/items/checked-quantities` exige `P_BL_MODIFIER_POINTAGE` ;
+     - refus : 403 `{"success": false, "msg": "Vous n'avez pas le droit de modifier le contrôle livraison."}` (et
+       l'équivalent pour le pointage), 401 avant 403 comme les autres routes ;
+   - le web applique les mêmes droits à ses écrans équivalents, si ces routes y sont utilisées.
+3. **Capacité** dans `GET v1/reception/parametres` : `"controleBlCentralise": true`. Elle indique au mobile que le
+   paramètre et les droits viennent du serveur. Un serveur sans ce champ est un ancien serveur.
+4. Rien d'autre ne change : calculs, quantités, routes, réponses existantes.
+
+#### Côté application (Prestige Mobile 5.7.0, tolérant)
+
+- **Avec `controleBlCentralise: true` :**
+  - « Comparaison stock BL » suit le paramètre du serveur ;
+  - « Modifier le contrôle livraison » et « Modifier le pointage BL » suivent les droits du profil ;
+  - les trois réglages du terminal sont affichés en lecture seule, avec « Défini sur le serveur » ;
+  - un refus 403 du serveur affiche son `msg` tel quel.
+- **Sans ce champ (ancien serveur) :** les réglages du terminal restent comme aujourd'hui. Aucun droit n'est retiré.
+
+#### Tests attendus côté serveur
+
+- `GET v1/reception/parametres` : `comparaisonStockBl` vaut `THEORIQUE` avec la valeur 0, absente ou autre ;
+  `MACHINE` avec 1 ; `controleBlCentralise: true`.
+- Migration : chaque profil qui avait accès au contrôle livraison / pointage BL reçoit les deux privilèges ; aucun
+  autre profil n'est modifié.
+- `POST v1/commande/item/checked-quantities` et `POST v1/commande/bon/items/checked-quantities` :
+  - 200 avec le privilège ;
+  - 403 sans lui, avec la quantité inchangée en base ;
+  - 401 sans session.
+- `GET v1/user/droits` liste les deux privilèges pour un profil qui les a.
+
+Réponse attendue : branche, commit, noms définitifs de la clé et des privilèges.
+
+### Demande 75, partie B — Prestige Inventaire : droits au profil et réglage commun (P2, retour du pharmacien du 30/11)
+
+#### Besoin du pharmacien
+
+> « Je souhaite qu'il y ait un privilège pour "Afficher le stock théorique", pour "Cumul de quantité", pour "Masquer
+> la quantité déjà comptée", pour "Autoriser la création d'inventaire". »
+
+#### Ce qui existe aujourd'hui
+
+**Côté application.** Prestige Inventaire V3 5.0.5, écran Configuration : quatre réglages enregistrés sur chaque
+appareil.
+
+| Réglage de l'appareil | Effet |
+|---|---|
+| « Afficher le stock théorique » | stock théorique visible à la saisie, aux écarts, au récapitulatif et à l'analyse, à l'écran comme dans les PDF / CSV |
+| « Cumul de quantité » | produit déjà compté : l'appli propose « Remplacer » ou « Ajouter » |
+| « Masquer la quantité déjà comptée » | la quantité déjà comptée est cachée à la saisie, aux écarts et dans les PDF / CSV des écarts |
+| « Autoriser la création d'inventaire aux autres comptes » | administrateur et pharmacien : toujours ; autres comptes : désactivé par défaut |
+
+**Côté serveur.**
+- La création a **déjà son privilège**, `P_CREER_INVENTAIRE` (demandes des applications mobiles, 10) :
+  - `POST inventaire/creation` le vérifie et répond 403 « Droit manquant : Créer un inventaire » ;
+  - `POST v1/user/auth` le renvoie dans `"droits": {"creerInventaire": true|false}` (`AccountResource`).
+- Rien n'existe pour les trois autres réglages.
+
+#### Choix entre droit au profil et paramètre commun
+
+Un droit dépend de la personne (son profil). Un paramètre vaut pour toute l'officine.
+
+| Réglage | Proposé | Raison |
+|---|---|---|
+| Afficher le stock théorique | **droit** `P_INVENTAIRE_VOIR_STOCK_THEORIQUE` | confidentialité : le compteur ne doit pas être influencé par le stock attendu ; le responsable doit le voir |
+| Masquer la quantité déjà comptée | **droit** `P_INVENTAIRE_VOIR_DEJA_COMPTE`, au sens inverse : « Voir la quantité déjà comptée » | même logique : le second compteur ne la voit pas, le contrôleur la voit |
+| Cumul de quantité | **paramètre commun** `KEY_INVENTAIRE_CUMUL_QUANTITE` (0 = non, 1 = oui) | c'est une règle de comptage de l'officine, la même pour tous ; un droit est possible si le pharmacien le préfère : `P_INVENTAIRE_CUMUL_QUANTITE` |
+| Autoriser la création d'inventaire | **droit existant** `P_CREER_INVENTAIRE` | rien à créer côté serveur |
+
+#### Demande
+
+1. **Deux privilèges** (migration, noms proposés) :
+   - `P_INVENTAIRE_VOIR_STOCK_THEORIQUE` : « Inventaire : afficher le stock théorique » ;
+   - `P_INVENTAIRE_VOIR_DEJA_COMPTE` : « Inventaire : voir la quantité déjà comptée ».
+
+   Exigences :
+   - attribués par la migration aux profils pharmacien et administrateur, et aux profils qui ont aujourd'hui le menu
+     des inventaires, pour que rien ne change à l'installation ;
+   - le pharmacien les retire ensuite profil par profil sur le web.
+2. **Paramètre commun `KEY_INVENTAIRE_CUMUL_QUANTITE`** dans `t_parameters` :
+   - valeurs 0 / 1, défaut 0, comme aujourd'hui sur les appareils ;
+   - modifiable dans l'écran des paramètres du web, avec le libellé « Inventaire : cumul de quantité (produit déjà
+     compté : Remplacer ou Ajouter) ».
+3. **`POST v1/user/auth`** : compléter l'objet `droits` existant, sans rien changer d'autre :
+   ```json
+   "droits": {"creerInventaire": true,
+              "voirStockTheorique": true,
+              "voirDejaCompte": false,
+              "cumulQuantite": false}
+   ```
+   `cumulQuantite` reprend la valeur du paramètre. L'appli sait ainsi que le serveur gère ces réglages.
+4. **Sécurité côté serveur**, pour que masquer ne soit pas seulement un affichage :
+   - sans `P_INVENTAIRE_VOIR_STOCK_THEORIQUE`, les lectures de lignes d'inventaire utilisées par l'appli renvoient le
+     stock théorique vide ou absent ;
+   - sans `P_INVENTAIRE_VOIR_DEJA_COMPTE`, elles renvoient la quantité déjà comptée vide ou absente ;
+   - les champs concernés et les routes (lignes, écarts, récapitulatif, exports) sont à lister dans la réponse.
+
+   Si ce n'est pas faisable tout de suite, l'indiquer : l'appli masquera alors seulement l'affichage.
+5. Rien d'autre ne change. La saisie, les calculs et `P_CREER_INVENTAIRE` restent inchangés.
+
+#### Côté application (Prestige Inventaire V3, après la réponse du serveur, tolérant)
+
+- **Avec les nouveaux champs dans `droits` :**
+  - les quatre réglages suivent le serveur ;
+  - l'écran Configuration les affiche en lecture seule, avec « Défini sur le serveur » ;
+  - « Autoriser la création d'inventaire aux autres comptes » disparaît, car `creerInventaire` suffit déjà.
+- **Sans ces champs (ancien serveur) :** les réglages de l'appareil restent comme aujourd'hui.
+
+#### Tests attendus côté serveur
+
+- `POST v1/user/auth` : les quatre champs sont présents et justes selon le profil et le paramètre.
+- Migration : les profils actuels gardent tout.
+- Lectures d'inventaire : sans les privilèges, le stock théorique et la quantité déjà comptée ne sont pas renvoyés ;
+  avec eux, la réponse est inchangée.
+
+---
+
+### Demande 76 — Pointage du téléphone de l'employé : jour de chaque pointage dans `GET v1/rh/moi/pointages` (P3, facultatif)
+
+#### Besoin du pharmacien
+
+> « Une application de pointage seule, installée sur le téléphone de chaque employé, juste pour pointer. »
+
+Prestige Pointage 1.3.0 s'ouvre désormais sur ce parcours : l'employé se connecte avec SES identifiants Prestige
+(`POST v1/user/auth`), puis pointe pour son compte par les routes de la demande 51, sans aucun droit particulier :
+`GET v1/rh/moi`, `POST v1/rh/moi/pointages` (`X-Client-Ref`, heure du serveur, refus `message`, 423 `msgAppli`),
+`GET v1/rh/moi/pointages`. L'heure du serveur affichée vient de l'en-tête HTTP `Date`. **Rien n'est bloquant** :
+l'application fonctionne avec le serveur actuel.
+
+#### Ce qui manque (confort)
+
+`GET v1/rh/moi/pointages` (`MobileServiceImpl.mesPointages`) renvoie les pointages des **16 dernières heures** avec
+`heure` au format `HH:mm`, sans le jour : l'écran ne peut pas distinguer « aujourd'hui » de « hier soir » (garde de
+nuit) et affiche donc « Mes pointages (dernières 16 h) ».
+
+#### Demande
+
+1. Ajouter à chaque élément de `data` de `GET v1/rh/moi/pointages` (et de `GET v1/mobile/pointages`, même méthode)
+   le champ `"date": "yyyy-MM-dd"` (jour de `horodatage`, heure du serveur). Rien d'autre ne change (`heure`, `sens`,
+   `source`, fenêtre de 16 h, droits, 401 sans session).
+
+#### Côté application (Prestige Pointage 1.3.0, déjà livré, tolérant)
+
+- `date` présent : seuls les pointages du jour du serveur sont listés (« Mes pointages du jour ») ;
+- `date` absent (serveur actuel) : les 16 dernières heures, comme la route les donne.
+- Le sens proposé (« Pointer mon arrivée » / « mon départ ») suit toujours le dernier pointage des 16 h, comme le
+  serveur quand le sens n'est pas envoyé.
+
+#### Tests attendus côté serveur
+
+- chaque élément porte `date` au format `yyyy-MM-dd`, égal au jour de `horodatage` ;
+- un pointage de 23:30 la veille et un de 07:55 le jour même : deux dates différentes ;
+- aucune autre clé modifiée ; 401 sans session inchangé.
+
+Réponse attendue : branche et commit.
+---
+
 ## 5. Récapitulatif des nouvelles demandes
 
 | N° | Demande | Application(s) | Priorité |
@@ -1357,5 +1570,8 @@ rayon) lus sous les noms livrés. Aucune nouvelle demande.
 | 70 | Image du ticket en 58 mm : textes normaux d'au moins 2 points d'imprimante (9 points minimum, ou trait doublé d'un point, ou police non « Narrow ») dans `RenduTicket.imageImprimante` ; noir pur, code-barres et QR inchangés | Mobile, PrestigePOS | P2 |
 | 73 | Refus 423 (heure du serveur fausse) : champ `msgAppli` sans « Mettre à jour » (propre au web), `msg` inchangé | Mobile, PrestigePOS, Prestige Pointage, Inventaire, Pharmacien | P3 |
 | 74 | Réserve : `str_CODE_GEO_ARTICLE_RESERVE` (emplacement réserve, V6.9.78) dans `GET v1/reserve/articles` et les lignes des suggestions (`ouvrir`, `{id}`, `traiter`, `reessayer`, `compte-rendu`), plus `lg_ZONE_GEO_ID` sur ces lignes ; aucune nouvelle route (contrôle des suggestions : routes existantes) | Mobile, PrestigePOS | P2 |
+| 75 | Contrôle des BL centralisé : paramètre `KEY_BL_COMPARAISON_STOCK` (0 Théorique / 1 Machine) servi dans `GET v1/reception/parametres` (`comparaisonStockBl`, `controleBlCentralise`) ; privilèges `P_BL_MODIFIER_CONTROLE_LIVRAISON` et `P_BL_MODIFIER_POINTAGE` (donnés à tous les profils concernés par la migration, vérifiés sur les deux routes `checked-quantities`, listés par `GET v1/user/droits`) | Mobile, PrestigePOS | P2 |
+| 75 B | Inventaire : privilèges `P_INVENTAIRE_VOIR_STOCK_THEORIQUE` et `P_INVENTAIRE_VOIR_DEJA_COMPTE` (donnés par la migration aux profils actuels, données masquées par le serveur sans eux), paramètre `KEY_INVENTAIRE_CUMUL_QUANTITE`, champs `voirStockTheorique` / `voirDejaCompte` / `cumulQuantite` ajoutés à `droits` de `POST v1/user/auth` ; création : `P_CREER_INVENTAIRE` existant | Inventaire | P2 |
+| 76 | Pointage du téléphone de l'employé : champ `date` (`yyyy-MM-dd`) sur chaque pointage de `GET v1/rh/moi/pointages` (et `v1/mobile/pointages`) | Prestige Pointage, Mobile | P3 (facultatif) |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.
