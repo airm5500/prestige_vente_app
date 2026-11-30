@@ -31,6 +31,9 @@ class ControleBlServeur extends ChangeNotifier {
   /// Libellé des réglages imposés par le serveur.
   static const definiSurServeur = 'Défini sur le serveur';
 
+  /// Droits lus à la connexion : un changement sur le web vaut à la prochaine connexion.
+  static const definiDroitProfil = 'Défini sur le serveur (droit du profil, relu à la connexion)';
+
   final DroitsVente? _droitsSource;
   DroitsVente get _droits => _droitsSource ?? DroitsVente.instance;
 

@@ -553,14 +553,14 @@ class _StockPageState extends State<StockPage> {
         SwitchCard(
           key: const Key('bl_modifier_controle_livraison'),
           title: 'Modifier le contrôle livraison',
-          subtitle: s.controleLivraisonServeur ? '${ControleBlServeur.definiSurServeur} (droit du profil)' : null,
+          subtitle: s.controleLivraisonServeur ? ControleBlServeur.definiDroitProfil : null,
           value: s.canEditDeliveryControl,
           onChanged: s.controleLivraisonServeur ? null : s.setCanEditDeliveryControl,
         ),
         SwitchCard(
           key: const Key('bl_modifier_pointage'),
           title: 'Modifier le pointage BL',
-          subtitle: s.pointageBlServeur ? '${ControleBlServeur.definiSurServeur} (droit du profil)' : null,
+          subtitle: s.pointageBlServeur ? ControleBlServeur.definiDroitProfil : null,
           value: s.canEditBlControl,
           onChanged: s.pointageBlServeur ? null : s.setCanEditBlControl,
         ),

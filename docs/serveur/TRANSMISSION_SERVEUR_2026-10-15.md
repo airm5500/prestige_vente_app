@@ -1498,6 +1498,24 @@ Un droit dépend de la personne (son profil). Un paramètre vaut pour toute l'of
 
 ---
 
+### Demande 75 : réponse reçue le 30/11 (contrat ci-dessus), code serveur pas encore publié sur GitHub
+
+75 : réponse reçue le 30/11 (contrat ci-dessus), code serveur pas encore publié sur GitHub (branche annoncée
+`PRES-/demande75-mobile-3011` introuvable, migration `V7.6.50` absente de `integration/recette-2026-10-29` `ffd9934`).
+Contrat confirmé : `KEY_BL_COMPARAISON_STOCK` ; `GET v1/reception/parametres` ajoute `comparaisonStockBl`
+(`THEORIQUE` | `MACHINE`) et `controleBlCentralise: true` (champs d'avant inchangés) ; privilèges
+`P_BL_MODIFIER_CONTROLE_LIVRAISON` (`POST v1/commande/item/checked-quantities`) et `P_BL_MODIFIER_POINTAGE`
+(`POST v1/commande/bon/items/checked-quantities`), listés par `GET v1/user/droits` (lu à la connexion : après un
+changement sur le web, nouvelle connexion) ; avec le droit : **202 sans corps** comme avant ; refus : 403
+`{"success": false, "interdit": true, "msg": "Vous n'avez pas le droit de modifier le contrôle livraison."}` (ou « … le
+pointage BL. »), quantité inchangée, 401 sans session avant 403 ; migration : privilèges donnés à Pharmacien, Admin,
+Super Admin, SYSTEM_USER, au rôle du compte admin et à tout rôle ayant `P_BL_MOBILE_SCANNER`, `P_SM_BL`,
+`P_SM_COMMANDE_PROCESS`, `P_SM_FAMILLE`, `P_SM_ETAT_STOCK`, `P_ENTREE_EN_STOCK`, `P_SM_POINTAGE_BL` ou
+`P_SM_PRESAISIE_BL`. Prestige Mobile 5.7.0 suit ce contrat (tolérant) ; le 202 du contrôle livraison, compté
+jusqu'ici comme un échec (« quantité non enregistrée »), est désormais un succès comme pour le pointage BL.
+
+---
+
 ### Demande 76 — Pointage du téléphone de l'employé : jour de chaque pointage dans `GET v1/rh/moi/pointages` (P3, facultatif)
 
 #### Besoin du pharmacien

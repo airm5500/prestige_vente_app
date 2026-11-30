@@ -64,7 +64,10 @@ les deux routes `checked-quantities`). Côté application (`lib/reception/contro
 capacité présente → la comparaison suit le serveur et les deux « Modifier » suivent les droits du profil (dès qu'ils
 sont lus), réglages affichés en lecture seule « Défini sur le serveur » (nouveaux et anciens réglages) ; refus 403 :
 message du serveur tel quel ; ancien serveur, panne, droits pas encore lus : réglages du terminal inchangés, aucun
-droit retiré. Lecture à l'ouverture des écrans de contrôle (BL, livraison) et des réglages Stock (une fois par minute
+droit retiré. Réponse du serveur reçue le 30/11 (contrat confirmé, code pas encore publié) : avec le droit, les deux routes
+répondent **202 sans corps** ; le contrôle livraison (`postCheckedQuantity`) ne comptait que 200 comme un succès et
+annonçait « quantité non enregistrée » sur un 202 : corrigé (200 ou 202, comme le pointage BL). Droits lus à la
+connexion : un changement sur le web vaut à la connexion suivante (« relu à la connexion »). Lecture à l'ouverture des écrans de contrôle (BL, livraison) et des réglages Stock (une fois par minute
 au plus) : la connexion ne fait aucune requête de plus.
 
 ## 4. Tests

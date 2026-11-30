@@ -147,14 +147,31 @@ void main() {
           await srv.demarrer();
         }));
 
+    test('avec le droit : 202 sans corps = quantité enregistrée (contrôle livraison ET pointage BL) — ÉCHOUE SUR 5.6.1 pour le contrôle livraison',
+        () => avecVraiHttp(() async {
+              srv.routes['POST /commande/item/checked-quantities'] = (_) => const ReponseLocale('', statut: 202);
+              srv.routes['POST /commande/bon/items/checked-quantities'] = (_) => const ReponseLocale('', statut: 202);
+              expect(await api.postCheckedQuantity(detailId: 'D1', quantity: 3), isTrue);
+              expect(await api.postBonItemCheckedQuantity(detailId: 'D1', quantity: 3), isTrue);
+              expect(RefusControleBl.prendre(), isNull);
+            }));
+
+    test('sans session : 401 (avant 403), pas de message de droit', () => avecVraiHttp(() async {
+          await DioClient.cookieJar.deleteAll();
+          srv.exigerSession = true;
+          srv.expirerSessions();
+          expect(await api.postCheckedQuantity(detailId: 'D1', quantity: 3), isFalse);
+          expect(RefusControleBl.prendre(), isNull);
+        }));
+
     test('403 du serveur sur une écriture du contrôle : son msg est affiché tel quel (une fois)', () => avecVraiHttp(() async {
           srv.routes['POST /commande/bon/items/checked-quantities'] = (_) =>
-              const ReponseLocale({'success': false, 'msg': 'Vous n\'avez pas le droit de modifier le pointage BL.'}, statut: 403);
+              const ReponseLocale({'success': false, 'interdit': true, 'msg': 'Vous n\'avez pas le droit de modifier le pointage BL.'}, statut: 403);
           expect(await api.postBonItemCheckedQuantity(detailId: 'D1', quantity: 3), isFalse);
           expect(RefusControleBl.prendre(), 'Vous n\'avez pas le droit de modifier le pointage BL.');
           expect(RefusControleBl.prendre(), isNull);
           srv.routes['POST /commande/item/checked-quantities'] =
-              (_) => const ReponseLocale({'success': false, 'msg': 'Vous n\'avez pas le droit de modifier le contrôle livraison.'}, statut: 403);
+              (_) => const ReponseLocale({'success': false, 'interdit': true, 'msg': 'Vous n\'avez pas le droit de modifier le contrôle livraison.'}, statut: 403);
           expect(await api.postCheckedQuantity(detailId: 'D1', quantity: 3), isFalse);
           expect(RefusControleBl.prendre(), contains('contrôle livraison'));
         }));

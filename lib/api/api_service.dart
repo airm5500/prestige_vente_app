@@ -245,7 +245,7 @@ class ApiService {
       RefusControleBl.noter(d is Map ? '${d['msg'] ?? d['message'] ?? ''}' : 'Vous n\'avez pas le droit de modifier cette quantité.');
     }
   }
-  Future<bool> postCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/item/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); return response.statusCode == 200; } catch (e) { journalErreur('Error posting checked quantity', e); _noterRefusBl(e); return false; } }
+  Future<bool> postCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/item/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); /* 5.7.0 : le serveur répond 202 sans corps (comme pour le pointage BL) : succès */ return response.statusCode == 200 || response.statusCode == 202; } catch (e) { journalErreur('Error posting checked quantity', e); _noterRefusBl(e); return false; } }
   Future<List<BonLivraison>> getBonsLivraison({String query = '', String? dtStart, String? dtEnd}) {
     final queryParameters = <String, dynamic>{
       'query': query,
