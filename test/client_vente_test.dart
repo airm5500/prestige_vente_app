@@ -31,6 +31,7 @@ import 'package:prestige_vente_app/ventes/prevente/vente_screen.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'outils/validation_finale_outil.dart';
 
 final produitFictif = ProductSearchResult(
   lgFAMILLEID: 'P1',
@@ -247,6 +248,7 @@ Future<void> encaisserEspeces(WidgetTester t) async {
   final v = find.byKey(const ValueKey('encaissement-valider'));
   await t.ensureVisible(v);
   await t.tap(v);
+  await validerVueFinale(t); // 5.7.0 : vue de validation finale
   await t.pumpAndSettle();
 }
 

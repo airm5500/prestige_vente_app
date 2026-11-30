@@ -20,6 +20,7 @@ import 'package:prestige_vente_app/parametres/parametres_logic.dart';
 import 'package:prestige_vente_app/parametres/largeur_ticket_reglage.dart';
 import 'package:prestige_vente_app/parametres/nom_appareil_reglage.dart';
 import 'package:prestige_vente_app/parametres/parametres_widgets.dart';
+import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:prestige_vente_app/parametres/taille_ecran_reglage.dart';
 import 'package:prestige_vente_app/pointage/pointage_logic.dart';
 import 'package:prestige_vente_app/pointage/pointage_models.dart';
@@ -299,7 +300,7 @@ class _VentesPageState extends State<VentesPage> {
                 activeColor: Pal.navy,
                 secondary: ModePaiementLogo(modeId: m.id, libelle: m.name, size: 32),
                 title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: m.qrCode != null ? const Text('QR configuré') : null,
+                subtitle: m.qrCode != null ? const Text('QR configuré') : (m.imageALire ? const Text('QR configuré (image non lue)') : null),
                 value: s.enabledPaymentMethodIds.contains(m.id),
                 onChanged: (v) {
                   if (v != null) s.togglePaymentMethod(m.id, v);
@@ -523,6 +524,10 @@ class _StockPageState extends State<StockPage> {
     ReceptionSettings.load().then((r) {
       if (mounted) setState(() => _reception = r);
     });
+    // 5.7.0 (demande 75) : réglages communs du contrôle des BL relus (paramètre du serveur, droits du profil).
+    ControleBlServeur.instance.relire().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   Future<void> _saveReception(ReceptionSettings r) async {
@@ -544,18 +549,40 @@ class _StockPageState extends State<StockPage> {
       subtitle: _verified,
       children: [
         const SectionLabel('Droits'),
+        // 5.7.0 (demande 75) : droits du profil et paramètre commun quand le serveur les donne (lecture seule).
         SwitchCard(
+          key: const Key('bl_modifier_controle_livraison'),
           title: 'Modifier le contrôle livraison',
+          subtitle: s.controleLivraisonServeur ? ControleBlServeur.definiDroitProfil : null,
           value: s.canEditDeliveryControl,
-          onChanged: s.setCanEditDeliveryControl,
+          onChanged: s.controleLivraisonServeur ? null : s.setCanEditDeliveryControl,
         ),
-        SwitchCard(title: 'Modifier le pointage BL', value: s.canEditBlControl, onChanged: s.setCanEditBlControl),
+        SwitchCard(
+          key: const Key('bl_modifier_pointage'),
+          title: 'Modifier le pointage BL',
+          subtitle: s.pointageBlServeur ? ControleBlServeur.definiDroitProfil : null,
+          value: s.canEditBlControl,
+          onChanged: s.pointageBlServeur ? null : s.setCanEditBlControl,
+        ),
         const SectionLabel('Comparaison stock BL'),
-        Segmented<String>(
-          options: const [('theorique', 'Théorique'), ('machine', 'Machine')],
-          value: s.blStockComparisonMode,
-          onChanged: s.setBlStockComparisonMode,
+        IgnorePointer(
+          key: const Key('bl_comparaison'),
+          ignoring: s.comparaisonBlServeur,
+          child: Opacity(
+            opacity: s.comparaisonBlServeur ? 0.7 : 1,
+            child: Segmented<String>(
+              options: const [('theorique', 'Théorique'), ('machine', 'Machine')],
+              value: s.blStockComparisonMode,
+              onChanged: s.setBlStockComparisonMode,
+            ),
+          ),
         ),
+        if (s.comparaisonBlServeur)
+          const Padding(
+            key: Key('bl_comparaison_serveur'),
+            padding: EdgeInsets.fromLTRB(4, 6, 4, 0),
+            child: Text('${ControleBlServeur.definiSurServeur} : paramètre commun à tous les terminaux.', style: TextStyle(color: Pal.muted, fontSize: 13)),
+          ),
         const SectionLabel('Réception BL (cet appareil)'),
         if (r == null)
           const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))

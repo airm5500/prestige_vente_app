@@ -12,6 +12,10 @@
 //    heure du serveur fausse (HTTP 423) : pointage gardé en file avec le message du serveur, envoyé après correction.
 //    1.2.1 (Prestige Mobile 5.6.1) : ce message est le `msgAppli` du serveur s'il est présent et non vide (demande 73).
 // Le secret de la borne n'est jamais affiché ; le contenu d'un badge QR non plus (masqué par le terminal).
+// 1.3.0 (Prestige Mobile 5.7.0, retour du pharmacien du 30/11) : l'application s'ouvre sur le TÉLÉPHONE DE L'EMPLOYÉ
+//    (lib/prestigepointage/employe : serveur, connexion avec ses identifiants, un écran « Pointer mon arrivée / mon
+//    départ ») ; la borne ci-dessus n'est plus proposée qu'à l'administrateur (menu « Borne de l'officine
+//    (administrateur) », code administrateur) ; une borne déjà enrôlée reste une borne (lib/prestigepointage/mode_pointage.dart).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -22,6 +26,8 @@ import 'package:prestige_vente_app/parametres/nom_appareil_reglage.dart';
 import 'package:prestige_vente_app/prestigepointage/client_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/controleur_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/enrolement_borne.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/pointage_employe_screen.dart';
+import 'package:prestige_vente_app/prestigepointage/mode_pointage.dart';
 import 'package:prestige_vente_app/providers/settings_provider.dart';
 import 'package:prestige_vente_app/rh/confirmation_empreinte.dart';
 import 'package:prestige_vente_app/rh/empreintes_screen.dart';
@@ -77,7 +83,8 @@ class PrestigePointageApp extends StatelessWidget {
   }
 }
 
-/// Assistant d'enrôlement tant que la borne n'a pas d'identité ; sinon la borne.
+/// 1.3.0 : borne enrôlée → la borne ; usage « borne » choisi par l'administrateur → assistant d'enrôlement ; sinon
+/// (par défaut) → téléphone de l'employé.
 class AccueilPointage extends StatelessWidget {
   const AccueilPointage({super.key});
 
@@ -86,8 +93,13 @@ class AccueilPointage extends StatelessWidget {
     final c = context.watch<ControleurBorne>();
     if (!c.charge) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final rh = c.rh;
-    if (!c.enrolee || rh == null) return const AssistantEnrolement();
-    return EcranBorne(key: ValueKey(c.identite!.borneId), rh: rh);
+    if (c.enrolee && rh != null) return EcranBorne(key: ValueKey(c.identite!.borneId), rh: rh);
+    return ValueListenableBuilder<String>(
+      valueListenable: ModePointage.usage,
+      builder: (context, usage, _) => usage == ModePointage.borne
+          ? const AssistantEnrolement()
+          : AccueilEmploye(key: const Key('pe_accueil'), codeAdmin: PointageApp.codeAdmin),
+    );
   }
 }
 
@@ -319,6 +331,17 @@ class _AssistantEnrolementState extends State<AssistantEnrolement> {
       appBar: AppBar(
         title: const Text('Prestige Pointage'),
         automaticallyImplyLeading: widget.nouvel,
+        actions: [
+          // 1.3.0 : retour au téléphone de l'employé (l'usage par défaut) tant que la borne n'est pas enrôlée.
+          if (!widget.nouvel)
+            // Icône (un texte ne tiendrait pas dans la barre avec un texte agrandi ×2).
+            IconButton(
+              key: const Key('pointage_retour_employe'),
+              tooltip: 'Téléphone de l\'employé',
+              onPressed: _occupe ? null : () => ModePointage.choisir(ModePointage.employe),
+              icon: const Icon(Icons.smartphone),
+            ),
+        ],
       ),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(16), children: [

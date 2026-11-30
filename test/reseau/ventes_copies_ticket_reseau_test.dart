@@ -10,6 +10,7 @@ import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import '../outils/app_e2e.dart';
 import '../outils/parcours_vente.dart';
 import '../outils/ticket_capture.dart';
+import '../outils/validation_finale_outil.dart';
 
 final _pause = find.byKey(const ValueKey('ticket-suivant'));
 
@@ -36,6 +37,7 @@ void main() {
     await t.ensureVisible(valider);
     await t.pump();
     await t.tap(valider);
+    await validerVueFinale(t); // 5.7.0 : vue de validation finale
     await app.attendre(t, const Duration(seconds: 4));
     expect(tickets(), 0, reason: 'clôture pas encore confirmée : aucun ticket');
     expect(_pause, findsNothing);

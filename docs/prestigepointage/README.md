@@ -1,7 +1,14 @@
-# Prestige Pointage — borne de pointage sans compte
+# Prestige Pointage — téléphone de l'employé, ou borne de pointage sans compte
 
-Application Android **séparée** de Prestige Mobile. Elle sert de borne : les employés y pointent avec leur badge, sans
-compte. Le terminal est partagé et n'est jamais connecté à un compte.
+Application Android **séparée** de Prestige Mobile.
+
+**Depuis 1.3.0 (par défaut) : le téléphone de l'employé.** L'employé installe l'application sur SON téléphone, saisit
+une fois l'adresse du serveur, se connecte avec SES identifiants Prestige, puis touche « Pointer mon arrivée » /
+« Pointer mon départ » (routes de la demande 51, `v1/rh/moi`). Rien d'autre. Voir `NOTE_VERSION_1.3.0.md`.
+
+**Borne de l'officine (administrateur seulement : menu « Borne de l'officine (administrateur) », code administrateur ;
+une borne déjà enrôlée le reste) :** les employés y pointent avec leur badge, sans compte. Le terminal est partagé et
+n'est jamais connecté à un compte (sections ci-dessous).
 
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.

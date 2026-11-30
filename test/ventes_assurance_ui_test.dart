@@ -35,6 +35,7 @@ import 'package:prestige_vente_app/ventes/prevente/encaissement_page.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'outils/validation_finale_outil.dart';
 
 ProductSearchResult _p(String id, String name, String cip, {int price = 1500, int stock = 10}) => ProductSearchResult(
       lgFAMILLEID: id,
@@ -721,6 +722,7 @@ void main() {
       await tester.tap(_pageImprimer);
       await tester.pump();
       await tester.tap(_pageValider);
+      await validerVueFinale(tester); // 5.7.0 : vue de validation finale
       await tester.pumpAndSettle();
       expect(gw.clotures.length, 1);
       expect(gw.clotures.single.typeReglementId, '1');
@@ -812,9 +814,12 @@ void main() {
     await tester.tap(_pageImprimer);
     await tester.pump();
     await tester.tap(_pageValider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.tap(_pageValider, warnIfMissed: false);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pump(const Duration(milliseconds: 10));
     await tester.tap(_pageValider, warnIfMissed: false);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(gw.clotures.length, 1);
     expect(gw.clotures.single.typeReglementId, '10');
@@ -917,6 +922,7 @@ void main() {
       await tester.ensureVisible(_pageValider);
       await tester.pumpAndSettle();
       await tester.tap(_pageValider);
+      await validerVueFinale(tester); // 5.7.0 : vue de validation finale
       await tester.pumpAndSettle();
       var copies = 0;
       await fermerApercu(tester);
@@ -1030,6 +1036,7 @@ void main() {
           await tester.ensureVisible(_pageValider);
           await tester.pumpAndSettle();
           await tester.tap(_pageValider);
+          await validerVueFinale(tester); // 5.7.0 : vue de validation finale
         }
         for (var i = 0; i < 60 && pause.evaluate().isEmpty; i++) {
           await tester.pump(const Duration(milliseconds: 100));

@@ -822,7 +822,7 @@ class VenteController extends ChangeNotifier implements RemiseVenteHote {
 
   /// QR des modes de paiement (échec sans gravité : pas de QR affiché, comme avant).
   Future<void> loadQrMethods() async {
-    if (_qr.isNotEmpty) return;
+    if (_qr.isNotEmpty && !_qr.any((m) => m.imageALire)) return; // 5.7.0 : image annoncée non lue → relue
     final r = await gateway.paymentMethodsWithQr();
     if (r case VenteOk(:final value)) {
       _qr = value;

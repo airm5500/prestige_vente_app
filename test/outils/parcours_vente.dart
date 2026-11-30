@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'app_e2e.dart';
+import 'validation_finale_outil.dart';
 
 /// Produit fictif n° [i] : « PRODUIT 0007 CPR B/20 », CIP 34009 + 8 chiffres.
 Map<String, dynamic> produitFictif(int i, {int stock = 50}) => {
@@ -90,7 +91,8 @@ Future<bool> ajouterAuPanier(WidgetTester t, AppE2E app, String texte, {String q
   return true;
 }
 
-/// Page d'encaissement ouverte, espèces « Exact », sans impression, puis VALIDER (sans attendre la réponse).
+/// Page d'encaissement ouverte, espèces « Exact », sans impression, puis VALIDER et « Valider la vente » (vue de
+/// validation finale, 5.7.0) sans attendre la réponse.
 Future<void> validerEncaissementEspeces(WidgetTester t, AppE2E app) async {
   await t.tap(find.byKey(const ValueKey('vente-encaisser')));
   expect(await app.attendreQue(t, find.text('Exact')), isTrue, reason: 'page d\'encaissement ouverte');
@@ -100,4 +102,6 @@ Future<void> validerEncaissementEspeces(WidgetTester t, AppE2E app) async {
   await t.pump();
   await t.tap(find.byKey(const ValueKey('encaissement-valider')));
   await t.pump();
+  // 5.7.0 : vue de validation finale (« Valider la vente »), comme au comptoir.
+  await validerVueFinale(t);
 }

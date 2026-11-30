@@ -22,10 +22,12 @@ void main() {
   // du serveur, envoyé après la correction (transmission du serveur du 24/11/2026).
   // 1.2.1 (code 4, avec Prestige Mobile 5.6.1) : refus 423 : `msgAppli` du serveur affiché s'il est présent et non vide
   // (demande 73, integration 936be80), sinon `msg` comme avant.
-  test('version propre de Prestige Pointage : 1.2.1 (code 4)', () {
+  // 1.3.0 (code 5, avec Prestige Mobile 5.7.0) : téléphone de l'employé par défaut (connexion avec ses identifiants,
+  // « Pointer mon arrivée / mon départ ») ; la borne réservée à l'administrateur (retour du pharmacien du 30/11).
+  test('version propre de Prestige Pointage : 1.3.0 (code 5)', () {
     final p = _lire('android/app/prestigepointage-version.properties');
-    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.2.1');
-    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '4');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.3.0');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '5');
   });
 
   test('Gradle : `mobile` par défaut (Prestige Mobile V3 depuis 5.0.0) ; `pointage` séparée', () {

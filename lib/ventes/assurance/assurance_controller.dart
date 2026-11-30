@@ -998,7 +998,7 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
   Future<VenteResult<List<PaymentMethod>>> paymentMethods() => gateway.paymentMethods();
 
   Future<void> loadQrMethods() async {
-    if (_qr.isNotEmpty) return;
+    if (_qr.isNotEmpty && !_qr.any((m) => m.imageALire)) return; // 5.7.0 : image annoncée non lue → relue
     final r = await gateway.paymentMethodsWithQr();
     if (r case VenteOk(:final value)) {
       _qr = value;

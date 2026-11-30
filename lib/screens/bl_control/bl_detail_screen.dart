@@ -2,6 +2,7 @@
 // Pointage d'un BL : scan / recherche dans l'en-tête, quantité comptée par ligne, rapport en bas (présentations A, B, C).
 import 'dart:math' as math;
 
+import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -61,6 +62,10 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
     loadPresentation();
     _provider = Provider.of<BlControlProvider>(context, listen: false);
     _settings = Provider.of<SettingsProvider>(context, listen: false);
+    // 5.7.0 (demande 75) : réglages communs du contrôle des BL relus (paramètre du serveur, droits du profil).
+    ControleBlServeur.instance.relire().then((_) {
+      if (mounted) setState(() {});
+    });
     _filteredItems = _provider.items;
     _initializeControllers(_provider);
 

@@ -442,7 +442,9 @@ class MobileApi extends ChangeNotifier {
   }
 
   /// POST pointages. [sens] null : le serveur prend l'inverse du dernier pointage (16 h).
-  Future<ResultatMobile<PointageAccepte>> pointer({SensPointage? sens, String? code, PositionPointage? position}) async {
+  /// 5.7.0 (Prestige Pointage, téléphone de l'employé) : [clientRef] donné = renvoi du MÊME pointage (même clé
+  /// X-Client-Ref : jamais deux pointages) ; sinon une clé neuve, comme avant.
+  Future<ResultatMobile<PointageAccepte>> pointer({SensPointage? sens, String? code, PositionPointage? position, String? clientRef}) async {
     final corps = {
       if (sens != null) 'sens': sens.code,
       if (code != null && code.trim().isNotEmpty) 'code': code.trim(),
@@ -455,7 +457,7 @@ class MobileApi extends ChangeNotifier {
     final Map<String, dynamic> b;
     if (_voieSession == true) {
       // Toujours au compte de la session (le serveur ignore employeId / login) ; une clé par pointage.
-      b = await _appelSession('POST', 'moi/pointages', corps: corps, clientRef: nouvelleCle());
+      b = await _appelSession('POST', 'moi/pointages', corps: corps, clientRef: clientRef ?? nouvelleCle());
     } else {
       b = await _appel('POST', 'pointages', await _exiger(), corps: corps);
     }

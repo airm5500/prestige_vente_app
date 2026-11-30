@@ -28,6 +28,7 @@ import 'package:prestige_vente_app/ventes/prevente/vente_controller.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'outils/validation_finale_outil.dart';
 
 final _esp = PaymentMethod(id: '1', name: 'Espèces');
 final _wave = PaymentMethod(id: '10', name: 'WAVE');
@@ -616,6 +617,7 @@ void main() {
     await tester.tap(find.text('Exact'));
     await tester.pump();
     await tester.tap(_valider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(gw.simples.single, (type: '1', recu: 12500, remis: 0));
     expect(gw.multiples, isEmpty);
@@ -654,6 +656,7 @@ void main() {
       expect(_label(tester), 'VALIDER L\'ENCAISSEMENT');
       expect(_enabled(tester, _valider), isTrue);
       await tester.tap(_valider);
+      await validerVueFinale(tester); // 5.7.0 : vue de validation finale
       await tester.pumpAndSettle();
 
       expect(gw.simples, isEmpty);
@@ -734,9 +737,12 @@ void main() {
     await _openVente(tester, gw, (d) => done = d);
     await fillValid(tester);
     await tester.tap(_valider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.tap(_valider, warnIfMissed: false);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pump(const Duration(milliseconds: 10));
     await tester.tap(_valider, warnIfMissed: false);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(gw.multiples.length, 1);
     expect(done?.dejaCloturee, isFalse);
@@ -750,6 +756,7 @@ void main() {
     await _openVente(tester, gw, (d) => done = d);
     await fillValid(tester);
     await tester.tap(_valider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(done, isNull);
     expect(_label(tester), 'RÉESSAYER');
@@ -757,6 +764,7 @@ void main() {
     // La réponse se perd encore mais la vente est clôturée : la relecture le confirme.
     gw.mode = _Close.lostApplied;
     await tester.tap(_valider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(gw.multiples.length, 2);
     expect(done?.reglements.length, 2);
@@ -824,6 +832,7 @@ void main() {
     await _enter(tester, find.byKey(const ValueKey('reglement-recu-montant-1')), '1000');
     await _tap(tester, find.byKey(const ValueKey('reglement-recu-10')));
     await tester.tap(_valider);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(gw.assurances.single.reglements, [(typeReglementId: '1', montant: 1000, montantVerse: 1000), (typeReglementId: '10', montant: 2000, montantVerse: null)]);
     expect(done?.reglements.length, 2);

@@ -949,7 +949,7 @@ class _FauxReponse extends Stream<List<int>> implements HttpClientResponse {
   final HttpHeaders headers = _Entetes();
 
   _FauxReponse(this.rep) {
-    _octets = utf8.encode(rep.texte);
+    _octets = rep.octets;
     headers.set('content-type', rep.typeContenu);
     rep.entetes.forEach((k, v) {
       if (k.toLowerCase() != 'content-type') headers.add(k, v);

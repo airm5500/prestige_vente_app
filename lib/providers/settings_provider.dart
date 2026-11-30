@@ -2,6 +2,7 @@
 // Mise à jour : Ajout du mode de comparaison de stock pour le contrôle BL
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:dio/dio.dart';
 import 'package:prestige_vente_app/serveur/nom_appareil.dart';
 import 'package:prestige_vente_app/services/identifiants_securises.dart';
@@ -11,6 +12,30 @@ import 'package:prestige_vente_app/serveur/panne_serveur.dart';
 import 'package:prestige_vente_app/droits/droits_vente.dart';
 
 class SettingsProvider with ChangeNotifier {
+  /// 5.7.0 (demande 75) : les réglages du contrôle des BL peuvent venir du serveur (paramètre commun, droits du
+  /// profil) : l'écran est prévenu quand ils changent.
+  SettingsProvider() {
+    ControleBlServeur.instance.addListener(_controleBlChange);
+    DroitsVente.instance.addListener(_droitsChange);
+  }
+
+  bool _libere = false;
+  void _controleBlChange() {
+    if (!_libere) notifyListeners();
+  }
+
+  void _droitsChange() {
+    if (!_libere && ControleBlServeur.instance.centralise) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _libere = true;
+    ControleBlServeur.instance.removeListener(_controleBlChange);
+    DroitsVente.instance.removeListener(_droitsChange);
+    super.dispose();
+  }
+
   static const String _localIpKey = 'local_ip';
   static const String _remoteIpKey = 'remote_ip';
   static const String _appNameKey = 'app_name';
@@ -70,8 +95,14 @@ class SettingsProvider with ChangeNotifier {
   bool get isTestPrintMode => _isTestPrintMode;
   int get paperWidth => _paperWidth;
   bool get showQrCodeOnSaleTicket => _showQrCodeOnSaleTicket;
-  bool get canEditDeliveryControl => _canEditDeliveryControl;
-  bool get canEditBlControl => _canEditBlControl;
+  /// 5.7.0 (demande 75) : droit du profil quand le serveur centralise le contrôle des BL, sinon réglage du terminal.
+  bool get canEditDeliveryControl => ControleBlServeur.instance.modifierControleLivraison ?? _canEditDeliveryControl;
+  bool get canEditBlControl => ControleBlServeur.instance.modifierPointageBl ?? _canEditBlControl;
+
+  /// 5.7.0 : réglage imposé par le serveur (affiché en lecture seule, « Défini sur le serveur »).
+  bool get controleLivraisonServeur => ControleBlServeur.instance.modifierControleLivraison != null;
+  bool get pointageBlServeur => ControleBlServeur.instance.modifierPointageBl != null;
+  bool get comparaisonBlServeur => ControleBlServeur.instance.comparaison != null;
   List<String> get enabledPaymentMethodIds => _enabledPaymentMethodIds;
   int get numberOfTickets => _numberOfTickets;
   String get ticketCodeType => _ticketCodeType;
@@ -103,7 +134,8 @@ class SettingsProvider with ChangeNotifier {
   }
 
   // NOUVEAU GETTER
-  String get blStockComparisonMode => _blStockComparisonMode;
+  /// 5.7.0 (demande 75) : paramètre commun du serveur (KEY_BL_COMPARAISON_STOCK) s'il l'annonce, sinon réglage du terminal.
+  String get blStockComparisonMode => ControleBlServeur.instance.comparaison ?? _blStockComparisonMode;
 
   bool get isConfigured => _localIp.isNotEmpty || _remoteIp.isNotEmpty;
 
@@ -360,6 +392,8 @@ class SettingsProvider with ChangeNotifier {
     _port = port;
     // 4.6.0 : contrôles de droits constatés sur l'ancien serveur oubliés (ils appartiennent au serveur).
     DroitsVente.instance.oublierControles();
+    // 5.7.0 : réglages du contrôle des BL de l'ancien serveur oubliés (relus à la connexion).
+    ControleBlServeur.instance.oublier();
 
     _setLoading(false);
     return true;

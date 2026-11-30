@@ -16,6 +16,7 @@ import 'outils/clients_vente_fictifs.dart';
 import 'outils/demande62_fictive.dart';
 import 'outils/parcours_vente.dart';
 import 'outils/remises_fictives.dart';
+import 'outils/validation_finale_outil.dart';
 
 final _bandeau = find.byKey(const ValueKey('prevente-payee-bandeau'));
 final _valider = find.byKey(const ValueKey('encaissement-valider'));
@@ -74,6 +75,7 @@ void main() {
       expect(find.byKey(const ValueKey('encaissement-recu')), findsNothing);
       expect(find.text('TERMINER LA VENTE'), findsOneWidget);
       await t.tap(_valider);
+      await validerVueFinale(t); // 5.7.0 : vue de validation finale
       await app.attendre(t, const Duration(seconds: 3));
       final c = d.clotures.single;
       expect(c['typeRegleId'], '10');
@@ -99,6 +101,7 @@ void main() {
     d.payeeALaBorne(id, montant: 2000);
     await _encaisser(t, app);
     await t.tap(_valider);
+    await validerVueFinale(t); // 5.7.0 : vue de validation finale
     await app.attendre(t, const Duration(seconds: 3));
     expect(d.refusClotures, [id]);
     expect(find.textContaining('Cette prévente est déjà payée par Wave : 2000 F (n° TX-FICT-0042).'), findsOneWidget);

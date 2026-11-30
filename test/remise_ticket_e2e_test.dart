@@ -14,6 +14,7 @@ import 'outils/app_e2e.dart';
 import 'outils/clients_vente_fictifs.dart';
 import 'outils/parcours_vente.dart';
 import 'outils/remises_fictives.dart';
+import 'outils/validation_finale_outil.dart';
 
 final _zone = find.byKey(const ValueKey('remise-vente-zone'));
 final _choisir = find.byKey(const ValueKey('remise-vente-choisir'));
@@ -53,6 +54,7 @@ Future<void> _encaisserAvecTicket(WidgetTester t, AppE2E app) async {
   final v = find.byKey(const ValueKey('encaissement-valider'));
   await t.ensureVisible(v);
   await t.tap(v);
+  await validerVueFinale(t); // 5.7.0 : vue de validation finale
   await app.attendre(t, const Duration(seconds: 3));
 }
 

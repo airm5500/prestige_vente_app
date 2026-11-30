@@ -24,6 +24,7 @@ import 'package:prestige_vente_app/ventes/prevente/vente_controller.dart';
 import 'package:prestige_vente_app/ventes/prevente/vente_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'outils/validation_finale_outil.dart';
 
 ProductSearchResult _p(String id, String name, String cip, {int price = 1500, int stock = 10}) => ProductSearchResult(
       lgFAMILLEID: id,
@@ -429,6 +430,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('encaissement-imprimer'))); // pas d'impression
     await tester.pump();
     await tester.tap(find.text('VALIDER L\'ENCAISSEMENT'));
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(find.textContaining('Vente encaissée'), findsOneWidget);
 
@@ -567,6 +569,7 @@ void main() {
     await tester.tap(find.text('WAVE'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('PAIEMENT REÇU — VALIDER'));
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(find.text('Caisse Fermée'), findsOneWidget);
     await tester.tap(find.text('Non'));
@@ -627,7 +630,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('encaissement-imprimer')));
     await tester.pump();
     await tester.tap(find.text('PAIEMENT REÇU — VALIDER'));
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.tap(find.byKey(const ValueKey('encaissement-valider')), warnIfMissed: false);
+    await validerVueFinale(tester); // 5.7.0 : vue de validation finale
     await tester.pumpAndSettle();
     expect(find.textContaining('Vente encaissée'), findsOneWidget);
     expect(gw.clotureCalls, 1);

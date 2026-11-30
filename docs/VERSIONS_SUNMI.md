@@ -74,7 +74,12 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.6.1+57** (`pubspec.yaml`) : demandes 73 et 74 livrées par le serveur
+Version en préparation (pas encore publiée) : **5.7.0+58** (`pubspec.yaml`) : retours du pharmacien du 30/11 : QR
+des modes de règlement lus par leur adresse (serveur du 26/11), vue de validation finale avant l'envoi de la vente,
+contrôle des BL réglé par le serveur quand il l'annonce (demande 75) ; Prestige Pointage 1.3.0+5 : téléphone de
+l'employé (voir `docs/NOTE_VERSION_5.7.0.md`).
+
+Avant : **5.6.1+57** (`pubspec.yaml`) : demandes 73 et 74 livrées par le serveur
 (`936be80`) : refus « heure du serveur fausse » avec le message propre aux applications (`msgAppli`, sinon `msg`),
 emplacements de la réserve lus sous les noms livrés ; Prestige Pointage 1.2.1+4 (voir `docs/NOTE_VERSION_5.6.1.md`).
 

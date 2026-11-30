@@ -43,6 +43,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'demande62_test.dart' show venteFictivePayee;
+import 'outils/validation_finale_outil.dart';
 
 // -----------------------------------------------------------------------------
 // Borne
@@ -404,6 +405,7 @@ void main() {
       expect(_libelle(t), 'TERMINER LA VENTE');
       expect(_actif(t), isTrue);
       await t.tap(_valider);
+      await validerVueFinale(t); // 5.7.0 : vue de validation finale
       await t.pumpAndSettle();
       expect(gw.clotures.single['typeRegleId'], '10');
       expect(gw.clotures.single['reglements'], [('10', 4125)]);
@@ -427,6 +429,7 @@ void main() {
       await t.pump();
       expect(_actif(t), isTrue);
       await t.tap(_valider);
+      await validerVueFinale(t); // 5.7.0 : vue de validation finale
       await t.pumpAndSettle();
       expect(gw.clotures.single['reglements'], [('10', 4125), ('1', 875)]);
       expect(gw.clotures.single['montantRemis'], 125);
@@ -453,6 +456,7 @@ void main() {
       });
       final avant = gw.lectures;
       await t.tap(_valider);
+      await validerVueFinale(t); // 5.7.0 : vue de validation finale
       await t.pumpAndSettle();
       expect(find.text(msg), findsOneWidget);
       expect((ferme, fini), (false, null), reason: 'la page reste ouverte');
