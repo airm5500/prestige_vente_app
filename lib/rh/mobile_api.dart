@@ -444,9 +444,12 @@ class MobileApi extends ChangeNotifier {
   /// POST pointages. [sens] null : le serveur prend l'inverse du dernier pointage (16 h).
   /// 5.7.0 (Prestige Pointage, téléphone de l'employé) : [clientRef] donné = renvoi du MÊME pointage (même clé
   /// X-Client-Ref : jamais deux pointages) ; sinon une clé neuve, comme avant.
-  Future<ResultatMobile<PointageAccepte>> pointer({SensPointage? sens, String? code, PositionPointage? position, String? clientRef}) async {
+  Future<ResultatMobile<PointageAccepte>> pointer({SensPointage? sens, String? code, PositionPointage? position, String? clientRef, String? motif}) async {
     final corps = {
       if (sens != null) 'sens': sens.code,
+      // Prestige Pointage 1.4.0 (demande 78) : « Sortie momentanée ». Ignoré par les serveurs qui ne le
+      // lisent pas (MobileServiceImpl.pointer ne lit que sens, code, latitude, longitude, precision).
+      if (motif != null && motif.trim().isNotEmpty) 'motif': motif.trim(),
       if (code != null && code.trim().isNotEmpty) 'code': code.trim(),
       if (position != null) ...{
         'latitude': position.latitude,

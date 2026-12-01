@@ -1,15 +1,25 @@
 // lib/prestigepointage/employe/pointage_employe_screen.dart
 // Prestige Pointage 1.3.0 — parcours du TÉLÉPHONE DE L'EMPLOYÉ (retour du pharmacien du 30/11) :
 //   1. adresse du serveur (une fois, comme Prestige Mobile) ;
-//   2. connexion avec SES identifiants Prestige (« Rester connecté sur ce téléphone ») ;
-//   3. un écran unique : nom de l'employé, heure du serveur, gros bouton « Pointer mon arrivée » / « Pointer mon
-//      départ » selon le dernier pointage, mes pointages des dernières 16 h, déconnexion.
+//   2. connexion avec SES identifiants Prestige ;
+//   3. un écran unique : nom de l'employé, heure du serveur, gros bouton selon le dernier pointage, mes pointages des
+//      dernières 16 h, déconnexion.
 // Rien d'autre : aucune vente, aucun menu de Prestige Mobile. La borne de l'officine (terminal partagé) reste
 // accessible par le menu « Borne de l'officine (administrateur) », derrière le code administrateur de l'appareil.
 // Chaque appui donne un message (succès, refus du serveur tel quel, réseau, attente) : aucun bouton sans réaction.
+//
+// 1.4.0 (retours du pharmacien du 01/12) :
+//  - écrans « serveur » et « connexion » au design de Prestige Mobile V3 (connexion_employe_screen.dart), adresse par
+//    défaut 192.168.1.50:8080, mot de passe retenu (coché par défaut) et CONNEXION AUTOMATIQUE à l'ouverture ; hors du
+//    réseau de la pharmacie : message explicite et « Réessayer » ;
+//  - après l'arrivée : « Sortie momentanée » (pause, course…) et « Pointer mon départ » ; après une sortie
+//    momentanée : « Pointer mon retour » (session_employe.dart : ce qui est envoyé) ;
+//  - « Se connecter à un poste (badge) » : badge de l'employé affiché tel que le web l'imprime (badge_employe_screen.dart).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/badge_employe_screen.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/connexion_employe_screen.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/session_employe.dart';
 import 'package:prestige_vente_app/prestigepointage/mode_pointage.dart';
 import 'package:prestige_vente_app/providers/settings_provider.dart';
@@ -30,10 +40,16 @@ class PointageEmployeOutils {
 
   /// Intervalle des nouveaux essais d'un pointage en attente.
   static Duration relance = const Duration(seconds: 20);
+
+  /// 1.4.0 : durée maximale d'affichage du badge (tests : raccourcie).
+  static Duration dureeBadge = const Duration(seconds: 60);
 }
 
 const _rouge = Color(0xFFB91C1C);
+const _rougeVif = Color(0xFFDC2626);
 const _vertFonce = Color(0xFF166534);
+const _orange = Color(0xFFC2410C);
+const _orangeFonce = Color(0xFF7C2D12);
 
 class AccueilEmploye extends StatefulWidget {
   final Future<bool> Function(BuildContext) codeAdmin;
@@ -129,13 +145,27 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     if (r.ok || !silencieux || !r.enAttente) _dire(r.message, ok: r.ok, attente: r.enAttente);
   }
 
+  /// « Changer » (adresse du serveur) : code administrateur de l'appareil, comme dans Prestige Mobile ; l'adresse
+  /// n'est modifiable librement qu'à la première configuration.
+  Future<void> _changerServeur() async {
+    final code = PointageEmployeOutils.codeAdmin ?? widget.codeAdmin;
+    if (!await code(context) || !mounted) return;
+    setState(() => _serveurOk = false);
+  }
+
+  Future<void> _badge() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => EcranBadgeEmploye(session: _session, dureeMax: PointageEmployeOutils.dureeBadge),
+    ));
+  }
+
   Future<void> _modeBorne() async {
     final code = PointageEmployeOutils.codeAdmin ?? widget.codeAdmin;
     if (!await code(context) || !mounted) return;
     await ModePointage.choisir(ModePointage.borne);
   }
 
-  Future<void> _pointer(SensPointage sens) async {
+  Future<void> _pointer(SensPointage sens, {bool momentanee = false}) async {
     final moi = _session.moi;
     if (moi != null && !moi.aEmploye) {
       _dire('Votre compte n\'est rattaché à aucun employé actif : voyez le responsable RH.');
@@ -155,8 +185,15 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
         return;
       }
     }
-    _dire(sens == SensPointage.entree ? 'Envoi de votre arrivée…' : 'Envoi de votre départ…', attente: true);
-    final r = await _session.pointer(sens, code: code);
+    final etat = _session.etatJournee;
+    _dire(
+        momentanee
+            ? 'Envoi de votre sortie momentanée…'
+            : sens == SensPointage.entree
+                ? (etat == EtatJournee.sortieMomentanee ? 'Envoi de votre retour…' : 'Envoi de votre arrivée…')
+                : 'Envoi de votre départ…',
+        attente: true);
+    final r = await _session.pointer(sens, code: code, momentanee: momentanee);
     _dire(r.message, ok: r.ok, attente: r.enAttente);
   }
 
@@ -165,7 +202,7 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     final ok = _serveurOk;
     if (ok == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (!ok) {
-      return _EtapeServeur(
+      return EtapeServeurEmploye(
         onModeBorne: _modeBorne,
         onFait: () async {
           try {
@@ -173,18 +210,20 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
           } catch (_) {}
           if (!mounted) return;
           setState(() => _serveurOk = true);
-          await _demarrerSession();
+          if (_demarre) {
+            // Serveur changé après coup : nouvelle connexion (mot de passe retenu s'il y en a un).
+            if (_session.motDePasseRetenu) await _session.connexionRetenue();
+          } else {
+            await _demarrerSession();
+          }
         },
       );
     }
     if (_session.etat == EtatEmploye.connexion) {
-      return _EtapeConnexion(
+      return EtapeConnexionEmploye(
         session: _session,
         onModeBorne: _modeBorne,
-        onChangerServeur: () => setState(() => _serveurOk = false),
-        apres: (m) {
-          if (m != null && m.isNotEmpty) _dire(m, ok: true);
-        },
+        onChangerServeur: _changerServeur,
       );
     }
     return _ecranPointage(context);
@@ -194,10 +233,8 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
   Widget _ecranPointage(BuildContext context) {
     final moi = _session.moi;
     final nom = (moi?.employeNom.isNotEmpty ?? false) ? moi!.employeNom : (moi?.nom.isNotEmpty ?? false ? moi!.nom : _session.login);
-    final sens = _session.sensPropose;
     final h = _session.heureServeur;
     final attente = _session.attente;
-    final couleur = sens == SensPointage.entree ? Pal.green : const Color(0xFFDC2626);
     final grand = MediaQuery.of(context).size.width >= 600;
     return Scaffold(
       key: const Key('pe_pointage'),
@@ -207,13 +244,16 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
         backgroundColor: Pal.navy,
         foregroundColor: Colors.white,
         actions: [
-          IconButton(key: const Key('pe_actualiser'), tooltip: 'Actualiser', onPressed: _session.occupe ? null : () => _session.actualiser(), icon: const Icon(Icons.refresh)),
+          IconButton(
+              key: const Key('pe_actualiser'),
+              tooltip: 'Actualiser',
+              onPressed: _session.occupe ? null : () => _session.actualiser(),
+              icon: const Icon(Icons.refresh)),
           PopupMenuButton<String>(
             key: const Key('pe_menu'),
             onSelected: (v) async {
               if (v == 'deconnexion') {
                 await _session.deconnecter();
-                _dire('Vous êtes déconnecté.', ok: true);
               } else if (v == 'borne') {
                 await _modeBorne();
               }
@@ -229,116 +269,198 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(padding: const EdgeInsets.all(16), children: [
-              Text(nom, key: const Key('pe_nom'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Pal.ink)),
-              if ((moi?.employeMatricule ?? '').isNotEmpty)
-                Text('Matricule ${moi!.employeMatricule}', textAlign: TextAlign.center, style: const TextStyle(color: Pal.muted)),
-              const SizedBox(height: 10),
-              Text(
-                h == null ? 'Heure du serveur : —' : 'Heure du serveur : ${_hms(h)}',
-                key: const Key('pe_heure'),
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: grand ? 26 : 20, fontWeight: FontWeight.w700, color: Pal.navy, fontFeatures: const [FontFeature.tabularFigures()]),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                height: grand ? 120 : 96,
-                child: ElevatedButton.icon(
-                  key: const Key('pe_pointer'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: couleur,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  ),
-                  // Jamais désactivé : un appui pendant un envoi dit « Envoi en cours ».
-                  onPressed: () => _session.occupe ? _dire('Envoi en cours, patientez…', attente: true) : _pointer(sens),
-                  icon: _session.occupe
-                      ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))
-                      : Icon(sens == SensPointage.entree ? Icons.login : Icons.logout, size: 36),
-                  label: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(sens == SensPointage.entree ? 'Pointer mon arrivée' : 'Pointer mon départ',
-                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                  ),
+            // Colonne défilante (tout est construit : quelques éléments seulement).
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(nom,
+                    key: const Key('pe_nom'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Pal.ink)),
+                if ((moi?.employeMatricule ?? '').isNotEmpty)
+                  Text('Matricule ${moi!.employeMatricule}', textAlign: TextAlign.center, style: const TextStyle(color: Pal.muted)),
+                const SizedBox(height: 10),
+                Text(
+                  h == null ? 'Heure du serveur : —' : 'Heure du serveur : ${_hms(h)}',
+                  key: const Key('pe_heure'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: grand ? 26 : 20, fontWeight: FontWeight.w700, color: Pal.navy, fontFeatures: const [FontFeature.tabularFigures()]),
                 ),
-              ),
-              Align(
-                child: TextButton(
-                  key: const Key('pe_autre_sens'),
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                  onPressed: () => _session.occupe ? _dire('Envoi en cours, patientez…', attente: true) : _pointer(sens.inverse),
-                  child: Text(sens == SensPointage.entree ? 'Pointer plutôt mon départ' : 'Pointer plutôt mon arrivée'),
-                ),
-              ),
-              if (_message != null) ...[
-                const SizedBox(height: 8),
-                Container(
-                  key: const Key('pe_message'),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: _messageOk ? const Color(0xFFE7F6EC) : (_messageAttente ? const Color(0xFFFFF4E0) : const Color(0xFFFDECEC)),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(_message!,
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: _messageOk ? _vertFonce : (_messageAttente ? const Color(0xFF7C2D12) : _rouge))),
-                ),
-              ],
-              if (attente != null) ...[
-                const SizedBox(height: 8),
-                Container(
-                  key: const Key('pe_attente'),
-                  padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-                  decoration: BoxDecoration(color: const Color(0xFFFFF4E0), borderRadius: BorderRadius.circular(12)),
-                  child: Row(children: [
-                    const Icon(Icons.cloud_upload_outlined, color: Color(0xFF7C2D12)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${attente.sens.label} touchée à ${_hm(attente.tapeA)} : en attente d\'envoi. Elle sera datée par Prestige à sa réception.',
-                        style: const TextStyle(color: Color(0xFF7C2D12)),
-                      ),
+                const SizedBox(height: 16),
+                ..._boutons(grand),
+                if (_message != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: const Key('pe_message'),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: _messageOk ? const Color(0xFFE7F6EC) : (_messageAttente ? const Color(0xFFFFF4E0) : const Color(0xFFFDECEC)),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    TextButton(key: const Key('pe_reessayer'), onPressed: () => _renvoyer(), child: const Text('Réessayer')),
-                  ]),
+                    child: Text(_message!,
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w600, color: _messageOk ? _vertFonce : (_messageAttente ? const Color(0xFF7C2D12) : _rouge))),
+                  ),
+                ],
+                if (attente != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: const Key('pe_attente'),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                    decoration: BoxDecoration(color: const Color(0xFFFFF4E0), borderRadius: BorderRadius.circular(12)),
+                    child: Row(children: [
+                      const Icon(Icons.cloud_upload_outlined, color: Color(0xFF7C2D12)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${attente.momentanee ? 'Sortie momentanée' : attente.sens.label} touchée à ${_hm(attente.tapeA)} : en attente d\'envoi. Elle sera datée par Prestige à sa réception.',
+                          style: const TextStyle(color: Color(0xFF7C2D12)),
+                        ),
+                      ),
+                      TextButton(key: const Key('pe_reessayer'), onPressed: () => _renvoyer(), child: const Text('Réessayer')),
+                    ]),
+                  ),
+                ],
+                if (moi != null && moi.gps) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Votre officine exige la position du téléphone pour pointer : Prestige Pointage ne la demande pas. '
+                    'Si le pointage est refusé, voyez le responsable RH.',
+                    style: TextStyle(color: Pal.muted, fontSize: 13),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 52,
+                  child: OutlinedButton.icon(
+                    key: const Key('pe_badge'),
+                    style: outlineButton,
+                    onPressed: _badge,
+                    icon: const Icon(Icons.qr_code_2),
+                    label: const Text('Se connecter à un poste (badge)'),
+                  ),
                 ),
-              ],
-              if (moi != null && moi.gps) ...[
-                const SizedBox(height: 8),
-                const Text(
-                  'Votre officine exige la position du téléphone pour pointer : Prestige Pointage ne la demande pas. '
-                  'Si le pointage est refusé, voyez le responsable RH.',
-                  style: TextStyle(color: Pal.muted, fontSize: 13),
+                const SizedBox(height: 18),
+                Text(_duJour ? 'MES POINTAGES DU JOUR' : 'MES POINTAGES (DERNIÈRES 16 H)',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Pal.muted)),
+                const SizedBox(height: 6),
+                Container(
+                  key: const Key('pe_historique'),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: Pal.line)),
+                  child: _historique.isEmpty
+                      ? const Padding(padding: EdgeInsets.all(12), child: Text('Aucun pointage.', style: TextStyle(color: Pal.muted)))
+                      : Column(children: [
+                          for (final (p, libelle) in _libelles(_historique).reversed)
+                            ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(p.sens == SensPointage.sortie ? Icons.logout : Icons.login,
+                                  color: libelle == 'Sortie momentanée' ? _orange : (p.sens == SensPointage.sortie ? _rouge : Pal.green)),
+                              title: Text('$libelle à ${p.heure}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                              subtitle: p.sourceLabel.isEmpty ? null : Text(p.sourceLabel),
+                            ),
+                        ]),
                 ),
-              ],
-              const SizedBox(height: 18),
-              Text(_duJour ? 'MES POINTAGES DU JOUR' : 'MES POINTAGES (DERNIÈRES 16 H)',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Pal.muted)),
-              const SizedBox(height: 6),
-              Container(
-                key: const Key('pe_historique'),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: Pal.line)),
-                child: _historique.isEmpty
-                    ? const Padding(padding: EdgeInsets.all(12), child: Text('Aucun pointage.', style: TextStyle(color: Pal.muted)))
-                    : Column(children: [
-                        for (final p in _historique.reversed)
-                          ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(p.sens == SensPointage.sortie ? Icons.logout : Icons.login, color: p.sens == SensPointage.sortie ? _rouge : Pal.green),
-                            title: Text('${p.sens?.label ?? 'Pointage'} à ${p.heure}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                            subtitle: p.sourceLabel.isEmpty ? null : Text(p.sourceLabel),
-                          ),
-                      ]),
-              ),
-            ]),
+              ]),
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// Libellé de chaque pointage : « Entrée », « Sortie », « Sortie momentanée », « Retour » (entrée qui suit une
+  /// sortie momentanée).
+  List<(PointageMobile, String)> _libelles(List<PointageMobile> l) {
+    final r = <(PointageMobile, String)>[];
+    var apresMomentanee = false;
+    for (final p in l) {
+      final m = _session.estMomentanee(p);
+      final libelle = m ? 'Sortie momentanée' : (p.sens == SensPointage.entree && apresMomentanee ? 'Retour' : (p.sens?.label ?? 'Pointage'));
+      if (p.sens != null) apresMomentanee = m;
+      r.add((p, libelle));
+    }
+    return r;
+  }
+
+  /// Gros boutons selon la journée : arrivée ; sortie momentanée et départ ; retour.
+  List<Widget> _boutons(bool grand) {
+    final etat = _session.etatJournee;
+    void appui(SensPointage s, {bool momentanee = false}) =>
+        _session.occupe ? _dire('Envoi en cours, patientez…', attente: true) : _pointer(s, momentanee: momentanee);
+    Widget gros(Key cle, String texte, String? sous, IconData icone, Color couleur, VoidCallback f, {double hauteur = 96}) => SizedBox(
+          height: grand ? hauteur + 24 : hauteur,
+          child: ElevatedButton(
+            key: cle,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: couleur,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
+            // Jamais désactivé : un appui pendant un envoi dit « Envoi en cours ».
+            onPressed: f,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              _session.occupe
+                  ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))
+                  : Icon(icone, size: 34),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  FittedBox(fit: BoxFit.scaleDown, child: Text(texte, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold))),
+                  if (sous != null)
+                    Text(sous,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white)),
+                ]),
+              ),
+            ]),
+          ),
+        );
+    Widget autre(String texte, SensPointage s) => Align(
+          child: TextButton(
+            key: const Key('pe_autre_sens'),
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => appui(s),
+            child: Text(texte),
+          ),
+        );
+    switch (etat) {
+      case EtatJournee.absent:
+        return [
+          gros(const Key('pe_pointer'), 'Pointer mon arrivée', null, Icons.login, Pal.green, () => appui(SensPointage.entree)),
+          autre('Pointer plutôt mon départ', SensPointage.sortie),
+        ];
+      case EtatJournee.present:
+        return [
+          gros(const Key('pe_sortie_momentanee'), 'Sortie momentanée', 'Pause, course… je reviens', Icons.directions_walk, _orange,
+              () => appui(SensPointage.sortie, momentanee: true),
+              hauteur: 88),
+          const SizedBox(height: 12),
+          gros(const Key('pe_pointer'), 'Pointer mon départ', 'Fin de journée', Icons.logout, _rougeVif, () => appui(SensPointage.sortie), hauteur: 88),
+          autre('Pointer plutôt mon arrivée', SensPointage.entree),
+        ];
+      case EtatJournee.sortieMomentanee:
+        final h = _session.heureSortieMomentanee;
+        return [
+          gros(const Key('pe_pointer'), 'Pointer mon retour', 'Fin de la sortie momentanée', Icons.login, Pal.green, () => appui(SensPointage.entree)),
+          const SizedBox(height: 10),
+          Container(
+            key: const Key('pe_info_momentanee'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0xFFFFF4E0), borderRadius: BorderRadius.circular(12)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.directions_walk, color: _orangeFonce),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${h.isEmpty ? 'Sortie momentanée en cours' : 'Sortie momentanée à $h'}. Si vous ne revenez pas aujourd\'hui, rien à faire : '
+                  'elle compte comme votre départ.',
+                  style: const TextStyle(color: _orangeFonce, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ]),
+          ),
+        ];
+    }
   }
 
   /// Demande 76 (facultatif) : le serveur date chaque pointage → seuls ceux du jour (jour du serveur) ; sinon les
@@ -348,263 +470,12 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     if (!_duJour) return _session.pointages;
     final j = _session.heureServeur ?? DateTime.now();
     final jour = '${j.year.toString().padLeft(4, '0')}-${j.month.toString().padLeft(2, '0')}-${j.day.toString().padLeft(2, '0')}';
-    return [for (final p in _session.pointages) if (p.date == jour) p];
+    return [
+      for (final p in _session.pointages)
+        if (p.date == jour) p
+    ];
   }
 
   static String _hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   static String _hms(DateTime t) => '${_hm(t)}:${t.second.toString().padLeft(2, '0')}';
-}
-
-// =====================================================================================================================
-// Étape 1 : serveur
-// =====================================================================================================================
-
-class _EtapeServeur extends StatefulWidget {
-  final Future<void> Function() onFait;
-  final Future<void> Function() onModeBorne;
-  const _EtapeServeur({required this.onFait, required this.onModeBorne});
-
-  @override
-  State<_EtapeServeur> createState() => _EtapeServeurState();
-}
-
-class _EtapeServeurState extends State<_EtapeServeur> {
-  late final SettingsProvider _s = context.read<SettingsProvider>();
-  late final _adresse = TextEditingController(text: _s.localIp == '192.168.1.50' ? '' : _s.localIp);
-  late final _port = TextEditingController(text: _s.port);
-  late final _appli = TextEditingController(text: _s.appName);
-  bool _occupe = false;
-  String? _erreur;
-
-  @override
-  void initState() {
-    super.initState();
-    _s.addListener(_reprendre);
-  }
-
-  void _reprendre() {
-    if (_adresse.text.isEmpty && _s.localIp != '192.168.1.50') _adresse.text = _s.localIp;
-    if (_port.text.isEmpty) _port.text = _s.port;
-    if (_appli.text.isEmpty) _appli.text = _s.appName;
-  }
-
-  @override
-  void dispose() {
-    _s.removeListener(_reprendre);
-    for (final c in [_adresse, _port, _appli]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _verifier() async {
-    if (_occupe) return;
-    final a = _adresse.text.trim();
-    if (a.isEmpty) {
-      setState(() => _erreur = 'Saisissez l\'adresse du serveur Prestige (ex. 192.168.1.50).');
-      return;
-    }
-    setState(() {
-      _occupe = true;
-      _erreur = null;
-    });
-    final ok = await _s.saveSettings(
-        localIp: a,
-        remoteIp: _s.remoteIp,
-        appName: _appli.text.trim().isEmpty ? 'prestige' : _appli.text.trim(),
-        port: _port.text.trim().isEmpty ? '8080' : _port.text.trim());
-    if (ok) await _s.setConnectionMode(false);
-    if (!mounted) return;
-    setState(() {
-      _occupe = false;
-      _erreur = ok ? null : (_s.pingError.isEmpty ? 'Serveur injoignable : vérifiez l\'adresse et le Wi-Fi.' : _s.pingError);
-    });
-    if (ok) await widget.onFait();
-  }
-
-  @override
-  Widget build(BuildContext context) => _PageEmploye(
-        cle: 'pe_serveur',
-        titre: '1. Serveur Prestige',
-        texte: 'Adresse du serveur Prestige de l\'officine (demandez-la au responsable). Elle n\'est demandée qu\'une fois.',
-        onModeBorne: widget.onModeBorne,
-        enfants: [
-          TextField(
-              key: const Key('pe_serveur_adresse'),
-              controller: _adresse,
-              decoration: const InputDecoration(labelText: 'Adresse du serveur', hintText: '192.168.1.50', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(
-                child: TextField(
-                    key: const Key('pe_serveur_port'),
-                    controller: _port,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Port', border: OutlineInputBorder()))),
-            const SizedBox(width: 12),
-            Expanded(child: TextField(controller: _appli, decoration: const InputDecoration(labelText: 'Application', border: OutlineInputBorder()))),
-          ]),
-          if (_erreur != null) ...[
-            const SizedBox(height: 12),
-            Text(_erreur!, key: const Key('pe_erreur'), style: const TextStyle(color: _rouge, fontWeight: FontWeight.w600)),
-          ],
-          const SizedBox(height: 20),
-          SizedBox(
-            height: 52,
-            child: ElevatedButton(
-              key: const Key('pe_serveur_suivant'),
-              style: navyButton,
-              onPressed: _occupe ? null : _verifier,
-              child: _occupe
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('Vérifier et continuer'),
-            ),
-          ),
-        ],
-      );
-}
-
-// =====================================================================================================================
-// Étape 2 : connexion de l'employé
-// =====================================================================================================================
-
-class _EtapeConnexion extends StatefulWidget {
-  final SessionEmploye session;
-  final VoidCallback onChangerServeur;
-  final Future<void> Function() onModeBorne;
-  final void Function(String? message) apres;
-  const _EtapeConnexion({required this.session, required this.onChangerServeur, required this.onModeBorne, required this.apres});
-
-  @override
-  State<_EtapeConnexion> createState() => _EtapeConnexionState();
-}
-
-class _EtapeConnexionState extends State<_EtapeConnexion> {
-  late final _login = TextEditingController(text: widget.session.login);
-  final _mdp = TextEditingController();
-  bool _garder = true;
-  bool _voir = false;
-  String? _erreur;
-
-  @override
-  void dispose() {
-    _login.dispose();
-    _mdp.dispose();
-    super.dispose();
-  }
-
-  Future<void> _connecter() async {
-    if (widget.session.occupe) return;
-    setState(() => _erreur = null);
-    final m = await widget.session.connexion(_login.text, _mdp.text, garder: _garder);
-    _mdp.clear(); // jamais gardé dans le champ
-    if (!mounted) return;
-    if (m != null) {
-      setState(() => _erreur = m);
-      return;
-    }
-    widget.apres(null);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final occupe = widget.session.occupe;
-    return _PageEmploye(
-      cle: 'pe_connexion_ecran',
-      titre: '2. Connexion',
-      texte: 'Connectez-vous avec VOS identifiants Prestige : vos pointages sont enregistrés à votre nom.',
-      onModeBorne: widget.onModeBorne,
-      enfants: [
-        TextField(
-            key: const Key('pe_login'),
-            controller: _login,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: const InputDecoration(labelText: 'Identifiant', border: OutlineInputBorder())),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('pe_mdp'),
-          controller: _mdp,
-          obscureText: !_voir,
-          enableSuggestions: false,
-          autocorrect: false,
-          onSubmitted: (_) => _connecter(),
-          decoration: InputDecoration(
-            labelText: 'Mot de passe',
-            border: const OutlineInputBorder(),
-            suffixIcon: IconButton(
-              tooltip: _voir ? 'Masquer' : 'Afficher',
-              onPressed: () => setState(() => _voir = !_voir),
-              icon: Icon(_voir ? Icons.visibility_off : Icons.visibility),
-            ),
-          ),
-        ),
-        CheckboxListTile(
-          key: const Key('pe_garder'),
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: _garder,
-          onChanged: (v) => setState(() => _garder = v ?? true),
-          title: const Text('Rester connecté sur ce téléphone'),
-        ),
-        if (_erreur != null) ...[
-          const SizedBox(height: 4),
-          Text(_erreur!, key: const Key('pe_erreur'), style: const TextStyle(color: _rouge, fontWeight: FontWeight.w600)),
-        ],
-        const SizedBox(height: 16),
-        SizedBox(
-          height: 52,
-          child: ElevatedButton(
-            key: const Key('pe_connexion'),
-            style: navyButton,
-            onPressed: occupe ? null : _connecter,
-            child: occupe
-                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Text('Se connecter'),
-          ),
-        ),
-        TextButton(key: const Key('pe_changer_serveur'), onPressed: occupe ? null : widget.onChangerServeur, child: const Text('Changer de serveur')),
-      ],
-    );
-  }
-}
-
-/// Mise en page commune des deux étapes (titre, texte, champs, menu de l'administrateur).
-class _PageEmploye extends StatelessWidget {
-  final String cle;
-  final String titre;
-  final String texte;
-  final List<Widget> enfants;
-  final Future<void> Function() onModeBorne;
-  const _PageEmploye({required this.cle, required this.titre, required this.texte, required this.enfants, required this.onModeBorne});
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        key: Key(cle),
-        appBar: AppBar(
-          title: const Text('Prestige Pointage'),
-          automaticallyImplyLeading: false,
-          actions: [
-            PopupMenuButton<String>(
-              key: const Key('pe_menu'),
-              onSelected: (_) => onModeBorne(),
-              itemBuilder: (_) => const [PopupMenuItem(key: Key('pe_mode_borne'), value: 'borne', child: Text('Borne de l\'officine (administrateur)'))],
-            ),
-          ],
-        ),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: ListView(padding: const EdgeInsets.all(16), children: [
-                Text(titre, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Pal.navy)),
-                const SizedBox(height: 8),
-                Text(texte, style: const TextStyle(color: Pal.muted)),
-                const SizedBox(height: 16),
-                ...enfants,
-              ]),
-            ),
-          ),
-        ),
-      );
 }

@@ -1554,6 +1554,161 @@ nuit) et affiche donc « Mes pointages (dernières 16 h) ».
 - aucune autre clé modifiée ; 401 sans session inchangé.
 
 Réponse attendue : branche et commit.
+
+---
+
+### Demande 77 — Pointage : l'employé connecté affiche SON badge, identique à celui du web (P2, retour du pharmacien du 01/12)
+
+#### Besoin du pharmacien
+
+> « Après s'être connecté, ajouter un bouton "Se connecter" qui affichera le badge de l'employé s'il en existe un de
+> créé : il pourra l'afficher et se connecter avec, en le scannant sur le lecteur code-barres. Attention, il doit être
+> lié au badge du web : si un badge est créé en QR code, on aura un QR code, exactement ce qu'on a dans l'application
+> web. »
+
+Concrètement, l'employé présente l'écran de son téléphone à la douchette d'un poste. La page de connexion du web
+(`POST v1/user/auth-badge`) le connecte comme avec la carte imprimée.
+
+#### Ce qui existe (lu dans le code)
+
+- **Badges RH** : table `t_rh_badge`, service `RhBadgeService`, impression `BadgePdf`.
+  - **Impression en QR** : le contenu est `PRESTIGE-BADGE|1|<numero>|<login>|<secret>` (`util.BadgeQr.contenu`).
+  - **Secret** : propre au badge, tiré au hasard, gardé chiffré en AES-256-GCM (`secret_chiffre`, V7.2.7). La
+    réimpression redonne le même QR ; seul « Régénérer le QR » en tire un nouveau.
+  - **Impression sans QR** : code-barres du numéro seul.
+- **Connexion par badge** : `POST v1/user/auth-badge` `{contenu, pin}`.
+  - Code PIN éventuel (`pinRequis` / `pinADefinir`, V7.2.46).
+  - Essais limités ; le contenu lu n'est jamais tracé.
+- `GET v1/user/badge-pin` dit si l'utilisateur connecté a un badge actif (`badge: true|false`) et si un PIN est
+  demandé ou défini.
+- **Il manque** une route qui donne à l'employé connecté le contenu de SON badge. Le contenu n'est disponible qu'à
+  l'impression, par l'administrateur.
+
+#### Demande
+
+Ajouter une route **en lecture seule** :
+
+`GET v1/rh/moi/badge` (session de l'appli, celle de `POST v1/user/auth`)
+
+```json
+{"success": true, "badge": true,
+ "format": "QR",
+ "contenu": "PRESTIGE-BADGE|1|<numero>|<login>|<secret>",
+ "numero": "<numero>",
+ "expiration": "yyyy-MM-dd",
+ "pinDemande": true, "pinDefini": true}
+```
+
+- **Exactement ce que produit le web**, sans rien inventer :
+  - `format` vaut `"QR"` si le badge a un QR imprimé, c'est-à-dire un secret gardé et lisible. `contenu` est alors le
+    même que celui de la dernière impression, via la même logique que `pourImpression`.
+  - Sinon, `format` vaut `"CODE_BARRES"` et `contenu` est le numéro seul, comme la carte imprimée sans QR.
+  - Indiquer la symbologie exacte du code-barres de `BadgePdf` (Code 128 ?) dans la réponse à cette demande, pour que
+    l'appli dessine le même.
+- **Ne jamais tirer de nouveau secret** dans cette route, pour ne pas invalider la carte imprimée. Si le secret gardé
+  est illisible, répondre `{"success": false, "message": "Badge à réimprimer par l'administrateur."}`.
+- **Pas de badge actif**, ou badge expiré ou désactivé : `{"success": true, "badge": false}`.
+- **Erreurs** : 401 sans session. Aucun droit particulier : chacun ne lit que son propre badge, par le lien
+  utilisateur → employé de `v1/rh/moi`.
+- **Sécurité** :
+  - en-têtes `Cache-Control: no-store` ;
+  - le contenu n'est jamais tracé. Le journal note seulement « badge affiché sur le téléphone » (utilisateur, poste,
+    heure) ;
+  - essais limités comme `badge-pin` ;
+  - le refus 423 de l'horloge ne s'applique pas, puisque c'est un `GET`.
+
+#### Option de sécurité, au choix du pharmacien (non demandée par défaut)
+
+Un badge permanent affiché sur un téléphone peut être photographié pendant qu'il est à l'écran. L'appli limite le
+risque : affichage d'environ 60 s, captures d'écran bloquées, rien d'enregistré sur le téléphone. Si le pharmacien veut
+aller plus loin, le serveur pourrait délivrer à la place un **code temporaire à usage unique** :
+- `POST v1/rh/moi/badge-temporaire` → `{"contenu": "PRESTIGE-BADGE-T|…", "expireDans": 60}` ;
+- accepté par `auth-badge` une seule fois, pendant 60 s.
+
+Le pharmacien a demandé le badge identique au web. Cette option n'est donc qu'une proposition.
+
+#### Côté application (Prestige Pointage 1.4.0, tolérant)
+
+- **Bouton « Se connecter (badge) »** :
+  - format `QR` : le QR code est affiché avec `contenu` ;
+  - format `CODE_BARRES` : le code-barres du numéro est affiché avec la même symbologie que la carte.
+- **Affichage** :
+  - luminosité au maximum, environ 60 s puis masqué ;
+  - captures d'écran bloquées ;
+  - jamais enregistré sur le téléphone ni dans les journaux ;
+  - si `pinDemande` est vrai, l'appli rappelle que le code PIN sera demandé au poste.
+- **Messages** :
+  - `badge: false` : « Aucun badge créé pour votre compte : demandez-le à l'administrateur. » ;
+  - route absente (404, serveur actuel) : « Disponible avec une version plus récente du serveur. ».
+
+#### Tests attendus côté serveur
+
+- Employé avec badge QR imprimé : `contenu` identique au QR de l'impression, et `auth-badge` avec ce contenu ouvre la
+  session.
+- Badge imprimé sans QR : `CODE_BARRES`, avec `contenu` égal au numéro.
+- Pas de badge, badge désactivé ou expiré : `badge: false`.
+- Après « Régénérer le QR » : le nouveau contenu est servi et l'ancien est refusé par `auth-badge`.
+- L'appel ne change jamais `secret_hash` ni `secret_chiffre`.
+- 401 sans session.
+- Le journal ne contient jamais le secret.
+
+Réponse attendue : branche, commit, symbologie du code-barres.
+
+---
+
+### Demande 78 — Pointage du téléphone : garder le motif « Sortie momentanée » (P3, facultatif)
+
+#### Besoin du pharmacien
+
+> « Si l'employé veut sortir entre son entrée du matin et la sortie du soir. »
+
+Prestige Pointage 1.4.0 propose, après l'arrivée, deux actions : « Sortie momentanée » (pause, course…) et « Pointer
+mon départ » ; après une sortie momentanée, « Pointer mon retour ». **Rien n'est bloquant** : l'application fonctionne
+avec le serveur actuel.
+
+#### Ce qui existe (lu dans le code)
+
+- `POST v1/rh/moi/pointages` (`MobileServiceImpl.pointer`) ne lit que `sens` (`ENTREE` / `SORTIE`), `code`,
+  `latitude`, `longitude`, `precision` ; il refuse un 2e pointage à moins de 2 minutes.
+- `AnalysePresence.analyser` compte **plusieurs paires** dans la journée : présence = somme des paires
+  entrée → sortie ; arrivée = 1re entrée ; départ (et départ anticipé) = dernière sortie.
+- La colonne `t_pointage.motif` (V6.9.85) existe : la borne (`source = 'BORNE'`) et la saisie manuelle l'emploient,
+  l'écran de présence du web l'affiche (`RhPointageServiceImpl`, champ `motif`). Le pointage du téléphone ne
+  l'écrit pas.
+
+#### Ce que l'application envoie déjà (sans rien casser)
+
+| Geste | Corps de `POST v1/rh/moi/pointages` (+ `X-Client-Ref`) |
+|---|---|
+| Pointer mon arrivée | `{"sens":"ENTREE"}` |
+| Sortie momentanée | `{"sens":"SORTIE","motif":"Sortie momentanée"}` |
+| Pointer mon retour | `{"sens":"ENTREE"}` |
+| Pointer mon départ | `{"sens":"SORTIE"}` |
+
+Le serveur actuel ignore `motif` : il enregistre deux paires ENTREE / SORTIE, que le calcul des heures traite déjà
+correctement (la pause n'est pas comptée ; une sortie momentanée sans retour compte comme le départ). Le téléphone
+retient seulement l'heure de ses sorties momentanées pour proposer « Pointer mon retour ».
+
+#### Demande
+
+1. `POST v1/rh/moi/pointages` (et `v1/mobile/pointages`, même méthode) : accepter `motif` facultatif (texte, 60
+   caractères au plus, rogné), l'écrire dans `t_pointage.motif` pour le pointage créé (`source = 'MOBILE'`).
+   Aucun autre changement : sens, contrôles (QR, position, 2 minutes), `X-Client-Ref`, calcul des heures.
+2. `GET v1/rh/moi/pointages` : rendre `motif` sur chaque pointage quand il est rempli.
+
+#### Côté application (Prestige Pointage 1.4.0, déjà livré, tolérant)
+
+- `motif` rendu : la sortie momentanée est reconnue même après une réinstallation (« Sortie momentanée à 12:30 »).
+- `motif` absent (serveur actuel) : l'heure retenue sur le téléphone suffit.
+
+#### Tests attendus côté serveur
+
+- `{"sens":"SORTIE","motif":"Sortie momentanée"}` : `t_pointage.motif` = « Sortie momentanée », `sens` = SORTIE ;
+- sans `motif` : rien ne change ; motif de plus de 60 caractères : rogné ;
+- présence d'une journée 08:00 E / 12:30 S (motif) / 13:05 E / 18:00 S : 9 h 25 de présence, départ 18:00 ;
+- `GET v1/rh/moi/pointages` rend `motif` ; 401 sans session inchangé.
+
+Réponse attendue : branche et commit.
 ---
 
 ## 5. Récapitulatif des nouvelles demandes
@@ -1591,5 +1746,7 @@ Réponse attendue : branche et commit.
 | 75 | Contrôle des BL centralisé : paramètre `KEY_BL_COMPARAISON_STOCK` (0 Théorique / 1 Machine) servi dans `GET v1/reception/parametres` (`comparaisonStockBl`, `controleBlCentralise`) ; privilèges `P_BL_MODIFIER_CONTROLE_LIVRAISON` et `P_BL_MODIFIER_POINTAGE` (donnés à tous les profils concernés par la migration, vérifiés sur les deux routes `checked-quantities`, listés par `GET v1/user/droits`) | Mobile, PrestigePOS | P2 |
 | 75 B | Inventaire : privilèges `P_INVENTAIRE_VOIR_STOCK_THEORIQUE` et `P_INVENTAIRE_VOIR_DEJA_COMPTE` (donnés par la migration aux profils actuels, données masquées par le serveur sans eux), paramètre `KEY_INVENTAIRE_CUMUL_QUANTITE`, champs `voirStockTheorique` / `voirDejaCompte` / `cumulQuantite` ajoutés à `droits` de `POST v1/user/auth` ; création : `P_CREER_INVENTAIRE` existant | Inventaire | P2 |
 | 76 | Pointage du téléphone de l'employé : champ `date` (`yyyy-MM-dd`) sur chaque pointage de `GET v1/rh/moi/pointages` (et `v1/mobile/pointages`) | Prestige Pointage, Mobile | P3 (facultatif) |
+| 77 | `GET v1/rh/moi/badge` : contenu du badge de l'employé connecté, identique au web (QR `PRESTIGE-BADGE|1|…` ou code-barres du numéro), sans nouveau secret, jamais tracé ; option : code temporaire à usage unique | Prestige Pointage | P2 |
+| 78 | Pointage du téléphone : `motif` facultatif (« Sortie momentanée ») gardé dans `t_pointage.motif` par `POST v1/rh/moi/pointages` et rendu par `GET v1/rh/moi/pointages` ; sens et calcul des heures inchangés | Prestige Pointage | P3 (facultatif) |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.

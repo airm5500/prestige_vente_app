@@ -133,10 +133,14 @@ class PointageMobile {
 
   /// 5.7.0 (demande 76, facultatif) : jour du pointage « yyyy-MM-dd » ; '' si le serveur ne le donne pas.
   final String date;
-  const PointageMobile({required this.heure, this.sens, this.source = '', this.date = ''});
 
-  factory PointageMobile.fromJson(Map<String, dynamic> j) =>
-      PointageMobile(heure: _s(j['heure']), sens: sensDepuisCode(j['sens']), source: _s(j['source']), date: _s(j['date']).trim());
+  /// Prestige Pointage 1.4.0 (demande 78, facultatif) : motif du pointage (« Sortie momentanée ») ; '' si le
+  /// serveur ne le donne pas.
+  final String motif;
+  const PointageMobile({required this.heure, this.sens, this.source = '', this.date = '', this.motif = ''});
+
+  factory PointageMobile.fromJson(Map<String, dynamic> j) => PointageMobile(
+      heure: _s(j['heure']), sens: sensDepuisCode(j['sens']), source: _s(j['source']), date: _s(j['date']).trim(), motif: _s(j['motif']).trim());
 
   String get sourceLabel => switch (source.toUpperCase()) {
         'MOBILE' => 'téléphone',
