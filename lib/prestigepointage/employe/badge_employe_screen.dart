@@ -15,6 +15,12 @@
 // Serveur sans la route (actuel, 404) : « Disponible avec une version plus récente du serveur. » ; badge:false :
 // « Aucun badge créé pour votre compte : demandez-le à l'administrateur. » ; success:false : message du serveur tel
 // quel ; pinDemande : rappel que le code PIN sera demandé au poste.
+//
+// 1.4.1 (serveur : demande 77 livrée, 10 affichages en 15 min) : chaque lecture est un affichage compté par le
+// serveur, donc JAMAIS de relecture automatique (ni au retour au premier plan, ni après le masquage : « Afficher de
+// nouveau » reste un geste de l'employé). « Trop d'affichages du badge. Réessayez dans 30 s. » : affiché tel quel,
+// « Réessayer » grisé pendant l'attente annoncée (« Réessayer dans 25 s ») ; « Badge à réimprimer par
+// l'administrateur. » : affiché tel quel, sans « Réessayer » (une relecture ne changerait rien).
 import 'dart:async';
 
 import 'package:barcode_widget/barcode_widget.dart';
@@ -45,6 +51,10 @@ class _EcranBadgeEmployeState extends State<EcranBadgeEmploye> with WidgetsBindi
   Duration _duree = Duration.zero;
   Timer? _minuteur;
 
+  /// 1.4.1 : secondes avant de pouvoir réessayer après « Trop d'affichages » (0 : bouton actif).
+  int _attente = 0;
+  Timer? _minuteurAttente;
+
   @override
   void initState() {
     super.initState();
@@ -54,6 +64,7 @@ class _EcranBadgeEmployeState extends State<EcranBadgeEmploye> with WidgetsBindi
   }
 
   Future<void> _demander() async {
+    if (_attente > 0) return;
     setState(() {
       _charge = false;
       _masque = false;
@@ -67,6 +78,8 @@ class _EcranBadgeEmployeState extends State<EcranBadgeEmploye> with WidgetsBindi
       _issue = r;
       _badge = b;
     });
+    final attente = r.type == IssueBadgeType.tropDAffichages ? r.attente : null;
+    if (attente != null && attente > Duration.zero) _attendre(attente);
     if (b != null) {
       _duree = b.duree < widget.dureeMax ? b.duree : widget.dureeMax;
       _reste = _duree.inSeconds;
@@ -78,6 +91,20 @@ class _EcranBadgeEmployeState extends State<EcranBadgeEmploye> with WidgetsBindi
         if (_reste <= 0) _masquer();
       });
     }
+  }
+
+  /// 1.4.1 : « Réessayer » grisé pendant l'attente annoncée par le serveur (aucune relecture automatique).
+  void _attendre(Duration d) {
+    _minuteurAttente?.cancel();
+    setState(() => _attente = d.inSeconds);
+    _minuteurAttente = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return;
+      setState(() => _attente--);
+      if (_attente <= 0) {
+        t.cancel();
+        _minuteurAttente = null;
+      }
+    });
   }
 
   /// Badge masqué et oublié ; luminosité rendue au téléphone.
@@ -104,6 +131,7 @@ class _EcranBadgeEmployeState extends State<EcranBadgeEmploye> with WidgetsBindi
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _minuteur?.cancel();
+    _minuteurAttente?.cancel();
     _badge = null;
     unawaited(EcranTelephone.luminosite(null));
     unawaited(EcranTelephone.proteger(false));
@@ -214,6 +242,21 @@ class _EcranBadgeEmployeState extends State<EcranBadgeEmploye> with WidgetsBindi
       IssueBadgeType.routeAbsente => _message(Icons.system_update_alt, i.message, couleur: Pal.navy),
       IssueBadgeType.horsReseau =>
         _message(Icons.wifi_off, i.message, couleur: const Color(0xFFB91C1C), action: _bouton('Réessayer', const Key('pe_badge_reessayer'), _demander)),
+      // Message du serveur tel quel ; une relecture ne changerait rien (et compterait dans la limite).
+      IssueBadgeType.refusServeur => _message(Icons.error_outline, i.message, couleur: const Color(0xFFB91C1C)),
+      // « Trop d'affichages du badge. Réessayez dans 30 s. » tel quel ; « Réessayer » grisé pendant l'attente.
+      IssueBadgeType.tropDAffichages => _message(Icons.hourglass_top, i.message,
+          couleur: const Color(0xFF7C2D12),
+          action: SizedBox(
+            height: 52,
+            child: ElevatedButton.icon(
+              key: const Key('pe_badge_reessayer'),
+              style: navyButton,
+              onPressed: _attente > 0 ? null : _demander,
+              icon: const Icon(Icons.refresh),
+              label: Text(_attente > 0 ? 'Réessayer dans $_attente s' : 'Réessayer'),
+            ),
+          )),
       _ => _message(Icons.error_outline, i.message, couleur: const Color(0xFFB91C1C), action: _bouton('Réessayer', const Key('pe_badge_reessayer'), _demander)),
     };
   }

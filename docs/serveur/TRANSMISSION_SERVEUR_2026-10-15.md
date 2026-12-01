@@ -1709,6 +1709,43 @@ retient seulement l'heure de ses sorties momentanées pour proposer « Pointer m
 - `GET v1/rh/moi/pointages` rend `motif` ; 401 sans session inchangé.
 
 Réponse attendue : branche et commit.
+
+---
+
+### Demandes 76, 77 et 78 : livrées (branche `PRES-/demandes-76-77-pointage`, commit `acdf470`), pas encore fusionnées dans `integration/recette-2026-10-29` ; prises en compte en Prestige Pointage 1.4.1
+
+Code relu (`RhRessource.monBadge`, `RhBadgeService.badgeDuTelephone`, `MobileServiceImpl.pointage` / `motifMobile`) :
+contrats conformes à ce que Prestige Pointage 1.4.0 attendait, aucun écart.
+
+- 76 : chaque pointage de `GET v1/rh/moi/pointages` (et `v1/mobile/pointages`) porte `"date":"yyyy-MM-dd"`.
+  Prestige Pointage 1.4.1 garde les 16 h et écrit « Entrée hier à 22:00 » / « le 28/11 » pour ce qui n'est pas du
+  jour (avant : la veille était cachée) ; sans `date` : comme avant.
+- 77 : `{success:true, badge:true, format:"QR"|"CODE_BARRES", contenu, numero, expiration ("yyyy-MM-dd" ou null),
+  pinDemande, pinDefini}` ; `{success:true, badge:false}` ; refus `{success:false, message}` (clé `message`, lue en
+  premier, `msg` en repli) : « Badge à réimprimer par l'administrateur. » (affiché tel quel, sans « Réessayer ») et
+  « Trop d'affichages du badge. Réessayez dans 30 s. » (10 affichages en 15 min ; affiché tel quel, « Réessayer » grisé
+  pendant l'attente lue dans le message, « 30 s » ou « N min ») ; Code 128 sans texte sous les barres, comme
+  l'application le dessinait ; `Cache-Control: no-store`. L'application ne relit jamais le badge seule (chaque lecture
+  compte dans la limite) et n'ouvre qu'un écran du badge à la fois. `expiration` n'est pas utilisée.
+- 78 : `motif` (≤ 60 caractères, rogné) gardé dans `t_pointage.motif` et rendu par `GET v1/rh/moi/pointages` quand il
+  est rempli. Prestige Pointage déduit « en sortie momentanée » (« Pointer mon retour ») du DERNIER pointage du
+  serveur (SORTIE au motif « Sortie momentanée »), juste même après une réinstallation ; 1.4.1 : seulement s'il est du
+  jour (une sortie momentanée de la veille ne compte plus) ; serveur sans motif : mémoire du téléphone comme avant.
+  Autre motif (borne, web) : affiché sous le pointage.
+
+Aucune nouvelle demande. Proposition du serveur (code temporaire de 60 s à usage unique, option de la 77) : à décider
+par le pharmacien ; l'application l'afficherait sans changement de contrat si `contenu` change à chaque lecture.
+
+### Demande 75 : fusionnée dans `integration/recette-2026-10-29` (`a4793a7`, code `f32eb71` de `PRES-/demande75-mobile-3011`)
+
+Code relu : `GET v1/reception/parametres` → `comparaisonStockBl` (`THEORIQUE` | `MACHINE`, toute valeur autre que 1
+vaut `THEORIQUE`) et `controleBlCentralise: true` ; `P_BL_MODIFIER_CONTROLE_LIVRAISON` et `P_BL_MODIFIER_POINTAGE`
+vérifiés sur les deux routes `checked-quantities` (401 puis 403 `{success:false, interdit:true, msg}` ; avec le
+droit : 202 sans corps), listés par `GET v1/user/droits` ; `droits` de `POST v1/user/auth` :
+`{creerInventaire, voirStockTheorique, voirDejaCompte, cumulQuantite}` ; lignes d'inventaire sans `quantiteInitiale` /
+`quantiteSaisie` sans les privilèges. Concorde avec Prestige Mobile 5.7.x (et PrestigePOS 1.20.x) et Prestige
+Inventaire 5.1.1 : aucun changement côté applications.
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes

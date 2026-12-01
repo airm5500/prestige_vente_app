@@ -420,6 +420,21 @@ class FauxServeurPrestige extends ServeurJsonLocal {
   /// Motif reçu pour chaque pointage de [pointagesSession] (null : absent).
   final List<String?> motifsRecus = [];
 
+  /// Prestige Pointage 1.4.1 (demande 76) : `date` (yyyy-MM-dd) rendue au GET pour le i-ème pointage (null : comme
+  /// l'ancien serveur, sans date).
+  List<String>? datesSession;
+
+  /// Prestige Pointage 1.4.1 : serveur des demandes 76 et 78 (acdf470) : date du jour sur chaque pointage, motif
+  /// gardé (60 caractères au plus, espaces de bord retirés) et rendu quand il est rempli.
+  void serveurDemandes76a78({String? jour}) {
+    final d = jour ?? _jourDe(DateTime.now());
+    datesSession = [d];
+    motifsSession = true;
+  }
+
+  static String _jourDe(DateTime t) =>
+      '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
   /// Active GET v1/rh/moi, GET / POST v1/rh/moi/pointages (session, X-Client-Ref) pour [employes].
   void activerPointageSession(Map<String, String> employes) {
     employesMobile.addAll(employes);
@@ -442,7 +457,9 @@ class FauxServeurPrestige extends ServeurJsonLocal {
                   'heure': heuresSession == null ? '08:0${i % 10}' : heuresSession![i % heuresSession!.length],
                   'sens': p.sens,
                   'source': 'MOBILE',
-                  if (motifsSession && i < motifsRecus.length && motifsRecus[i] != null) 'motif': motifsRecus[i],
+                  if (datesSession != null) 'date': datesSession![i % datesSession!.length],
+                  if (motifsSession && i < motifsRecus.length && (motifsRecus[i] ?? '').trim().isNotEmpty)
+                    'motif': motifsRecus[i]!.trim().length > 60 ? motifsRecus[i]!.trim().substring(0, 60) : motifsRecus[i]!.trim(),
                 }
           ]
         });

@@ -15,10 +15,11 @@ String _lire(String p) => File(p).readAsStringSync();
 const _kt = 'android/app/src/main/kotlin/com/dici/prestige_vente_app';
 
 void main() {
-  test('versions : Prestige Pointage 1.4.0+6, Prestige Mobile V3 5.7.1+59', () {
+  // 1.4.1 : version suivante (1.4.1+7, pointage_141_garde) ; Prestige Mobile inchangée.
+  test('versions : Prestige Pointage 1.4.0+6 puis 1.4.1+7, Prestige Mobile V3 5.7.1+59', () {
     final p = _lire('android/app/prestigepointage-version.properties');
-    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.4.0');
-    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '6');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.4.1');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '7');
     expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.7.1+59');
   });
 

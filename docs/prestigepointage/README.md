@@ -10,6 +10,10 @@ une fois l'adresse du serveur, se connecte avec SES identifiants Prestige, puis 
 défaut 192.168.1.50:8080, message « hors du réseau de la pharmacie », sortie momentanée / retour / départ, badge de
 l'employé affiché pour se connecter à un poste. Voir `NOTE_VERSION_1.4.0.md`.
 
+**1.4.1 :** serveur des demandes 76, 77 et 78 (`acdf470`) : la veille marquée « hier » dans « Mes pointages »,
+« Pointer mon retour » d'après le serveur (juste même après une réinstallation), limite des affichages du badge
+(« Trop d'affichages… » tel quel, jamais de relecture automatique). Voir `NOTE_VERSION_1.4.1.md`.
+
 **Borne de l'officine (administrateur seulement : menu « Borne de l'officine (administrateur) », code administrateur ;
 une borne déjà enrôlée le reste) :** les employés y pointent avec leur badge, sans compte. Le terminal est partagé et
 n'est jamais connecté à un compte (sections ci-dessous).

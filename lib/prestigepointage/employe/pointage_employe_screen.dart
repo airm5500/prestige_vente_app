@@ -15,6 +15,10 @@
 //  - après l'arrivée : « Sortie momentanée » (pause, course…) et « Pointer mon départ » ; après une sortie
 //    momentanée : « Pointer mon retour » (session_employe.dart : ce qui est envoyé) ;
 //  - « Se connecter à un poste (badge) » : badge de l'employé affiché tel que le web l'imprime (badge_employe_screen.dart).
+//
+// 1.4.1 (serveur : demandes 76 à 78 livrées) : l'historique garde les 16 h et dit « hier » / « le 28/11 » pour ce
+// qui n'est pas du jour (date du serveur) ; « Sortie momentanée » d'après le motif rendu par le serveur ; le bouton
+// du badge n'ouvre qu'un écran à la fois (chaque ouverture est un affichage compté par le serveur).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -153,10 +157,18 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     setState(() => _serveurOk = false);
   }
 
+  /// 1.4.1 : un seul écran du badge à la fois (un double appui ne fait pas deux affichages comptés par le serveur).
+  bool _badgeOuvert = false;
   Future<void> _badge() async {
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => EcranBadgeEmploye(session: _session, dureeMax: PointageEmployeOutils.dureeBadge),
-    ));
+    if (_badgeOuvert) return;
+    _badgeOuvert = true;
+    try {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => EcranBadgeEmploye(session: _session, dureeMax: PointageEmployeOutils.dureeBadge),
+      ));
+    } finally {
+      _badgeOuvert = false;
+    }
   }
 
   Future<void> _modeBorne() async {
@@ -339,7 +351,7 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                   ),
                 ),
                 const SizedBox(height: 18),
-                Text(_duJour ? 'MES POINTAGES DU JOUR' : 'MES POINTAGES (DERNIÈRES 16 H)',
+                Text(_seulementDuJour ? 'MES POINTAGES DU JOUR' : 'MES POINTAGES (DERNIÈRES 16 H)',
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Pal.muted)),
                 const SizedBox(height: 6),
                 Container(
@@ -355,8 +367,9 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                               contentPadding: EdgeInsets.zero,
                               leading: Icon(p.sens == SensPointage.sortie ? Icons.logout : Icons.login,
                                   color: libelle == 'Sortie momentanée' ? _orange : (p.sens == SensPointage.sortie ? _rouge : Pal.green)),
-                              title: Text('$libelle à ${p.heure}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                              subtitle: p.sourceLabel.isEmpty ? null : Text(p.sourceLabel),
+                              title: Text(_titre(p, libelle),
+                                  style: TextStyle(fontWeight: FontWeight.w600, color: _session.duJour(p) ? Pal.ink : Pal.muted)),
+                              subtitle: _sousTitre(p, libelle),
                             ),
                         ]),
                 ),
@@ -369,17 +382,35 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
   }
 
   /// Libellé de chaque pointage : « Entrée », « Sortie », « Sortie momentanée », « Retour » (entrée qui suit une
-  /// sortie momentanée).
+  /// sortie momentanée du même jour).
   List<(PointageMobile, String)> _libelles(List<PointageMobile> l) {
     final r = <(PointageMobile, String)>[];
     var apresMomentanee = false;
+    var jour = '';
     for (final p in l) {
+      if (p.date.isNotEmpty && jour.isNotEmpty && p.date != jour) apresMomentanee = false;
+      if (p.date.isNotEmpty) jour = p.date;
       final m = _session.estMomentanee(p);
       final libelle = m ? 'Sortie momentanée' : (p.sens == SensPointage.entree && apresMomentanee ? 'Retour' : (p.sens?.label ?? 'Pointage'));
       if (p.sens != null) apresMomentanee = m;
       r.add((p, libelle));
     }
     return r;
+  }
+
+  /// « Sortie à 18:00 », « Entrée hier à 22:10 », « Sortie le 28/11 à 07:55 » (demande 76).
+  String _titre(PointageMobile p, String libelle) {
+    final j = _session.jourDe(p);
+    return j.isEmpty ? '$libelle à ${p.heure}' : '$libelle $j à ${p.heure}';
+  }
+
+  /// Source (« téléphone »…) et, demande 78, motif rendu par le serveur quand il dit autre chose que le libellé.
+  Widget? _sousTitre(PointageMobile p, String libelle) {
+    final parts = [
+      if (p.sourceLabel.isNotEmpty) p.sourceLabel,
+      if (p.motif.isNotEmpty && p.motif.toLowerCase() != libelle.toLowerCase()) p.motif,
+    ];
+    return parts.isEmpty ? null : Text(parts.join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis);
   }
 
   /// Gros boutons selon la journée : arrivée ; sortie momentanée et départ ; retour.
@@ -463,18 +494,15 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     }
   }
 
-  /// Demande 76 (facultatif) : le serveur date chaque pointage → seuls ceux du jour (jour du serveur) ; sinon les
-  /// 16 dernières heures, comme la route les donne.
-  bool get _duJour => _session.pointages.any((p) => p.date.isNotEmpty);
-  List<PointageMobile> get _historique {
-    if (!_duJour) return _session.pointages;
-    final j = _session.heureServeur ?? DateTime.now();
-    final jour = '${j.year.toString().padLeft(4, '0')}-${j.month.toString().padLeft(2, '0')}-${j.day.toString().padLeft(2, '0')}';
-    return [
-      for (final p in _session.pointages)
-        if (p.date == jour) p
-    ];
+  /// Demande 76 : 1.4.1 : les 16 dernières heures, comme la route les donne ; ce qui n'est pas du jour (date du
+  /// serveur) est marqué « hier » / « le 28/11 » (une garde de nuit garde son entrée de la veille). Titre « du jour »
+  /// quand le serveur date les pointages et qu'ils sont tous du jour.
+  bool get _seulementDuJour {
+    final l = _session.pointages;
+    return l.isNotEmpty && l.every((p) => p.date.isNotEmpty && _session.duJour(p));
   }
+
+  List<PointageMobile> get _historique => _session.pointages;
 
   static String _hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   static String _hms(DateTime t) => '${_hm(t)}:${t.second.toString().padLeft(2, '0')}';

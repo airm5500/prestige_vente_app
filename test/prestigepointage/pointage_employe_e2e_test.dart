@@ -156,7 +156,8 @@ void main() {
     await e.fermer(t);
   });
 
-  testWidgets('demande 76 (facultative) : pointages datés par le serveur → seuls ceux du jour ; sans date → 16 h', (t) async {
+  // Prestige Pointage 1.4.1 : la veille n'est plus cachée, elle est marquée « hier » (demande 76 livrée, acdf470).
+  testWidgets('demande 76 (facultative) : pointages datés par le serveur → la veille marquée « hier » ; sans date → 16 h', (t) async {
     telephone(t);
     final e = await neuve();
     e.serveur.routes['GET /rh/moi/pointages'] = (_) => const ReponseLocale({
@@ -169,9 +170,10 @@ void main() {
     await e.lancer(t);
     await serveurPuisConnexion(t, e);
     expect(await e.attendreQue(t, find.byKey(const Key('pe_pointage'))), isTrue);
-    expect(find.text('MES POINTAGES DU JOUR'), findsOneWidget);
+    expect(find.text('MES POINTAGES (DERNIÈRES 16 H)'), findsOneWidget);
     expect(find.text('Entrée à 07:55'), findsOneWidget);
     expect(find.text('Sortie à 22:10'), findsNothing, reason: 'veille');
+    expect(find.text('Sortie hier à 22:10'), findsOneWidget, reason: '1.4.1 : veille marquée « hier »');
     expect(find.text('Pointer mon départ'), findsOneWidget);
     await e.fermer(t);
   });
