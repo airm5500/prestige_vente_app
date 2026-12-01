@@ -18,8 +18,26 @@
 // le pointage est abandonné avec un message (« pointez à nouveau »). Le refus 423 (heure du serveur fausse) garde le
 // pointage en attente, comme les files de l'application (même clé, renvoyé après correction).
 //
-// Mot de passe : « Rester connecté sur ce téléphone » (coché par défaut) le garde dans le stockage sécurisé
-// d'Android (Keystore), seulement pour rouvrir la session expirée ; jamais journalisé ; effacé à la déconnexion.
+// Mot de passe : « Retenir le mot de passe » (coché par défaut) le garde dans le stockage sécurisé d'Android
+// (Keystore) ; jamais en clair, jamais journalisé ; effacé à la déconnexion.
+//
+// 1.4.0 (retours du pharmacien du 01/12) :
+//  - CONNEXION AUTOMATIQUE à l'ouverture avec l'identifiant et le mot de passe retenus ([demarrer]) ; mot de passe
+//    refusé par le serveur (changé) → il est effacé, l'écran de connexion est pré-rempli avec l'identifiant et le
+//    message du serveur ; serveur qui ne répond pas → mot de passe GARDÉ, message « hors du réseau de la pharmacie »
+//    ([PanneConnexionEmploye.horsReseau], lib/prestigepointage/employe/telephone_employe.dart), nouvel essai
+//    automatique quand le serveur répond de nouveau ;
+//  - SORTIE MOMENTANÉE (pause, course…) : POST v1/rh/moi/pointages {sens: SORTIE, motif: « Sortie momentanée »},
+//    puis RETOUR {sens: ENTREE}. Le serveur actuel ignore `motif` (MobileServiceImpl.pointer) et compte les paires
+//    ENTREE / SORTIE de la journée (AnalysePresence : présence = somme des paires, arrivée = 1re entrée, départ =
+//    dernière sortie) : une sortie momentanée sans retour compte comme le départ. Le téléphone retient l'heure de ses
+//    sorties momentanées (rien d'autre) pour proposer « Pointer mon retour » ; demande 78 : motif gardé et
+//    rendu par le serveur ;
+//  - BADGE : le badge de l'employé, tel que le web l'imprime, lu sur le serveur à chaque affichage ([monBadge],
+//    `GET v1/rh/moi/badge`, demande 77) ; gardé en mémoire le temps de l'affichage seulement, jamais écrit ni journalisé ;
+//  - « Se déconnecter » ferme la session SANS effacer le mot de passe retenu (décision du pharmacien) : l'écran de
+//    connexion revient pré-rempli, un appui sur « Se connecter » suffit ; pas de connexion automatique tant que
+//    l'employé ne s'est pas reconnecté (l'application est sur le téléphone personnel de l'employé).
 import 'dart:async';
 import 'dart:convert';
 
@@ -29,6 +47,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/telephone_employe.dart';
 import 'package:prestige_vente_app/rh/mobile_api.dart';
 import 'package:prestige_vente_app/rh/rh_models.dart';
 import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
@@ -82,11 +101,21 @@ class PointageEnAttente {
   final DateTime tapeA;
   final String? code;
   final String? motif;
-  const PointageEnAttente({required this.cle, required this.sens, required this.tapeA, this.code, this.motif});
 
-  PointageEnAttente avecMotif(String? m) => PointageEnAttente(cle: cle, sens: sens, tapeA: tapeA, code: code, motif: m);
+  /// 1.4.0 : sortie momentanée (pause, course…), envoyée avec le motif [SessionEmploye.motifMomentanee].
+  final bool momentanee;
+  const PointageEnAttente({required this.cle, required this.sens, required this.tapeA, this.code, this.motif, this.momentanee = false});
 
-  Map<String, dynamic> toJson() => {'cle': cle, 'sens': sens.code, 'tapeA': tapeA.toIso8601String(), if (code != null) 'code': code, if (motif != null) 'motif': motif};
+  PointageEnAttente avecMotif(String? m) => PointageEnAttente(cle: cle, sens: sens, tapeA: tapeA, code: code, motif: m, momentanee: momentanee);
+
+  Map<String, dynamic> toJson() => {
+        'cle': cle,
+        'sens': sens.code,
+        'tapeA': tapeA.toIso8601String(),
+        if (code != null) 'code': code,
+        if (motif != null) 'motif': motif,
+        if (momentanee) 'momentanee': true,
+      };
 
   static PointageEnAttente? fromJson(Object? o) {
     if (o is! Map) return null;
@@ -94,7 +123,13 @@ class PointageEnAttente {
     final t = DateTime.tryParse('${o['tapeA'] ?? ''}');
     final cle = '${o['cle'] ?? ''}';
     if (sens == null || t == null || cle.isEmpty) return null;
-    return PointageEnAttente(cle: cle, sens: sens, tapeA: t, code: o['code'] == null ? null : '${o['code']}', motif: o['motif'] == null ? null : '${o['motif']}');
+    return PointageEnAttente(
+        cle: cle,
+        sens: sens,
+        tapeA: t,
+        code: o['code'] == null ? null : '${o['code']}',
+        motif: o['motif'] == null ? null : '${o['motif']}',
+        momentanee: o['momentanee'] == true);
   }
 }
 
@@ -139,6 +174,80 @@ class _SansVoieJeton implements TransportMobile {
 /// État de l'écran de l'employé.
 enum EtatEmploye { connexion, pret }
 
+/// 1.4.0 : pourquoi la connexion a échoué (le message dit quoi faire).
+enum PanneConnexionEmploye {
+  /// Le serveur a refusé l'identifiant ou le mot de passe (message du serveur).
+  identifiants,
+
+  /// Le serveur ne répond pas (délai, hôte injoignable, réseau différent) : hors du réseau de la pharmacie.
+  horsReseau,
+
+  /// Le serveur répond mais Prestige démarre ou se redéploie.
+  indisponible,
+
+  /// Serveur sans les routes v1/rh/moi (demande 51).
+  routes,
+
+  /// Autre (session expirée, réponse illisible…).
+  autre,
+}
+
+class EchecConnexion {
+  final PanneConnexionEmploye panne;
+  final String message;
+
+  /// Connexion automatique (mot de passe retenu) : refusée → le mot de passe a sans doute changé.
+  final bool automatique;
+  const EchecConnexion(this.panne, this.message, {this.automatique = false});
+}
+
+/// 1.4.0 : où en est la journée de l'employé (d'après ses pointages des 16 h et ses sorties momentanées).
+enum EtatJournee {
+  /// Aucune entrée ouverte : « Pointer mon arrivée ».
+  absent,
+
+  /// Arrivé : « Sortie momentanée » ou « Pointer mon départ ».
+  present,
+
+  /// Sorti momentanément : « Pointer mon retour ».
+  sortieMomentanee,
+}
+
+/// Badge à présenter au lecteur d'un poste (gardé en mémoire le temps de l'affichage).
+class BadgeAffiche {
+  /// Contenu à coder (jamais affiché en clair, jamais journalisé ni écrit).
+  final String contenu;
+  final Duration duree;
+
+  /// « QR » (format QR du serveur) ou « CODE128 » (format CODE_BARRES : Code 128 du numéro, comme BadgePdf).
+  final String symbologie;
+
+  /// Numéro du badge (imprimé en clair sur la carte du web ; '' s'il n'est pas donné).
+  final String numero;
+
+  /// Le paramètre de l'officine demande le code PIN du badge au poste (`pinDemande`).
+  final bool pinDemande;
+  const BadgeAffiche(this.contenu, this.duree, this.symbologie, {this.numero = '', this.pinDemande = false});
+
+  @override
+  String toString() => 'BadgeAffiche(***)';
+}
+
+enum IssueBadgeType { affiche, pasDeBadge, routeAbsente, horsReseau, refus }
+
+class IssueBadge {
+  final IssueBadgeType type;
+  final BadgeAffiche? badge;
+  final String message;
+  const IssueBadge(this.type, this.message, [this.badge]);
+
+  static const routeAbsente = 'Disponible avec une version plus récente du serveur.';
+  static const pasDeBadge = 'Aucun badge créé pour votre compte : demandez-le à l\'administrateur.';
+
+  @override
+  String toString() => 'IssueBadge(${type.name})';
+}
+
 /// Résultat d'un appui sur « Pointer ».
 class IssuePointage {
   final bool ok;
@@ -163,6 +272,29 @@ class SessionEmploye extends ChangeNotifier {
   static const prefAttente = 'prestigepointage_employe_attente_v1';
   static const prefLogin = 'prestigepointage_employe_login_v1';
 
+  /// 1.4.0 : heures (HH:mm) des sorties momentanées enregistrées depuis ce téléphone, gardées 20 h.
+  static const prefMomentanees = 'prestigepointage_employe_momentanees_v1';
+
+  /// 1.4.0 : l'employé s'est déconnecté lui-même : pas de connexion automatique à l'ouverture (mot de passe gardé).
+  static const prefDeconnecte = 'prestigepointage_employe_deconnecte_v1';
+
+  /// Motif envoyé avec une sortie momentanée (demande 78 ; ignoré par le serveur actuel).
+  static const motifMomentanee = 'Sortie momentanée';
+
+  /// Adresse du serveur affichée dans le message « hors réseau » (« 192.168.1.50 »).
+  String get hote {
+    try {
+      final h = Uri.parse(baseUrl()).host;
+      return h.isEmpty ? baseUrl() : h;
+    } catch (_) {
+      return baseUrl();
+    }
+  }
+
+  /// Délais du serveur (au-delà : hors du réseau de la pharmacie). Tests : raccourcis.
+  static Duration delaiConnexion = const Duration(seconds: 10);
+  static Duration delaiReponse = const Duration(seconds: 20);
+
   Dio? _dio;
   String _base = '';
   Dio get dio {
@@ -170,9 +302,9 @@ class SessionEmploye extends ChangeNotifier {
     if (_dio == null || b != _base) {
       _base = b;
       final d = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 10),
-        sendTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 20),
+        connectTimeout: delaiConnexion,
+        sendTimeout: delaiConnexion,
+        receiveTimeout: delaiReponse,
         validateStatus: (_) => true,
         responseType: ResponseType.plain,
       ));
@@ -229,6 +361,17 @@ class SessionEmploye extends ChangeNotifier {
   bool _occupe = false;
   bool get occupe => _occupe;
 
+  /// Dernier échec de connexion (null : aucun).
+  EchecConnexion? _echec;
+  EchecConnexion? get echec => _echec;
+
+  /// Identifiant et mot de passe retenus sur ce téléphone (connexion automatique possible).
+  bool _retenu = false;
+  bool get motDePasseRetenu => _retenu;
+
+  /// Heures des sorties momentanées enregistrées depuis ce téléphone ({heure HH:mm, tapé à}).
+  List<({String heure, DateTime t})> _momentanees = const [];
+
   /// Sens proposé par le gros bouton : départ si le dernier pointage (16 h) est une entrée, sinon arrivée.
   SensPointage get sensPropose {
     final a = _attente;
@@ -239,12 +382,76 @@ class SessionEmploye extends ChangeNotifier {
     return SensPointage.entree;
   }
 
+  /// Ce pointage est-il une sortie momentanée ? (motif rendu par le serveur — demande 78 — ou heure retenue ici).
+  bool estMomentanee(PointageMobile p) {
+    if (p.sens != SensPointage.sortie) return false;
+    if (p.motif.toLowerCase().contains('momentan')) return true;
+    return _momentanees.any((m) => m.heure == p.heure);
+  }
+
+  /// 1.4.0 : état de la journée (dernier pointage des 16 h, pointage en attente compris).
+  EtatJournee get etatJournee {
+    final a = _attente;
+    if (a != null) {
+      if (a.sens == SensPointage.entree) return EtatJournee.present;
+      return a.momentanee ? EtatJournee.sortieMomentanee : EtatJournee.absent;
+    }
+    for (final p in _pointages.reversed) {
+      if (p.sens == null) continue;
+      if (p.sens == SensPointage.entree) return EtatJournee.present;
+      return estMomentanee(p) ? EtatJournee.sortieMomentanee : EtatJournee.absent;
+    }
+    return EtatJournee.absent;
+  }
+
+  /// Heure de la sortie momentanée en cours ('' : inconnue).
+  String get heureSortieMomentanee {
+    if (_attente?.momentanee ?? false) return _hm(_attente!.tapeA);
+    for (final p in _pointages.reversed) {
+      if (p.sens != null) return estMomentanee(p) ? p.heure : '';
+    }
+    return '';
+  }
+
+  Future<void> _lireMomentanees() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final v = p.getString(prefMomentanees);
+      final l = v == null ? const [] : jsonDecode(v);
+      final limite = _maintenant().subtract(const Duration(hours: 20));
+      _momentanees = [
+        if (l is List)
+          for (final x in l)
+            if (x is Map && DateTime.tryParse('${x['t'] ?? ''}') != null && DateTime.parse('${x['t']}').isAfter(limite))
+              (heure: '${x['h'] ?? ''}', t: DateTime.parse('${x['t']}')),
+      ];
+    } catch (_) {
+      _momentanees = const [];
+    }
+  }
+
+  Future<void> _noterMomentanee(String heure) async {
+    if (heure.isEmpty) return;
+    await _lireMomentanees();
+    _momentanees = [..._momentanees, (heure: heure, t: _maintenant())];
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(
+          prefMomentanees,
+          jsonEncode([
+            for (final m in _momentanees) {'h': m.heure, 't': m.t.toIso8601String()}
+          ]));
+    } catch (_) {}
+  }
+
   void _occ(bool v) {
     _occupe = v;
     notifyListeners();
   }
 
-  /// Ouverture de l'application : identifiant mémorisé, pointage en attente, reconnexion si le mot de passe est gardé.
+  /// Ouverture de l'application : identifiant mémorisé, pointage en attente, CONNEXION AUTOMATIQUE avec le mot de
+  /// passe retenu (1.4.0). Mot de passe refusé (changé) : effacé, [echec] porte le message du serveur ; serveur
+  /// injoignable : gardé, [echec] = hors réseau (nouvel essai par [connexionRetenue]).
   Future<void> demarrer() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -252,20 +459,53 @@ class SessionEmploye extends ChangeNotifier {
       final a = p.getString(prefAttente);
       _attente = a == null ? null : PointageEnAttente.fromJson(jsonDecode(a));
     } catch (_) {}
+    await _lireMomentanees();
+    var deconnecte = false;
+    try {
+      deconnecte = (await SharedPreferences.getInstance()).getBool(prefDeconnecte) ?? false;
+    } catch (_) {}
     final c = await coffre.lire();
-    if (c != null && c.motDePasse.isNotEmpty) {
-      _login = c.login;
+    _retenu = c != null && c.motDePasse.isNotEmpty;
+    if (c != null) _login = c.login;
+    notifyListeners();
+    if (_retenu && !deconnecte) {
       try {
-        await connexion(c.login, c.motDePasse, garder: true);
+        await connexionRetenue();
       } catch (_) {}
     }
     notifyListeners();
   }
 
-  /// Connexion avec les identifiants de l'employé ; null = connecté, sinon message.
-  Future<String?> connexion(String login, String motDePasse, {bool garder = true}) async {
+  /// Connexion avec l'identifiant et le mot de passe retenus ; null = connecté (ou rien de retenu : message).
+  Future<String?> connexionRetenue() async {
+    final c = await coffre.lire();
+    if (c == null || c.motDePasse.isEmpty) {
+      _retenu = false;
+      notifyListeners();
+      return 'Saisissez votre mot de passe.';
+    }
+    return connexion(c.login, c.motDePasse, garder: true, automatique: true);
+  }
+
+  Future<String?> _echouer(PanneConnexionEmploye p, String m, {bool automatique = false}) async {
+    _echec = EchecConnexion(p, m, automatique: automatique);
+    notifyListeners();
+    return m;
+  }
+
+  /// Le message de l'échec précédent n'a plus lieu d'être (le serveur répond de nouveau).
+  void oublierEchec() {
+    _echec = null;
+    notifyListeners();
+  }
+
+  /// Connexion avec les identifiants de l'employé ; null = connecté, sinon message ([echec] dit pourquoi).
+  /// [automatique] : mot de passe retenu ; refusé par le serveur → effacé (l'employé le ressaisit).
+  Future<String?> connexion(String login, String motDePasse, {bool garder = true, bool automatique = false}) async {
     final l = login.trim();
-    if (l.isEmpty || motDePasse.isEmpty) return 'Saisissez votre identifiant et votre mot de passe Prestige.';
+    if (l.isEmpty || motDePasse.isEmpty) {
+      return _echouer(PanneConnexionEmploye.identifiants, 'Saisissez votre identifiant et votre mot de passe Prestige.');
+    }
     _occ(true);
     try {
       await DioClient.cookieJar.deleteAll();
@@ -274,9 +514,10 @@ class SessionEmploye extends ChangeNotifier {
       try {
         r = await dio.post<String>('/user/auth', data: jsonEncode({'login': l, 'password': motDePasse}), options: Options(contentType: 'application/json'));
       } on DioException catch (e) {
-        return MessagesServeur.message(panneDe(e) ?? PanneServeur.injoignable);
+        if (panneDe(e) == PanneServeur.indisponible) return _echouer(PanneConnexionEmploye.indisponible, MessagesServeur.indisponible);
+        return _echouer(PanneConnexionEmploye.horsReseau, await HorsReseau.expliquer(hote));
       }
-      if (reponseIndisponible(r)) return MessagesServeur.indisponible;
+      if (reponseIndisponible(r)) return _echouer(PanneConnexionEmploye.indisponible, MessagesServeur.indisponible);
       Map<String, dynamic>? j;
       try {
         final o = jsonDecode(r.data ?? '');
@@ -284,7 +525,14 @@ class SessionEmploye extends ChangeNotifier {
       } catch (_) {}
       if (r.statusCode != 200 || j == null || j['success'] != true) {
         final m = '${j?['msg'] ?? j?['message'] ?? ''}'.trim();
-        return m.isEmpty ? 'Identifiant ou mot de passe incorrect.' : m;
+        // Trop d'essais (attente du serveur) : le mot de passe retenu n'est pas en cause.
+        final attente = j?['attente'] != null;
+        if (automatique && !attente) {
+          await coffre.effacer();
+          _retenu = false;
+          _login = l;
+        }
+        return _echouer(PanneConnexionEmploye.identifiants, m.isEmpty ? 'Identifiant ou mot de passe incorrect.' : m, automatique: automatique);
       }
       lireDate(r.headers.value('date'), _noterHeure);
       final id = '${j['str_USER_ID'] ?? ''}'.trim(); // même champ que Prestige Mobile (User.fromJson)
@@ -299,17 +547,25 @@ class SessionEmploye extends ChangeNotifier {
       } else {
         await coffre.effacer();
       }
+      _retenu = garder;
       // Routes de la demande 51 (pointage sous la session) : obligatoires pour le téléphone de l'employé.
       final bool voie;
       try {
         voie = await api.sonderSession();
       } on MobileHorsLigne catch (e) {
-        return e.texte;
+        if (e.panne == PanneServeur.indisponible) return _echouer(PanneConnexionEmploye.indisponible, e.texte);
+        return _echouer(PanneConnexionEmploye.horsReseau, await HorsReseau.expliquer(hote));
       }
       if (!voie) {
-        return 'Ce serveur Prestige ne permet pas encore de pointer avec le téléphone de l\'employé (routes v1/rh/moi absentes) : '
-            'demandez la mise à jour du serveur.';
+        return _echouer(
+            PanneConnexionEmploye.routes,
+            'Ce serveur Prestige ne permet pas encore de pointer avec le téléphone de l\'employé (routes v1/rh/moi absentes) : '
+            'demandez la mise à jour du serveur.');
       }
+      _echec = null;
+      try {
+        await (await SharedPreferences.getInstance()).remove(prefDeconnecte);
+      } catch (_) {}
       _moi = api.session;
       _etat = EtatEmploye.pret;
       await actualiser();
@@ -341,7 +597,7 @@ class SessionEmploye extends ChangeNotifier {
   Future<bool> _reouvrir() async {
     final c = await coffre.lire();
     if (c != null && c.motDePasse.isNotEmpty) {
-      final m = await connexion(c.login, c.motDePasse, garder: true);
+      final m = await connexion(c.login, c.motDePasse, garder: true, automatique: true);
       if (m == null) return true;
     }
     _etat = EtatEmploye.connexion;
@@ -351,24 +607,47 @@ class SessionEmploye extends ChangeNotifier {
 
   /// Appui sur le gros bouton : envoie le pointage [sens] (code du QR de l'officine si elle l'exige). Toujours une
   /// issue avec un message : jamais d'appui sans réaction.
-  Future<IssuePointage> pointer(SensPointage sens, {String? code}) async {
+  /// [momentanee] : sortie momentanée (pause, course…), envoyée SORTIE avec le motif [motifMomentanee].
+  Future<IssuePointage> pointer(SensPointage sens, {String? code, bool momentanee = false}) async {
     if (_occupe) return const IssuePointage(false, 'Envoi en cours, patientez…');
     if (_attente != null) {
-      return IssuePointage(false, 'Un pointage (${_attente!.sens.label.toLowerCase()}) attend encore l\'envoi : il part dès que le réseau revient.', enAttente: true);
+      return IssuePointage(false, 'Un pointage (${_libelle(_attente!).toLowerCase()}) attend encore l\'envoi : il part dès que le réseau revient.',
+          enAttente: true);
     }
-    final a = PointageEnAttente(cle: MobileApi.nouvelleCle(), sens: sens, tapeA: _maintenant(), code: code);
+    final a =
+        PointageEnAttente(cle: MobileApi.nouvelleCle(), sens: sens, tapeA: _maintenant(), code: code, momentanee: momentanee && sens == SensPointage.sortie);
     return _envoyer(a);
+  }
+
+  /// « Entrée », « Sortie momentanée », « Retour », « Départ » (selon l'état de la journée au moment de l'appui).
+  String _libelle(PointageEnAttente a) => a.momentanee ? 'Sortie momentanée' : a.sens.label;
+
+  /// Message d'un pointage accepté : celui du serveur pour l'arrivée ; sinon le nom du geste et l'heure du serveur.
+  String _messageAccepte(PointageEnAttente a, PointageAccepte v, EtatJournee avant) {
+    final h = v.heure.trim();
+    if (h.isEmpty) return v.message;
+    if (a.momentanee) return 'Sortie momentanée enregistrée à $h. Touchez « Pointer mon retour » en revenant.';
+    if (a.sens == SensPointage.entree && avant == EtatJournee.sortieMomentanee) return 'Retour enregistré à $h.';
+    if (a.sens == SensPointage.sortie && avant == EtatJournee.present) return 'Départ enregistré à $h.';
+    return v.message;
   }
 
   Future<IssuePointage> _envoyer(PointageEnAttente a, {bool deuxieme = false}) async {
     _occ(true);
+    // État avant ce pointage (sans lui) : retour / départ.
+    final enAttente = _attente;
+    _attente = null;
+    final avant = etatJournee;
+    _attente = enAttente;
     try {
       final ResultatMobile<PointageAccepte> r;
       try {
-        r = await api.pointer(sens: a.sens, code: a.code, clientRef: a.cle);
+        r = await api.pointer(sens: a.sens, code: a.code, clientRef: a.cle, motif: a.momentanee ? motifMomentanee : null);
       } on MobileHorsLigne catch (e) {
-        await _garder(a.avecMotif(e.texte));
-        return IssuePointage(false, '${e.texte} Pointage gardé : il sera envoyé dès que le serveur répond (heure retenue : celle de la réception par Prestige).', enAttente: true);
+        final texte = e.panne == PanneServeur.injoignable ? await HorsReseau.expliquer(hote) : e.texte;
+        await _garder(a.avecMotif(texte));
+        return IssuePointage(false, '$texte Pointage gardé : il sera envoyé dès que le serveur répond (heure retenue : celle de la réception par Prestige).',
+            enAttente: true);
       } on MobileSessionExpiree {
         if (!deuxieme && await _reouvrir()) return await _envoyer(a, deuxieme: true);
         await _garder(a.avecMotif('Session expirée'));
@@ -379,8 +658,9 @@ class SessionEmploye extends ChangeNotifier {
       if (r.ok) {
         await _garder(null);
         final v = r.valeur!;
+        if (a.momentanee) await _noterMomentanee(v.heure.trim());
         await actualiser();
-        return IssuePointage(true, v.message);
+        return IssuePointage(true, _messageAccepte(a, v, avant));
       }
       final m = r.refus!;
       // 423 : heure du serveur fausse : gardé (même clé), comme les files de l'application.
@@ -401,8 +681,7 @@ class SessionEmploye extends ChangeNotifier {
     if (a == null || _occupe || _etat != EtatEmploye.pret) return null;
     if (_maintenant().difference(a.tapeA) > attenteMax) {
       await _garder(null);
-      return IssuePointage(false,
-          'Le pointage de ${_hm(a.tapeA)} n\'a pas pu être envoyé à temps (réseau) : il n\'est PAS enregistré. Pointez à nouveau.');
+      return IssuePointage(false, 'Le pointage de ${_hm(a.tapeA)} n\'a pas pu être envoyé à temps (réseau) : il n\'est PAS enregistré. Pointez à nouveau.');
     }
     return _envoyer(a);
   }
@@ -420,20 +699,75 @@ class SessionEmploye extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Déconnexion : session fermée, mot de passe effacé (l'identifiant reste proposé). Un pointage en attente est
-  /// abandonné (il appartient à ce compte).
+  /// Déconnexion : session fermée ; identifiant et mot de passe retenus GARDÉS (décision du pharmacien du 01/12 :
+  /// l'écran de connexion revient pré-rempli, « Se connecter » suffit) ; pas de connexion automatique à l'ouverture
+  /// tant que l'employé ne s'est pas reconnecté. Un pointage en attente est abandonné (il appartient à ce compte).
   Future<void> deconnecter() async {
     try {
       await dio.post<String>('/user/logout');
     } catch (_) {}
-    await coffre.effacer();
+    try {
+      await (await SharedPreferences.getInstance()).setBool(prefDeconnecte, true);
+    } catch (_) {}
+    _echec = null;
     await DioClient.cookieJar.deleteAll();
     UtilisateurSession.id = null;
     await _garder(null);
+    _momentanees = const [];
+    try {
+      await (await SharedPreferences.getInstance()).remove(prefMomentanees);
+    } catch (_) {}
     _moi = null;
     _pointages = const [];
     _etat = EtatEmploye.connexion;
     notifyListeners();
+  }
+
+  // --- badge (demande 77) ---------------------------------------------------------------------
+
+  /// Route de la demande 77 : le badge de l'employé connecté, EXACTEMENT tel que le web l'imprime
+  /// (RhBadgeService.pourImpression / BadgePdf) : `{success, badge, format: "QR"|"CODE_BARRES", contenu, numero,
+  /// expiration, pinDemande, pinDefini}`. QR : `PRESTIGE-BADGE|1|numéro|login|secret` (util.BadgeQr) tel quel ;
+  /// CODE_BARRES : le numéro seul (Code 128, comme BadgePdf).
+  static const routeMonBadge = '/rh/moi/badge';
+
+  /// Lit le badge de l'employé connecté à chaque affichage. Le contenu n'est ni écrit, ni journalisé : il est rendu à
+  /// l'écran d'affichage, qui l'oublie à la fermeture. Jamais d'exception.
+  Future<IssueBadge> monBadge({bool deuxieme = false}) async {
+    final Response<String> r;
+    try {
+      r = await dio.get<String>(routeMonBadge);
+    } on DioException catch (e) {
+      if (panneDe(e) == PanneServeur.indisponible) return const IssueBadge(IssueBadgeType.horsReseau, MessagesServeur.indisponible);
+      return IssueBadge(IssueBadgeType.horsReseau, await HorsReseau.expliquer(hote));
+    } catch (_) {
+      return const IssueBadge(IssueBadgeType.refus, 'Le badge n\'a pas pu être lu : réessayez.');
+    }
+    if (reponseIndisponible(r)) return const IssueBadge(IssueBadgeType.horsReseau, MessagesServeur.indisponible);
+    final code = r.statusCode ?? 0;
+    if (code == 401) {
+      if (!deuxieme && await _reouvrir()) return monBadge(deuxieme: true);
+      return const IssueBadge(IssueBadgeType.refus, 'Session expirée : reconnectez-vous.');
+    }
+    if (code == 404 || code == 405) return const IssueBadge(IssueBadgeType.routeAbsente, IssueBadge.routeAbsente);
+    Map<String, dynamic>? j;
+    try {
+      final o = jsonDecode(r.data ?? '');
+      if (o is Map) j = Map<String, dynamic>.from(o);
+    } catch (_) {}
+    if (j == null) return IssueBadge(IssueBadgeType.refus, 'Réponse illisible du serveur ($code).');
+    if (j['success'] != true) {
+      final m = '${j['message'] ?? j['msg'] ?? ''}'.trim();
+      return IssueBadge(IssueBadgeType.refus, m.isEmpty ? 'Badge refusé par le serveur.' : m);
+    }
+    final contenu = '${j['contenu'] ?? ''}'.trim();
+    if (j['badge'] != true || contenu.isEmpty) return const IssueBadge(IssueBadgeType.pasDeBadge, IssueBadge.pasDeBadge);
+    final barres = '${j['format'] ?? 'QR'}'.toUpperCase() == 'CODE_BARRES';
+    return IssueBadge(
+        IssueBadgeType.affiche,
+        '',
+        BadgeAffiche(contenu, const Duration(seconds: 60), barres ? 'CODE128' : 'QR',
+            numero: '${j['numero'] ?? ''}'.trim(), pinDemande: j['pinDemande'] == true));
   }
 
   static String _hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
@@ -446,6 +780,7 @@ class HttpDateLecture {
   static DateTime lire(String s) {
     final m = RegExp(r'(\d{1,2}) (\w{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2})').firstMatch(s);
     if (m == null) throw const FormatException('date HTTP');
-    return DateTime.utc(int.parse(m[3]!), _mois[m[2]!] ?? (throw const FormatException('mois')), int.parse(m[1]!), int.parse(m[4]!), int.parse(m[5]!), int.parse(m[6]!));
+    return DateTime.utc(
+        int.parse(m[3]!), _mois[m[2]!] ?? (throw const FormatException('mois')), int.parse(m[1]!), int.parse(m[4]!), int.parse(m[5]!), int.parse(m[6]!));
   }
 }

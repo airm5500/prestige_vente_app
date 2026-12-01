@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/horsligne/local_store.dart';
 import 'package:prestige_vente_app/main_pointage.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/telephone_employe.dart';
 import 'package:prestige_vente_app/prestigepointage/identite_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/mode_pointage.dart';
 import 'package:prestige_vente_app/prestigepointage/pointage_app.dart';
@@ -88,6 +89,11 @@ class PointageE2E {
   /// déjà enregistré sauf [sansNom] ; photo de contrôle coupée sauf [photo].
   /// 1.3.0 : [borne] (défaut, tests de la borne) : usage « borne » déjà choisi par l'administrateur ; false :
   /// usage par défaut d'une installation neuve (téléphone de l'employé).
+  /// 1.4.0 : réseau du téléphone (simulé) et appels « écran protégé » / « luminosité » reçus.
+  TypeReseau reseau = TypeReseau.inconnu;
+  List<String> adressesTelephone = const [];
+  final List<String> ecran = [];
+
   Future<void> preparer({bool configure = false, bool sansNom = false, bool photo = false, Map<String, Object> prefs = const {}, bool borne = true}) async {
     SharedPreferences.setMockInitialValues({
       if (configure) ...{'local_ip': FauxServeurPrestige.hoteMemoire, 'port': FauxServeurPrestige.portMemoire, 'app_name': 'prestige'},
@@ -114,6 +120,11 @@ class PointageE2E {
     };
     PointageApp.delaiConfirmation = const Duration(seconds: 1);
     PointageApp.delaiResultat = const Duration(seconds: 2);
+    // 1.4.0 : réseau du téléphone simulé (aucun canal natif, aucune lecture des interfaces de la machine de test) ;
+    // écran protégé / luminosité notés.
+    ReseauTelephone.type = () async => reseau;
+    ReseauTelephone.adresses = () async => adressesTelephone;
+    EcranTelephone.envoyer = (m, a) async => ecran.add('$m:${a.values.join(',')}');
     await DioClient.cookieJar.deleteAll();
     await initialiserPrestigePointage(
       store: MemoryLocalStore(),
@@ -125,6 +136,8 @@ class PointageE2E {
       liberer();
       TailleEcranReglage.reinitialiser();
       PointageApp.codeAdmin = codeAvant;
+      ReseauTelephone.reinitialiser();
+      EcranTelephone.reinitialiser();
       PointageApp.delaiConfirmation = const Duration(seconds: 3);
       PointageApp.delaiResultat = const Duration(seconds: 4);
       serveur.desinstaller();

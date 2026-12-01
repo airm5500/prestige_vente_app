@@ -243,7 +243,9 @@ void main() {
     await t.tap(find.byKey(const Key('pe_deconnexion')));
     await e.attendre(t);
     expect(find.byKey(const Key('pe_connexion_ecran')), findsOneWidget);
-    expect(coffre.v, isNull, reason: 'mot de passe effacé à la déconnexion');
+    // 1.4.0 (décision du pharmacien du 01/12) : la déconnexion garde le mot de passe retenu (« Oublier mes
+    // identifiants » l'efface) ; l'écran de connexion revient pré-rempli.
+    expect(coffre.v?.login, DonneesFictives.login);
     await e.fermer(t);
   });
 

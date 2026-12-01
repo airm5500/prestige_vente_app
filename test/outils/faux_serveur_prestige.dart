@@ -409,6 +409,17 @@ class FauxServeurPrestige extends ServeurJsonLocal {
   /// Pointages reçus par POST v1/rh/moi/pointages : compte de la SESSION et clé client.
   final List<({String login, String sens, String cle})> pointagesSession = [];
 
+  /// Prestige Pointage 1.4.0 : heures rendues par POST et GET v1/rh/moi/pointages pour le i-ème pointage (null :
+  /// comme avant, « 08:02 » au POST et « 08:0i » au GET).
+  List<String>? heuresSession;
+
+  /// Prestige Pointage 1.4.0 (demande 78) : le serveur garde le `motif` reçu et le rend au GET (faux : comme
+  /// le serveur actuel, il l'ignore).
+  bool motifsSession = false;
+
+  /// Motif reçu pour chaque pointage de [pointagesSession] (null : absent).
+  final List<String?> motifsRecus = [];
+
   /// Active GET v1/rh/moi, GET / POST v1/rh/moi/pointages (session, X-Client-Ref) pour [employes].
   void activerPointageSession(Map<String, String> employes) {
     employesMobile.addAll(employes);
@@ -425,8 +436,14 @@ class FauxServeurPrestige extends ServeurJsonLocal {
         return ReponseLocale({
           'success': true,
           'data': [
-            for (final p in pointagesSession)
-              if (p.login == login) {'heure': '08:0${pointagesSession.indexOf(p) % 10}', 'sens': p.sens, 'source': 'MOBILE'}
+            for (final (i, p) in pointagesSession.indexed)
+              if (p.login == login)
+                {
+                  'heure': heuresSession == null ? '08:0${i % 10}' : heuresSession![i % heuresSession!.length],
+                  'sens': p.sens,
+                  'source': 'MOBILE',
+                  if (motifsSession && i < motifsRecus.length && motifsRecus[i] != null) 'motif': motifsRecus[i],
+                }
           ]
         });
       },
@@ -436,9 +453,13 @@ class FauxServeurPrestige extends ServeurJsonLocal {
         final deja = dejaVus[r.clientRef];
         if (r.clientRef.isNotEmpty && deja != null) return ReponseLocale(deja);
         // Comme le serveur : employeId / login du corps ignorés, le pointage va au compte de la session.
-        final sens = '${_jsonOuVide(r.corps)['sens'] ?? 'ENTREE'}';
+        final corps = _jsonOuVide(r.corps);
+        final sens = '${corps['sens'] ?? 'ENTREE'}';
+        final i = pointagesSession.length;
         pointagesSession.add((login: login, sens: sens, cle: r.clientRef));
-        final rep = {'success': true, 'sens': sens, 'heure': '08:02', 'message': '${sens == 'SORTIE' ? 'Sortie' : 'Entrée'} enregistrée à 08:02.'};
+        motifsRecus.add(corps['motif'] == null ? null : '${corps['motif']}');
+        final h = heuresSession == null ? '08:02' : heuresSession![i % heuresSession!.length];
+        final rep = {'success': true, 'sens': sens, 'heure': h, 'message': '${sens == 'SORTIE' ? 'Sortie' : 'Entrée'} enregistrée à $h.'};
         if (r.clientRef.isNotEmpty) dejaVus[r.clientRef] = rep;
         return ReponseLocale(rep);
       },

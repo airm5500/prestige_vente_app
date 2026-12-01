@@ -17,6 +17,9 @@ class MainActivity : FlutterActivity() {
         nfc = NfcBadgeBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         // Borne libre-service (B1) : épinglage d'écran, seulement quand la borne le demande.
         KiosqueBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        // Prestige Pointage 1.4.0 : écran protégé / luminosité pendant l'affichage du badge, type du réseau actif.
+        // Canal inactif tant que l'application ne l'appelle pas (Prestige Mobile ne l'appelle jamais).
+        EcranBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         // 4.10.0 : bouton « Pointer » → application Prestige Pointage (com.dici.prestigepointage) si elle est installée.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prestige/pointage").setMethodCallHandler { call, result ->
             val paquet = call.argument<String>("paquet")

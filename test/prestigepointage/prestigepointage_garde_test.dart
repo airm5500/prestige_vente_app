@@ -24,10 +24,12 @@ void main() {
   // (demande 73, integration 936be80), sinon `msg` comme avant.
   // 1.3.0 (code 5, avec Prestige Mobile 5.7.0) : téléphone de l'employé par défaut (connexion avec ses identifiants,
   // « Pointer mon arrivée / mon départ ») ; la borne réservée à l'administrateur (retour du pharmacien du 30/11).
-  test('version propre de Prestige Pointage : 1.3.0 (code 5)', () {
+  // 1.4.0 (code 6, avec Prestige Mobile 5.7.1) : connexion au design de Prestige Mobile, connexion automatique,
+  // adresse par défaut 192.168.1.50, hors réseau, sortie momentanée, badge (retours du pharmacien du 01/12).
+  test('version propre de Prestige Pointage : 1.4.0 (code 6)', () {
     final p = _lire('android/app/prestigepointage-version.properties');
-    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.3.0');
-    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '5');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.4.0');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '6');
   });
 
   test('Gradle : `mobile` par défaut (Prestige Mobile V3 depuis 5.0.0) ; `pointage` séparée', () {

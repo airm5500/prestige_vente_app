@@ -74,7 +74,11 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.7.0+58** (`pubspec.yaml`) : retours du pharmacien du 30/11 : QR
+Version en préparation (pas encore publiée) : **5.7.1+59** (`pubspec.yaml`) : code partagé avec Prestige Pointage
+1.4.0+6 (connexion au design de Prestige Mobile, connexion automatique, adresse par défaut, hors réseau, sortie
+momentanée, badge) ; rien ne change à l'écran de Prestige Mobile (voir `docs/NOTE_VERSION_5.7.1.md`).
+
+Avant : **5.7.0+58** (`pubspec.yaml`) : retours du pharmacien du 30/11 : QR
 des modes de règlement lus par leur adresse (serveur du 26/11), vue de validation finale avant l'envoi de la vente,
 contrôle des BL réglé par le serveur quand il l'annonce (demande 75) ; Prestige Pointage 1.3.0+5 : téléphone de
 l'employé (voir `docs/NOTE_VERSION_5.7.0.md`).

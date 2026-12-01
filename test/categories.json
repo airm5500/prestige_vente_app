@@ -295,6 +295,14 @@
     "test/garde_570_test.dart": "non_regression",
     "test/ergonomie_570_test.dart": "ergonomie",
     "test/performance/qr_adresse_570_perf_test.dart": "performance",
-    "test/reseau/qr_adresse_570_reseau_test.dart": "reseau"
+    "test/reseau/qr_adresse_570_reseau_test.dart": "reseau",
+    "test/pointage_140_test.dart": "unitaires",
+    "test/prestigepointage/pointage_140_ecrans_test.dart": "ecrans",
+    "test/pointage_140_integration_test.dart": "integration",
+    "test/prestigepointage/pointage_employe_140_e2e_test.dart": "e2e",
+    "test/pointage_140_garde_test.dart": "non_regression",
+    "test/prestigepointage/pointage_140_ergonomie_test.dart": "ergonomie",
+    "test/performance/pointage_140_perf_test.dart": "performance",
+    "test/reseau/pointage_140_reseau_test.dart": "reseau"
   }
 }
