@@ -4,6 +4,9 @@
 // (Keystore Android, EncryptedSharedPreferences « FlutterSecureStorage », exclu des sauvegardes : voir
 // android/app/src/main/res/xml/regles_sauvegarde.xml et regles_extraction.xml). Jamais dans les préférences, un
 // journal, un message ou l'écran : [toString] masque le secret.
+// 1.4.2 : plus d'enrôlement dans Prestige Pointage ; l'identité d'une ANCIENNE borne (1.0.0 à 1.4.1) n'est plus lue que
+// par la migration (ancienne_borne.dart) qui envoie sa file puis l'efface ([CoffreBorne.effacer]). [CoffreBorne.ecrire]
+// garde le format écrit par ces versions (tests de la migration).
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -25,16 +28,6 @@ class IdentiteBorne {
 
   IdentiteBorne({required this.borneId, required this.secret, required String empreinte, required this.nom, required this.serveur, this.creeLe})
       : empreinte = empreinte.toLowerCase();
-
-  /// Réponse de l'enrôlement → identité ; null si elle est incomplète (secret illisible, identifiant absent).
-  static IdentiteBorne? depuisEnrolement(Map<String, dynamic>? b, {required String empreinte, required String nom, required String serveur}) {
-    if (b == null || b['success'] != true) return null;
-    final id = '${b['borneId'] ?? ''}'.trim();
-    final s = SignatureBorne.decoderSecret('${b['secret'] ?? ''}');
-    if (id.isEmpty || s == null) return null;
-    return IdentiteBorne(
-        borneId: id, secret: s, empreinte: empreinte, nom: nom, serveur: serveur, creeLe: DateTime.tryParse('${b['creeLe'] ?? ''}'));
-  }
 
   Map<String, dynamic> _json() => {
         'v': 1,

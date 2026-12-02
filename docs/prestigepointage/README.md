@@ -1,4 +1,4 @@
-# Prestige Pointage — téléphone de l'employé, ou borne de pointage sans compte
+# Prestige Pointage — l'application de pointage de l'employé, sur son téléphone
 
 Application Android **séparée** de Prestige Mobile.
 
@@ -14,9 +14,11 @@ l'employé affiché pour se connecter à un poste. Voir `NOTE_VERSION_1.4.0.md`.
 « Pointer mon retour » d'après le serveur (juste même après une réinstallation), limite des affichages du badge
 (« Trop d'affichages… » tel quel, jamais de relecture automatique). Voir `NOTE_VERSION_1.4.1.md`.
 
-**Borne de l'officine (administrateur seulement : menu « Borne de l'officine (administrateur) », code administrateur ;
-une borne déjà enrôlée le reste) :** les employés y pointent avec leur badge, sans compte. Le terminal est partagé et
-n'est jamais connecté à un compte (sections ci-dessous).
+**1.4.2 (décision du pharmacien du 02/12) : uniquement l'application de l'employé, sur son téléphone.** Elle s'ouvre
+toujours sur l'espace employé ; plus de borne, d'assistant d'enrôlement ni de menu « Borne de l'officine
+(administrateur) ». La borne reste disponible dans **Prestige Mobile**. Un appareil qui était une borne (1.0.0 à
+1.4.1) envoie d'abord les pointages restés dans sa file (bandeau discret tant qu'il en reste), puis oublie l'identité
+de la borne. Voir `NOTE_VERSION_1.4.2.md`. Les sections ci-dessous sur la borne décrivent les versions 1.0.0 à 1.4.1.
 
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.

@@ -133,12 +133,13 @@ L'**ancienne fiche** (`com.dici.prestige_vente_app`, « Prestige Mobile ») gard
 republié. Pour information : dernier commit construit avec l'ancien identifiant
 `48528e8647bc3819f9e461933e210e630579b465` (4.15.2+48).
 
-**Prestige Pointage** (borne de pointage sans compte, `com.dici.prestigepointage`, même dépôt, saveur Android
-`pointage`) a sa **propre** version, dans `android/app/prestigepointage-version.properties` (`nomVersion`,
+**Prestige Pointage** (pointage de l'employé sur son téléphone depuis 1.4.2 ; borne sans compte de 1.0.0 à 1.4.1,
+`com.dici.prestigepointage`, même dépôt, saveur Android `pointage`) a sa **propre** version, dans `android/app/prestigepointage-version.properties` (`nomVersion`,
 `codeVersion`) : **1.0.0+1** (voir `docs/prestigepointage/NOTE_VERSION_1.0.0.md`). Mêmes règles 2 et 3 que ci-dessous,
 appliquées à ce fichier ; elle ne change jamais la version de Prestige Mobile (`pubspec.yaml`). Version en préparation :
-**1.4.1+7** (demandes 76, 77 et 78 livrées par le serveur, `acdf470`) ; seule la saveur `pointage` change : Prestige
-Mobile reste en **5.7.1+59** (aucun code partagé modifié ; voir `docs/prestigepointage/NOTE_VERSION_1.4.1.md`).
+**1.4.2+8** (application de l'employé seulement, décision du pharmacien du 02/12 ; une ancienne borne envoie sa file
+puis oublie son identité) ; seule la saveur `pointage` change : Prestige Mobile reste en **5.7.1+59** (aucun code
+partagé modifié ; voir `docs/prestigepointage/NOTE_VERSION_1.4.2.md`).
 
 ## Les 3 règles (permanentes)
 

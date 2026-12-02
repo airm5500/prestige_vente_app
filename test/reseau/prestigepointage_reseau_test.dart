@@ -5,13 +5,14 @@
 //  - le secret n'est jamais sur le fil ; aucune session ni cookie ;
 //  - serveur coupé → hors ligne, puis retour → en ligne ;
 //  - 401 REVOQUEE, 403 RESEAU, 429 Retry-After reçus tels quels par le vrai client HTTP.
+// 1.4.2 : plus d'enrôlement dans Prestige Pointage (application de l'employé) ; le client signé sert à envoyer la file
+// d'une ANCIENNE borne : la borne FICTIVE est créée directement sur le faux serveur (identité d'une version précédente).
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/prestigepointage/client_borne.dart';
-import 'package:prestige_vente_app/prestigepointage/enrolement_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/identite_borne.dart';
 import 'package:prestige_vente_app/rh/rh_api.dart';
 import 'package:prestige_vente_app/serveur/panne_serveur.dart';
@@ -38,11 +39,13 @@ void main() {
         await DioClient.cookieJar.deleteAll();
       }));
 
+  /// Borne FICTIVE enrôlée par une version précédente : connue du serveur, identité locale.
+  var n = 0;
   Future<IdentiteBorne> enroler() async {
-    final r = await EnrolementBorne().enroler(
-        baseUrl: srv.base, login: DonneesFictives.admin, motDePasse: DonneesFictives.motDePasseAdmin, nom: 'Borne réseau', empreinte: _emp);
-    expect(r.reussi, isTrue, reason: r.message);
-    return r.identite!;
+    final secret = List<int>.generate(32, (i) => (255 - i * 3 + n) % 256);
+    final id = 'BORNE-RESEAU-${++n}';
+    bornes.bornes[id] = BorneServeur(id, 'Borne réseau', _emp, secret, DonneesFictives.admin);
+    return IdentiteBorne(borneId: id, secret: secret, empreinte: _emp, nom: 'Borne réseau', serveur: srv.base);
   }
 
   test('fil réel : paramètres encodés, JSON accentué, multipart binaire — signature juste, Content-Length exact', () => avecVraiHttp(() async {

@@ -4,8 +4,8 @@
 //   2. connexion avec SES identifiants Prestige ;
 //   3. un écran unique : nom de l'employé, heure du serveur, gros bouton selon le dernier pointage, mes pointages des
 //      dernières 16 h, déconnexion.
-// Rien d'autre : aucune vente, aucun menu de Prestige Mobile. La borne de l'officine (terminal partagé) reste
-// accessible par le menu « Borne de l'officine (administrateur) », derrière le code administrateur de l'appareil.
+// Rien d'autre : aucune vente, aucun menu de Prestige Mobile. 1.4.2 : plus de menu « Borne de l'officine
+// (administrateur) » (l'application est uniquement celle de l'employé ; la borne reste dans Prestige Mobile).
 // Chaque appui donne un message (succès, refus du serveur tel quel, réseau, attente) : aucun bouton sans réaction.
 //
 // 1.4.0 (retours du pharmacien du 01/12) :
@@ -25,7 +25,6 @@ import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/badge_employe_screen.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/connexion_employe_screen.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/session_employe.dart';
-import 'package:prestige_vente_app/prestigepointage/mode_pointage.dart';
 import 'package:prestige_vente_app/providers/settings_provider.dart';
 import 'package:prestige_vente_app/rh/rh_models.dart';
 import 'package:prestige_vente_app/screens/common/camera_scan_screen.dart';
@@ -171,12 +170,6 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     }
   }
 
-  Future<void> _modeBorne() async {
-    final code = PointageEmployeOutils.codeAdmin ?? widget.codeAdmin;
-    if (!await code(context) || !mounted) return;
-    await ModePointage.choisir(ModePointage.borne);
-  }
-
   Future<void> _pointer(SensPointage sens, {bool momentanee = false}) async {
     final moi = _session.moi;
     if (moi != null && !moi.aEmploye) {
@@ -215,7 +208,6 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     if (ok == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (!ok) {
       return EtapeServeurEmploye(
-        onModeBorne: _modeBorne,
         onFait: () async {
           try {
             await (await SharedPreferences.getInstance()).setBool(AccueilEmploye.prefServeur, true);
@@ -234,7 +226,6 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     if (_session.etat == EtatEmploye.connexion) {
       return EtapeConnexionEmploye(
         session: _session,
-        onModeBorne: _modeBorne,
         onChangerServeur: _changerServeur,
       );
     }
@@ -264,15 +255,10 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
           PopupMenuButton<String>(
             key: const Key('pe_menu'),
             onSelected: (v) async {
-              if (v == 'deconnexion') {
-                await _session.deconnecter();
-              } else if (v == 'borne') {
-                await _modeBorne();
-              }
+              if (v == 'deconnexion') await _session.deconnecter();
             },
             itemBuilder: (_) => const [
               PopupMenuItem(key: Key('pe_deconnexion'), value: 'deconnexion', child: Text('Se déconnecter')),
-              PopupMenuItem(key: Key('pe_mode_borne'), value: 'borne', child: Text('Borne de l\'officine (administrateur)')),
             ],
           ),
         ],

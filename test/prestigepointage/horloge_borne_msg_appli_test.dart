@@ -3,11 +3,14 @@
 // faux serveur Prestige en mémoire, pour chaque forme du champ (présent → `msgAppli` ; "" ou absent → `msg`, comme
 // en 1.2.0) : pointage gardé en file avec ce message (jamais refusé, borne « en service », aucune relance), puis envoyé
 // une fois après correction ; enrôlement refusé avec ce message. Journal par catégorie seulement. Données fictives.
+// 1.4.2 : plus d'enrôlement dans Prestige Pointage : la borne FICTIVE est créée directement sur le faux serveur
+// (identité d'une ancienne borne, dont la file est envoyée par la migration) ; les 3 tests « enrôlement refusé en 423 »
+// sont retirés avec EnrolementBorne.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
 import 'package:prestige_vente_app/prestigepointage/client_borne.dart';
-import 'package:prestige_vente_app/prestigepointage/enrolement_borne.dart';
+import 'package:prestige_vente_app/prestigepointage/identite_borne.dart';
 import 'package:prestige_vente_app/rh/pointage_rh.dart';
 import 'package:prestige_vente_app/rh/rh_models.dart';
 import 'package:prestige_vente_app/rh/rh_store.dart';
@@ -37,14 +40,16 @@ void main() {
     await DioClient.cookieJar.deleteAll();
   });
 
-  Future<ResultatEnrolement> enroler() => EnrolementBorne().enroler(
-      baseUrl: srv.base, login: DonneesFictives.admin, motDePasse: DonneesFictives.motDePasseAdmin, nom: 'Borne entrée', empreinte: 'ab12cd34' * 8);
+  /// Borne FICTIVE enrôlée par une version précédente : connue du serveur, identité locale.
+  IdentiteBorne borne() {
+    final secret = List<int>.generate(32, (i) => 60 + i);
+    bornes.bornes['BORNE-M'] = BorneServeur('BORNE-M', 'Borne entrée', 'ab12cd34' * 8, secret, DonneesFictives.admin);
+    return IdentiteBorne(borneId: 'BORNE-M', secret: secret, empreinte: 'ab12cd34' * 8, nom: 'Borne entrée', serveur: srv.base);
+  }
 
   for (final (nom, appli, attendu) in _variantes) {
     test('msgAppli $nom : pointage de la borne gardé en file avec ce message, puis envoyé une fois', () async {
-      final r = await enroler();
-      expect(r.reussi, isTrue, reason: r.message);
-      final c = ClientBorne(r.identite!);
+      final c = ClientBorne(borne());
       final n = DateTime.now();
       final store = MemoryJournalStore();
       final rh = PointageRh(
@@ -77,13 +82,5 @@ void main() {
       expect(bornes.pointages, hasLength(1));
     });
 
-    test('msgAppli $nom : enrôlement refusé en 423 avec ce message', () async {
-      srv
-        ..msgAppliHorloge = appli
-        ..horlogeBloquee = true;
-      final r = await enroler();
-      expect(r.reussi, isFalse);
-      expect(r.message, attendu);
-    });
   }
 }

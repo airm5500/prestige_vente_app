@@ -1,6 +1,7 @@
 // Prestige Pointage — outils des tests de bout en bout : application ENTIÈRE (PrestigePointageApp, initialisation de
 // lib/main_pointage.dart) contre le faux serveur Prestige en mémoire, bornes de la demande 57 comprises
-// (test/outils/faux_serveur_borne.dart). Données FICTIVES seulement.
+// (test/outils/faux_serveur_borne.dart : file d'une ANCIENNE borne envoyée par la migration de 1.4.2). Données
+// FICTIVES seulement.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,11 +15,11 @@ import 'package:prestige_vente_app/prestigepointage/employe/telephone_employe.da
 import 'package:prestige_vente_app/prestigepointage/identite_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/mode_pointage.dart';
 import 'package:prestige_vente_app/prestigepointage/pointage_app.dart';
-import 'package:prestige_vente_app/rh/identification.dart';
 import 'package:prestige_vente_app/rh/photo_controle.dart';
+import 'package:prestige_vente_app/rh/rh_models.dart';
+import 'package:prestige_vente_app/rh/rh_store.dart';
 import 'package:prestige_vente_app/serveur/nom_appareil.dart';
 import 'package:prestige_vente_app/serveur/nom_appareil_serveur.dart';
-import 'package:prestige_vente_app/services/nfc_service.dart';
 import 'package:prestige_vente_app/ui/taille_ecran.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -31,70 +32,51 @@ export '../../outils/faux_serveur_prestige.dart';
 /// Empreinte FICTIVE de l'appareil (demande 56).
 final empreinteE2E = 'c0ffee12' * 8;
 
-/// QR d'un badge FICTIF (format de la 4.6.2) : le secret ne doit apparaître nulle part.
-const secretBadgeE2E = 'SecretFictifDuBadge0123456789AB';
-const qrBadgeE2E = 'PRESTIGE-BADGE|1|B001|caisse.demo|$secretBadgeE2E';
-
-class NfcSimule implements NfcReader {
-  NfcAvailability etat;
-  final _tags = StreamController<String>.broadcast();
-  NfcSimule([this.etat = NfcAvailability.ready]);
-  void approcher(String uid) => _tags.add(uid);
-  @override
-  Future<NfcAvailability> availability() async => etat;
-  @override
-  Stream<String> get tags => _tags.stream;
-  @override
-  Future<bool> start() async => etat == NfcAvailability.ready;
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> openSettings() async {}
-}
-
-class EmpreinteSimulee implements FournisseurEmpreinte {
-  bool present;
-  int? reconnu;
-  int captures = 0;
-  EmpreinteSimulee({this.present = false, this.reconnu = 0});
-  @override
-  Future<bool> disponible() async => present;
-  @override
-  Future<Uint8List> enroler() async {
-    captures++;
-    return Uint8List.fromList([0xF0, captures]);
-  }
-
-  @override
-  Future<int?> identifier(List<Uint8List> modeles) async => reconnu;
-  @override
-  Future<void> annuler() async {}
-}
-
 class _SansCamera implements CameraControle {
   @override
   Future<SessionCamera> ouvrir() async => throw const CameraIndisponible(MotifSansPhoto.cameraAbsente);
+}
+
+/// Pointage FICTIF resté dans la file d'une ancienne borne (lu il y a [il] ; employé fictif E1 ou E3).
+PointageBadge pointageAncienneBorne(String id, {Duration il = const Duration(minutes: 30), String employe = 'E1', SensPointage sens = SensPointage.entree}) {
+  final t = DateTime.now().subtract(il);
+  return PointageBadge(
+    id: id,
+    employeId: employe,
+    employeNom: employe == 'E3' ? 'KONE Mariam' : 'Employé fictif',
+    lu: DateTime(t.year, t.month, t.day, t.hour, t.minute),
+    sens: sens,
+    motif: 'Badge terminal Borne entrée',
+    horsLigne: true,
+  );
 }
 
 class PointageE2E {
   final serveur = FauxServeurPrestige();
   late final FauxBornes bornes;
   final coffre = CoffreBorneMemoire();
-  final nfc = NfcSimule();
-  final empreinte = EmpreinteSimulee();
-  final coffreEmpreintes = CoffreEmpreintesMemoire();
+
+  /// File des pointages de l'appareil (SQLite en vrai) : celle d'une ancienne borne.
+  final rhStore = MemoryRhStore();
   int codesAdmin = 0;
+
+  /// Identité de l'ancienne borne écrite par 1.0.0 à 1.4.1 (null : jamais enrôlé).
+  IdentiteBorne? identiteBorne;
 
   /// Prépare l'appareil : adresse du serveur NON configurée (premier lancement) sauf [configure] ; nom de l'appareil
   /// déjà enregistré sauf [sansNom] ; photo de contrôle coupée sauf [photo].
-  /// 1.3.0 : [borne] (défaut, tests de la borne) : usage « borne » déjà choisi par l'administrateur ; false :
-  /// usage par défaut d'une installation neuve (téléphone de l'employé).
+  /// 1.3.0 à 1.4.1 : [borne] : usage « borne » choisi par l'administrateur (défaut : non, installation neuve).
+  /// 1.4.2 : [ancienneBorne] : appareil enrôlé comme borne par une version précédente (identité dans le stockage
+  /// sécurisé, borne connue du serveur sauf [borneInconnue]) avec [fileBorne] dans sa file ; les deux sont lus par la
+  /// migration au lancement (initialiserPrestigePointage).
   /// 1.4.0 : réseau du téléphone (simulé) et appels « écran protégé » / « luminosité » reçus.
   TypeReseau reseau = TypeReseau.inconnu;
   List<String> adressesTelephone = const [];
   final List<String> ecran = [];
 
-  Future<void> preparer({bool configure = false, bool sansNom = false, bool photo = false, Map<String, Object> prefs = const {}, bool borne = true}) async {
+  Future<void> preparer({bool configure = false, bool sansNom = false, bool photo = false, Map<String, Object> prefs = const {}, bool borne = false,
+      bool ancienneBorne = false, bool borneInconnue = false, bool serveurCoupe = false, List<PointageBadge> fileBorne = const [],
+      Duration intervalleAncienneBorne = const Duration(minutes: 1)}) async {
     SharedPreferences.setMockInitialValues({
       if (configure) ...{'local_ip': FauxServeurPrestige.hoteMemoire, 'port': FauxServeurPrestige.portMemoire, 'app_name': 'prestige'},
       if (!sansNom) NomAppareil.prefNom: 'Borne entrée',
@@ -105,6 +87,8 @@ class PointageE2E {
     });
     FlutterSecureStorage.setMockInitialValues({});
     serveur.installerEnMemoire();
+    // 1.4.2 : serveur injoignable dès le lancement (migration d'une ancienne borne : envoi impossible).
+    if (serveurCoupe) await serveur.couper();
     bornes = FauxBornes(serveur);
     serveur.employesRh = [
       ...serveur.employesRh,
@@ -118,19 +102,27 @@ class PointageE2E {
       codesAdmin++;
       return true;
     };
-    PointageApp.delaiConfirmation = const Duration(seconds: 1);
-    PointageApp.delaiResultat = const Duration(seconds: 2);
     // 1.4.0 : réseau du téléphone simulé (aucun canal natif, aucune lecture des interfaces de la machine de test) ;
     // écran protégé / luminosité notés.
     ReseauTelephone.type = () async => reseau;
     ReseauTelephone.adresses = () async => adressesTelephone;
     EcranTelephone.envoyer = (m, a) async => ecran.add('$m:${a.values.join(',')}');
     await DioClient.cookieJar.deleteAll();
+    if (ancienneBorne) {
+      final secret = List<int>.generate(32, (i) => 200 - i);
+      const id = 'BORNE-E2E';
+      if (!borneInconnue) bornes.bornes[id] = BorneServeur(id, 'Borne entrée', empreinteE2E, secret, DonneesFictives.admin);
+      await coffre.ecrire(identiteBorne = IdentiteBorne(borneId: id, secret: secret, empreinte: empreinteE2E, nom: 'Borne entrée', serveur: serveur.base));
+    }
+    for (final p in fileBorne) {
+      await rhStore.enregistrer(p);
+    }
     await initialiserPrestigePointage(
       store: MemoryLocalStore(),
+      rhStore: rhStore,
       coffre: coffre,
       photos: PhotoControle(camera: _SansCamera(), registre: RegistrePhotosPointage(stockage: StockagePhotosMemoire())),
-      identification: IdentificationEmploye(empreinte: empreinte, nfc: nfc, coffre: coffreEmpreintes),
+      intervalleAncienneBorne: intervalleAncienneBorne,
     );
     addTearDown(() async {
       liberer();
@@ -138,32 +130,19 @@ class PointageE2E {
       PointageApp.codeAdmin = codeAvant;
       ReseauTelephone.reinitialiser();
       EcranTelephone.reinitialiser();
-      PointageApp.delaiConfirmation = const Duration(seconds: 3);
-      PointageApp.delaiResultat = const Duration(seconds: 4);
       serveur.desinstaller();
       await DioClient.cookieJar.deleteAll();
     });
   }
 
-  /// Borne déjà enrôlée (identité dans le coffre, borne connue du serveur) ; après [preparer], avant [lancer].
-  Future<IdentiteBorne> enrolerDirectement({String nom = 'Borne entrée'}) async {
-    final secret = List<int>.generate(32, (i) => 200 - i);
-    const id = 'BORNE-E2E';
-    bornes.bornes[id] = BorneServeur(id, nom, empreinteE2E, secret, DonneesFictives.admin);
-    final i = IdentiteBorne(borneId: id, secret: secret, empreinte: empreinteE2E, nom: nom, serveur: serveur.base);
-    await coffre.ecrire(i);
-    await PointageApp.controleur.charger();
-    return i;
-  }
-
   final List<Object?> modesSysteme = [];
   bool _libere = false;
 
-  /// Arrête les minuteries du contrôleur (avant la fin du test : aucune minuterie ne doit rester).
+  /// Arrête les minuteries de la migration (avant la fin du test : aucune minuterie ne doit rester).
   void liberer() {
     if (_libere) return;
     _libere = true;
-    PointageApp.controleur.dispose();
+    PointageApp.ancienneBorne.dispose();
   }
 
   /// Tout ce que l'application a écrit par debugPrint pendant le test (rendu à la fermeture).
@@ -223,14 +202,6 @@ class PointageE2E {
     if (err != null) throw err!;
     if (!fait) throw StateError('délai dépassé');
     return v;
-  }
-
-  /// Lecture d'un badge par la douchette (saisie rapide + Entrée), puis confirmation automatique.
-  Future<void> badge(WidgetTester t, String code) async {
-    await t.enterText(find.byKey(const Key('rh_badge_champ')), code);
-    await t.testTextInput.receiveAction(TextInputAction.done);
-    await t.pump();
-    await attendre(t, const Duration(milliseconds: 1500));
   }
 
   Future<void> fermer(WidgetTester t) async {

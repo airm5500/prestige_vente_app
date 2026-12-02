@@ -1746,6 +1746,18 @@ droit : 202 sans corps), listés par `GET v1/user/droits` ; `droits` de `POST v1
 `quantiteSaisie` sans les privilèges. Concorde avec Prestige Mobile 5.7.x (et PrestigePOS 1.20.x) et Prestige
 Inventaire 5.1.1 : aucun changement côté applications.
 
+### Demandes 76, 77 et 78 : fusionnées dans `integration/recette-2026-10-29` (`0746ac5` et `ec0d613`, tête `b3e3fcf`)
+
+Fusion de `PRES-/demandes-76-77-pointage` (`acdf470`, déjà relu pour Prestige Pointage 1.4.1) : `0746ac5` (fusion :
+`RhRessource`, `MobileServiceImpl`, `docs/notices/REPONSE_DEMANDES_MOBILES.md`) et `ec0d613` (test e2e du serveur
+rendu rejouable : `X-Client-Ref` uniques). Tête de la branche au 02/12 : `b3e3fcf`. `RhRessource.java` et
+`MobileServiceImpl.java` identiques à `acdf470` : contrats suivis par Prestige Pointage 1.4.1 inchangés, rien à faire
+côté applications. Les routes signées `v1/borne-pointage/*` (demande 57, `BornePointageRessource`) sont toujours
+présentes : Prestige Pointage 1.4.2 (application de l'employé seulement, décision du pharmacien du 02/12) s'en sert une
+dernière fois pour envoyer la file restée sur un appareil qui était une borne, puis efface l'identité de la borne
+(voir `docs/prestigepointage/NOTE_VERSION_1.4.2.md`). La borne reste disponible dans Prestige Mobile. Aucune nouvelle
+demande.
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes

@@ -28,10 +28,12 @@ void main() {
   // adresse par défaut 192.168.1.50, hors réseau, sortie momentanée, badge (retours du pharmacien du 01/12).
   // 1.4.1 (code 7, Prestige Mobile inchangée 5.7.1) : demandes 76, 77 et 78 livrées par le serveur (acdf470) : « hier »
   // dans l'historique, sortie momentanée d'après le serveur, limite des affichages du badge.
-  test('version propre de Prestige Pointage : 1.4.1 (code 7)', () {
+  // 1.4.2 (code 8, Prestige Mobile inchangée 5.7.1) : application de l'employé seulement (décision du pharmacien du
+  // 02/12) ; une ancienne borne envoie sa file puis oublie son identité.
+  test('version propre de Prestige Pointage : 1.4.2 (code 8)', () {
     final p = _lire('android/app/prestigepointage-version.properties');
-    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.4.1');
-    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '7');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.4.2');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '8');
   });
 
   test('Gradle : `mobile` par défaut (Prestige Mobile V3 depuis 5.0.0) ; `pointage` séparée', () {
@@ -90,9 +92,12 @@ void main() {
       final s = f.readAsStringSync();
       expect(s, isNot(contains(RegExp(r'\b(debugPrint|print)\('))), reason: '${f.path} : rien d\'écrit dans le journal');
     }
-    for (final n in ['identite_borne', 'client_borne', 'enrolement_borne', 'controleur_borne', 'signature_borne']) {
+    // 1.4.2 : enrolement_borne et controleur_borne supprimés (plus de borne dans Prestige Pointage) ; la migration
+    // (ancienne_borne) lit les préférences pour l'usage et l'adresse du serveur, jamais pour l'identité.
+    for (final n in ['identite_borne', 'client_borne', 'signature_borne']) {
       expect(_lire('lib/prestigepointage/$n.dart'), isNot(contains('SharedPreferences.getInstance')), reason: '$n : identité seulement dans le stockage sécurisé');
     }
+    expect(_lire('lib/prestigepointage/ancienne_borne.dart'), isNot(contains('.secret')), reason: 'la migration ne lit jamais le secret');
     expect(_lire('lib/prestigepointage/identite_borne.dart'), contains('FlutterSecureStorage'));
   });
 
