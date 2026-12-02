@@ -66,6 +66,7 @@ class PointageE2E {
   /// Prépare l'appareil : adresse du serveur NON configurée (premier lancement) sauf [configure] ; nom de l'appareil
   /// déjà enregistré sauf [sansNom] ; photo de contrôle coupée sauf [photo].
   /// 1.3.0 à 1.4.1 : [borne] : usage « borne » choisi par l'administrateur (défaut : non, installation neuve).
+  /// 1.4.3 : [stockageSecurise] (modèles d'empreinte fictifs) et [employesBorne] (copie des employés de la borne).
   /// 1.4.2 : [ancienneBorne] : appareil enrôlé comme borne par une version précédente (identité dans le stockage
   /// sécurisé, borne connue du serveur sauf [borneInconnue]) avec [fileBorne] dans sa file ; les deux sont lus par la
   /// migration au lancement (initialiserPrestigePointage).
@@ -76,6 +77,7 @@ class PointageE2E {
 
   Future<void> preparer({bool configure = false, bool sansNom = false, bool photo = false, Map<String, Object> prefs = const {}, bool borne = false,
       bool ancienneBorne = false, bool borneInconnue = false, bool serveurCoupe = false, List<PointageBadge> fileBorne = const [],
+      Map<String, String> stockageSecurise = const {}, List<EmployeRh> employesBorne = const [],
       Duration intervalleAncienneBorne = const Duration(minutes: 1)}) async {
     SharedPreferences.setMockInitialValues({
       if (configure) ...{'local_ip': FauxServeurPrestige.hoteMemoire, 'port': FauxServeurPrestige.portMemoire, 'app_name': 'prestige'},
@@ -85,7 +87,8 @@ class PointageE2E {
       if (borne) ModePointage.cle: ModePointage.borne,
       ...prefs,
     });
-    FlutterSecureStorage.setMockInitialValues({});
+    // 1.4.3 : données d'une ancienne borne (modèles d'empreinte FICTIFS dans le stockage sécurisé).
+    FlutterSecureStorage.setMockInitialValues(Map.of(stockageSecurise));
     serveur.installerEnMemoire();
     // 1.4.2 : serveur injoignable dès le lancement (migration d'une ancienne borne : envoi impossible).
     if (serveurCoupe) await serveur.couper();
@@ -117,6 +120,7 @@ class PointageE2E {
     for (final p in fileBorne) {
       await rhStore.enregistrer(p);
     }
+    if (employesBorne.isNotEmpty) await rhStore.remplacerEmployes(employesBorne, DateTime.now());
     await initialiserPrestigePointage(
       store: MemoryLocalStore(),
       rhStore: rhStore,

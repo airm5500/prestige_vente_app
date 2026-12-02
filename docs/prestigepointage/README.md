@@ -20,6 +20,9 @@ toujours sur l'espace employé ; plus de borne, d'assistant d'enrôlement ni de 
 1.4.1) envoie d'abord les pointages restés dans sa file (bandeau discret tant qu'il en reste), puis oublie l'identité
 de la borne. Voir `NOTE_VERSION_1.4.2.md`. Les sections ci-dessous sur la borne décrivent les versions 1.0.0 à 1.4.1.
 
+**1.4.3 :** sur une ancienne borne, les modèles d'empreinte des employés, l'état de leur partage et la copie des
+employés sont effacés dès le premier lancement (la file n'en a pas besoin). Voir `NOTE_VERSION_1.4.3.md`.
+
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.
 - Elle s'installe **à côté** de Prestige Mobile sur le même terminal.

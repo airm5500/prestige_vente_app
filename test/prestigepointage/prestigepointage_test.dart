@@ -234,6 +234,60 @@ void main() {
       m.dispose();
     });
 
+    // 1.4.3 : effacement des empreintes et de la copie des employés de l'ancienne borne.
+    test('1.4.3 : empreintes et employés effacés avant l\'envoi (file intacte) ; installation neuve : rien', () async {
+      SharedPreferences.setMockInitialValues({ModePointage.cle: ModePointage.borne, AncienneBorne.prefPartageEmpreintes: '{}'});
+      final store = MemoryRhStore();
+      await store.remplacerEmployes(const [EmployeRh(id: 'E1', nom: 'FICTIF')], DateTime(2026, 12, 2));
+      await store.enregistrer(p('aaaaaaaa-5'));
+      var effacements = 0;
+      final m = AncienneBorne(
+          coffre: CoffreBorneMemoire(_identite()), store: store, client: _client, intervalle: const Duration(hours: 1), effacerEmpreintes: () async => effacements++);
+      await m.charger();
+      expect(effacements, 1);
+      expect(await store.employes(), isEmpty);
+      expect((await SharedPreferences.getInstance()).getKeys(), isNot(contains(AncienneBorne.prefPartageEmpreintes)));
+      expect((await SharedPreferences.getInstance()).getKeys(), isNot(contains(AncienneBorne.prefNettoyage)));
+      expect(m.enAttente, 1, reason: 'file intacte (envoi impossible ici)');
+      expect(await m.nettoyer(ancienneBorne: true), isTrue, reason: 'idempotent : rien à effacer, sans erreur');
+      m.dispose();
+
+      SharedPreferences.setMockInitialValues({});
+      var neuve = 0;
+      final n = AncienneBorne(coffre: CoffreBorneMemoire(), store: MemoryRhStore(), client: _client, effacerEmpreintes: () async => neuve++);
+      await n.charger();
+      expect(neuve, 0, reason: 'installation neuve : rien');
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      n.dispose();
+    });
+
+    test('1.4.3 : échec d\'effacement → réessayé au lancement suivant (même redevenu « employe »), sans bloquer', () async {
+      SharedPreferences.setMockInitialValues({ModePointage.cle: ModePointage.borne});
+      var essais = 0;
+      Future<void> effacer() async {
+        essais++;
+        if (essais == 1) throw StateError('stockage indisponible');
+      }
+
+      final m = AncienneBorne(coffre: CoffreBorneMemoire(), store: MemoryRhStore(), client: _client, effacerEmpreintes: effacer);
+      await m.charger();
+      expect(m.terminee, isTrue, reason: 'jamais bloquant : l\'employé continue');
+      expect(await ModePointage.lire(), ModePointage.employe);
+      expect((await SharedPreferences.getInstance()).getBool(AncienneBorne.prefNettoyage), isTrue, reason: 'à refaire');
+      m.dispose();
+      // Lancement suivant : plus d'identité ni d'usage « borne », mais le nettoyage en attente est refait.
+      final m2 = AncienneBorne(coffre: CoffreBorneMemoire(), store: MemoryRhStore(), client: _client, effacerEmpreintes: effacer);
+      await m2.charger();
+      expect(essais, 2);
+      expect((await SharedPreferences.getInstance()).containsKey(AncienneBorne.prefNettoyage), isFalse);
+      m2.dispose();
+      // Lancement d'après : plus rien à faire.
+      final m3 = AncienneBorne(coffre: CoffreBorneMemoire(), store: MemoryRhStore(), client: _client, effacerEmpreintes: effacer);
+      await m3.charger();
+      expect(essais, 2);
+      m3.dispose();
+    });
+
     testWidgets('bandeau : « N pointage(s) de l\'ancienne borne en attente d\'envoi »', (t) async {
       await t.pumpWidget(const MaterialApp(home: Scaffold(body: BandeauAncienneBorne(enAttente: 3))));
       expect(find.text('3 pointage(s) de l\'ancienne borne en attente d\'envoi'), findsOneWidget);

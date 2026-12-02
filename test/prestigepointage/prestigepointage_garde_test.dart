@@ -30,10 +30,11 @@ void main() {
   // dans l'historique, sortie momentanée d'après le serveur, limite des affichages du badge.
   // 1.4.2 (code 8, Prestige Mobile inchangée 5.7.1) : application de l'employé seulement (décision du pharmacien du
   // 02/12) ; une ancienne borne envoie sa file puis oublie son identité.
-  test('version propre de Prestige Pointage : 1.4.2 (code 8)', () {
+  // 1.4.3 (code 9) : empreintes et copie des employés de l'ancienne borne effacées au premier lancement.
+  test('version propre de Prestige Pointage : 1.4.3 (code 9)', () {
     final p = _lire('android/app/prestigepointage-version.properties');
-    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.4.2');
-    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '8');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.4.3');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '9');
   });
 
   test('Gradle : `mobile` par défaut (Prestige Mobile V3 depuis 5.0.0) ; `pointage` séparée', () {

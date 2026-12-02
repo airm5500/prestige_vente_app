@@ -12,6 +12,9 @@
 //    (au mieux ; elles restent sur l'appareil sinon), puis identité de la borne EFFACÉE du stockage sécurisé et usage
 //    remis à « employe » ;
 //  - adresse du serveur déjà vérifiée par l'assistant de la borne : reprise, l'espace employé s'ouvre sur la connexion ;
+//  - 1.4.3 (décision du pharmacien « oui efface les empreintes de l'ancienne borne ») : dès le premier lancement, sans
+//    attendre la file (qui n'en a pas besoin), modèles d'empreinte des employés, état de leur partage et copie des
+//    employés de la borne effacés (données de Prestige Pointage seulement) ; échec : réessayé au lancement suivant ;
 //  - usage « borne » sans identité (borne retirée, ou assistant jamais terminé) : usage remis à « employe » ; une file
 //    éventuelle reste sur l'appareil (rien n'est supprimé), elle ne peut plus être envoyée sans identité.
 // Rien n'est jamais écrit au journal (ni debugPrint, ni journal du terminal : les envois de la migration notent dans un
@@ -21,6 +24,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
 import 'package:prestige_vente_app/prestigepointage/client_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/pointage_employe_screen.dart';
@@ -51,8 +55,26 @@ class AncienneBorne extends ChangeNotifier {
     ClientBorne Function(IdentiteBorne)? client,
     DateTime Function()? maintenant,
     this.intervalle = const Duration(minutes: 1),
+    Future<void> Function()? effacerEmpreintes,
   })  : _client = client ?? ((i) => ClientBorne(i)),
+        _effacerEmpreintes = effacerEmpreintes ?? effacerEmpreintesSecurisees,
         maintenant = maintenant ?? DateTime.now;
+
+  /// 1.4.3 : effacement des modèles d'empreinte de la borne (remplaçable pour les tests).
+  final Future<void> Function() _effacerEmpreintes;
+
+  /// Clé des modèles d'empreinte dans le stockage sécurisé de CETTE application (CoffreEmpreintesSecurise de lib/rh,
+  /// inchangé ; garde-fou : pointage_143_garde). Prestige Mobile a ses propres données (autre application).
+  static const cleEmpreintes = 'prestige_rh_empreintes_v1';
+
+  /// État du partage des empreintes avec le serveur (EmpreintesPartagees.pref : horodatage, dernier état).
+  static const prefPartageEmpreintes = 'rh_empreintes_partage_v1';
+
+  /// Nettoyage commencé et pas encore réussi : réessayé au lancement suivant.
+  static const prefNettoyage = 'prestigepointage_nettoyage_borne_v1';
+
+  static Future<void> effacerEmpreintesSecurisees() =>
+      const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true)).delete(key: cleEmpreintes);
 
   ClientBorne? _cl;
   PointageRh? _rh;
@@ -72,6 +94,9 @@ class AncienneBorne extends ChangeNotifier {
     final ancienMode = await ModePointage.lire();
     final i = await coffre.lire();
     if (i != null || ancienMode == ModePointage.borne) await _reprendreServeur();
+    // 1.4.3 (décision du pharmacien) : données des employés gardées par la borne effacées TOUT DE SUITE, sans
+    // attendre l'envoi de la file (elle n'en a pas besoin : employeId, jour, heure, sens, motif seulement).
+    await nettoyer(ancienneBorne: i != null || ancienMode == ModePointage.borne);
     if (i == null) {
       await _terminer(effacerIdentite: false, ancienMode: ancienMode);
       return;
@@ -96,6 +121,42 @@ class AncienneBorne extends ChangeNotifier {
       _essais = Timer.periodic(intervalle, (_) => unawaited(essayer()));
       unawaited(essayer());
     }
+  }
+
+  /// 1.4.3 : efface les modèles d'empreinte des employés (stockage sécurisé), l'état de leur partage (préférences) et
+  /// la copie des employés de la borne (SQLite). Idempotent (rien à effacer : sans erreur) ; un échec laisse
+  /// [prefNettoyage] posé : nouvel essai au lancement suivant. Jamais bloquant (délai borné), jamais journalisé.
+  /// Renvoie vrai si tout est effacé (ou s'il n'y avait rien à faire).
+  Future<bool> nettoyer({required bool ancienneBorne}) async {
+    SharedPreferences? p;
+    try {
+      p = await SharedPreferences.getInstance();
+    } catch (_) {}
+    final enAttente = p?.getBool(prefNettoyage) ?? false;
+    if (!ancienneBorne && !enAttente) return true; // installation neuve ou déjà fait : rien
+    try {
+      await p?.setBool(prefNettoyage, true);
+    } catch (_) {}
+    var ok = true;
+    Future<void> etape(Future<void> Function() f) async {
+      try {
+        await f().timeout(const Duration(seconds: 5));
+      } catch (_) {
+        ok = false;
+      }
+    }
+
+    await etape(_effacerEmpreintes);
+    await etape(() async {
+      await p?.remove(prefPartageEmpreintes);
+    });
+    await etape(store.viderEmployes);
+    if (ok) {
+      try {
+        await p?.remove(prefNettoyage);
+      } catch (_) {}
+    }
+    return ok;
   }
 
   bool _fileLue = false;

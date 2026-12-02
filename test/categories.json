@@ -311,6 +311,8 @@
     "test/reseau/pointage_141_reseau_test.dart": "reseau",
     "test/prestigepointage/pointage_142_migration_e2e_test.dart": "e2e",
     "test/pointage_142_garde_test.dart": "non_regression",
-    "test/prestigepointage/pointage_142_ergonomie_test.dart": "ergonomie"
+    "test/prestigepointage/pointage_142_ergonomie_test.dart": "ergonomie",
+    "test/prestigepointage/pointage_143_empreintes_e2e_test.dart": "e2e",
+    "test/pointage_143_garde_test.dart": "non_regression"
   }
 }
