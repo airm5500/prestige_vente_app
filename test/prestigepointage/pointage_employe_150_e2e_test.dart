@@ -6,7 +6,8 @@
 //     rien gardé ni renvoyé ;
 //  3. « Mes demandes (n en cours) » : nouvelle demande, retour à « En cours » relu, retrait confirmé dans le bouton ;
 //  4. serveur ancien (sans `appareil` ni demandes) : accueil et pointage comme 1.4.3, « Mes demandes » dit
-//     « Disponible avec une version plus récente du serveur. » ;
+//     « Disponible avec une version plus récente du serveur. » (1.5.1 : « Les demandes RH ne sont pas encore activées
+//     sur le serveur de l'officine (mise à jour du serveur nécessaire). », « Nouvelle demande » visible et désactivé) ;
 //  5. rien de personnel dans les journaux (motif, nom, identifiant complet de l'appareil). Données FICTIVES.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -124,7 +125,7 @@ void main() {
     await e.fermer(t);
   });
 
-  testWidgets('4. serveur ancien : accueil et pointage comme avant ; « Mes demandes » : version plus récente du serveur', (t) async {
+  testWidgets('4. serveur ancien : accueil et pointage comme avant ; « Mes demandes » : demandes pas encore activées', (t) async {
     telephone(t);
     final e = await installationNeuve();
     await e.lancer(t);
@@ -136,7 +137,9 @@ void main() {
     expect(messageDe(t, 'pe_message'), 'Entrée enregistrée à 08:02.');
     expect(texteBouton(t, 'pe_demandes'), 'Mes demandes');
     await toucher(t, e, 'pe_demandes');
-    expect(find.text('Disponible avec une version plus récente du serveur.'), findsOneWidget);
+    // 1.5.1 : phrase claire au-dessus de « Nouvelle demande », visible et désactivé (avant : bouton absent).
+    expect(find.text('Les demandes RH ne sont pas encore activées sur le serveur de l\'officine (mise à jour du serveur nécessaire).'), findsOneWidget);
+    expect(_actif(t, 'pd_nouvelle'), isFalse);
     await e.fermer(t);
   });
 

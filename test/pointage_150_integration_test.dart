@@ -145,7 +145,9 @@ void main() {
             expect(await x.connexion(_login, DonneesFictives.motDePasse), isNull);
             expect((x.appareil, x.appareilBloque), (null, false));
             expect((await x.pointer(SensPointage.entree)).ok, isTrue);
-            expect((await x.mesDemandes.lire()).message, 'Disponible avec une version plus récente du serveur.');
+            // 1.5.1 : phrase de la route absente (avant : « Disponible avec une version plus récente du serveur. »).
+            expect((await x.mesDemandes.lire()).message,
+                'Les demandes RH ne sont pas encore activées sur le serveur de l\'officine (mise à jour du serveur nécessaire).');
           }));
 
   test(

@@ -76,11 +76,16 @@ dépôt). Aucune étiquette (tag) n'est utilisée.
 
 Ce que fait le workflow (`.github/workflows/testflight-pointage.yml`) :
 
+Les deux jobs macOS tournent sur l'image GitHub `xcode-27` (macOS 27, arm64) et prennent le plus récent Xcode
+**stable 27 ou plus** (SDK iOS 27, exigé par Apple pour les envois à partir d'avril 2027, avertissement ITMS-90725 ;
+`macos-26` / `macos-latest` n'ont que Xcode 26.x). Sans Xcode 27 sur la machine : repli sur le plus récent 26 ou plus,
+avec un avertissement dans le résumé du run ; `xcodebuild -version` est affiché dans les deux jobs.
+
 1. **compilation-ios** : `flutter build ios --release --no-codesign --flavor pointage -t lib/main_pointage.dart`, puis
    contrôle du paquet (identifiant, version, nom « Prestige Pointage », iOS 15.5 minimum, textes des autorisations,
    `ITSAppUsesNonExemptEncryption = false`). Sans secret ni signature ; tourne aussi à chaque modification de `ios/`,
    de `lib/prestigepointage/` ou du workflow sur la branche.
-2. **testflight** (seulement si un envoi est demandé et que les secrets existent) : Xcode 26 ou plus (exigé par Apple),
+2. **testflight** (seulement si un envoi est demandé et que les secrets existent) : Xcode 27 ou plus (repli 26 avec avertissement),
    contrôle de la forme des secrets et de la clé `.p8`, vérification de la clé et de l'application auprès d'Apple,
    `flutter build ios --config-only --flavor pointage`, archive `-scheme pointage -configuration Release-pointage`
    signée automatiquement (`-allowProvisioningUpdates` avec la clé API : aucun certificat ni profil à gérer), export

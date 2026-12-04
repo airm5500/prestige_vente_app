@@ -28,6 +28,10 @@ pour pointer (en-tête `X-Appareil`, bandeau orange « en attente » avec « Vé
 boutons grisés) ; « Mes demandes » : congé, permission, repos, maladie, autre (en cours / traitées, retrait confirmé
 dans le bouton, nouvelle demande). Voir `NOTE_VERSION_1.5.0.md`.
 
+**1.5.1 :** « Nouvelle demande » toujours visible ; serveur sans les demandes RH : bouton désactivé et « Les demandes
+RH ne sont pas encore activées sur le serveur de l'officine (mise à jour du serveur nécessaire). » ; autre erreur :
+bouton utilisable. iPhone : envoi TestFlight avec Xcode 27 (SDK iOS 27). Voir `NOTE_VERSION_1.5.1.md`.
+
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.
 - Elle s'installe **à côté** de Prestige Mobile sur le même terminal.

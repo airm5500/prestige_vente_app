@@ -124,21 +124,32 @@ jobs:
 
   # Compilation iOS de Prestige Pointage, sans signature ni secret, puis contrôle du paquet produit.
   compilation-ios:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      # Même Xcode que l'envoi (26 ou plus, exigé par Apple pour TestFlight) ; à défaut, celui de la machine.
-      - name: Xcode 26 ou plus récent
+      # Même Xcode que l'envoi : le plus récent Xcode STABLE 27 ou plus (SDK iOS 27, exigé par Apple pour les envois
+      # à partir d'avril 2027, avertissement ITMS-90725). Image GitHub « xcode-27 » (macOS 27, arm64 : Xcode 27.x) ;
+      # macos-26 / macos-latest n'ont que Xcode 26.x. Sans Xcode 27 : repli sur le plus récent 26 ou plus, avec un
+      # avertissement (accepté par Apple jusqu'en avril 2027).
+      - name: Xcode 27 ou plus récent
         run: |
-          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app /Applications/Xcode_[3-9][0-9]*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
-          if [ -n "$xcode" ]; then
-            sudo xcode-select -s "$xcode/Contents/Developer"
-          else
-            echo "::warning title=Xcode::aucun Xcode 26 stable sur cette machine : compilation avec l'Xcode par défaut (l'envoi, lui, l'exige)."
+          stables() { ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc' | grep -E "/Xcode_($1)[.0-9]*\.app$" | sort -V | tail -1; }
+          xcode=$(stables '2[7-9]|[3-9][0-9]')
+          if [ -z "$xcode" ]; then
+            xcode=$(stables '2[6-9]|[3-9][0-9]')
+            echo "Xcode présents :"; ls -d /Applications/Xcode*.app || true
+            if [ -z "$xcode" ]; then
+              echo "::error title=Xcode::aucun Xcode 26 ou plus stable sur cette machine."
+              exit 1
+            fi
+            echo "::warning title=Xcode 27::aucun Xcode 27 stable sur cette machine : repli sur $(basename "$xcode") (SDK iOS 26, refusé par Apple à partir d'avril 2027)."
           fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
           xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+          echo "::notice title=Xcode::$(xcodebuild -version | tr '\n' ' ')($(basename "$xcode"))"
 
       - uses: subosito/flutter-action@v2
         with:
@@ -196,7 +207,7 @@ jobs:
   testflight:
     needs: [verifier, compilation-ios]
     if: needs.verifier.outputs.envoi == 'true' && needs.verifier.outputs.pret == 'true'
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 90
     env:
       # Valeurs brutes des secrets ; ASC_KEY_ID, ASC_ISSUER_ID et APPLE_TEAM_ID (nettoyées) sont posées par l'étape
@@ -210,17 +221,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Apple exige le SDK iOS 26 (Xcode 26 ou plus) pour tout envoi à App Store Connect / TestFlight.
-      - name: Xcode 26 ou plus récent
+      # Apple exige le SDK iOS 26 (Xcode 26 ou plus) pour tout envoi, et le SDK iOS 27 (Xcode 27) à partir d'avril 2027
+      # (ITMS-90725) : le plus récent Xcode STABLE 27 ou plus ; à défaut (image sans Xcode 27), le plus récent 26 ou plus
+      # avec un avertissement ; rien de plus ancien.
+      - name: Xcode 27 ou plus récent
         run: |
-          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app /Applications/Xcode_[3-9][0-9]*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          stables() { ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc' | grep -E "/Xcode_($1)[.0-9]*\.app$" | sort -V | tail -1; }
+          xcode=$(stables '2[7-9]|[3-9][0-9]')
           if [ -z "$xcode" ]; then
-            echo "Xcode présents :"; ls -d /Applications/Xcode*.app
-            echo "::error title=Xcode::aucun Xcode 26 (ou plus) stable sur cette machine : Apple refuse les envois faits avec un SDK plus ancien."
-            exit 1
+            xcode=$(stables '2[6-9]|[3-9][0-9]')
+            echo "Xcode présents :"; ls -d /Applications/Xcode*.app || true
+            if [ -z "$xcode" ]; then
+              echo "::error title=Xcode::aucun Xcode 26 (ou plus) stable sur cette machine : Apple refuse les envois faits avec un SDK plus ancien."
+              exit 1
+            fi
+            echo "::warning title=Xcode 27::aucun Xcode 27 stable sur cette machine : envoi avec $(basename "$xcode") (SDK iOS 26, refusé par Apple à partir d'avril 2027)."
           fi
           sudo xcode-select -s "$xcode/Contents/Developer"
           xcodebuild -version
+          echo "::notice title=Xcode::$(xcodebuild -version | tr '\n' ' ')($(basename "$xcode"))"
 
       - uses: subosito/flutter-action@v2
         with:
