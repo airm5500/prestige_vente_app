@@ -1,0 +1,18 @@
+// ios/Flutter/Pointage.xcconfig — identité iOS de Prestige Pointage (saveur `pointage`, lib/main_pointage.dart),
+// incluse par les configurations Debug-pointage, Release-pointage et Profile-pointage (schéma Xcode `pointage`).
+// Mode d'emploi TestFlight : docs/prestigepointage/IOS_TESTFLIGHT.md.
+//
+// Identifiant (bundle ID) dans App Store Connect : le même que l'applicationId Android. Pour le changer : ici, ou dans
+// GitHub (variable IOS_BUNDLE_ID_POINTAGE du dépôt, reprise par .github/workflows/testflight-pointage.yml).
+PRESTIGE_BUNDLE_ID = com.dici.prestigepointage
+PRESTIGE_DISPLAY_NAME = Prestige Pointage
+// Icône : Assets.xcassets/AppIconPointage (même dessin que android/app/src/pointage, fond plein).
+PRESTIGE_APPICON = AppIconPointage
+// Textes des autorisations iOS (Info.plist). Prestige Pointage ne demande que l'appareil photo ; les autres textes
+// sont exigés par l'App Store pour des modules communs présents dans l'application mais jamais appelés par elle.
+// (Pas de « // » dans une valeur : ce serait lu comme un commentaire.)
+PRESTIGE_TEXTE_RESEAU_LOCAL = Prestige Pointage se connecte au serveur Prestige de votre officine, sur le réseau local (Wi-Fi), pour enregistrer vos pointages.
+PRESTIGE_TEXTE_CAMERA = L'appareil photo sert uniquement à scanner le QR code affiché à l'officine, quand elle l'exige pour pointer.
+PRESTIGE_TEXTE_PHOTOS = Prestige Pointage n'ouvre pas vos photos ; elles ne seraient lues qu'après votre choix.
+PRESTIGE_TEXTE_POSITION = Prestige Pointage ne demande pas la position du téléphone ; elle ne servirait qu'à vérifier un pointage à l'officine.
+PRESTIGE_TEXTE_MEDIAS = Prestige Pointage n'accède pas à votre médiathèque.

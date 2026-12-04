@@ -76,6 +76,12 @@ clé d'envoi) et vise la piste « Test interne ».
 
 Sans Google Play, il suffit d'installer l'APK de l'artefact `prestigepointage-apk`, par exemple sur un Sunmi.
 
+## iPhone (TestFlight)
+
+Prestige Pointage se construit aussi pour iPhone et s'envoie vers TestFlight comme Prestige Pharmacien : voir
+[IOS_TESTFLIGHT.md](IOS_TESTFLIGHT.md) (secrets à déposer, lancement par `ios/DEMANDE_TESTFLIGHT_POINTAGE`, limites
+iOS de l'écran du badge).
+
 ## Enrôlement (une seule fois, par un administrateur)
 
 1. Ouvrir Prestige Pointage et saisir l'adresse du serveur Prestige, comme dans Prestige Mobile. Appuyer sur
