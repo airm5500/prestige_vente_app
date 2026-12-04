@@ -5,7 +5,7 @@
 //    première lecture et si la route est absente ; phrase de la route absente ;
 //  - badge : l'application suit toujours `format` du serveur (code-barres seulement sur CODE_BARRES ; elle n'invente
 //    jamais de QR, impossible sans le secret du badge : demande serveur 79) ;
-//  - TestFlight : image GitHub `xcode-27`, Xcode stable 27 ou plus (repli 26 avec avertissement), `xcodebuild -version`
+//  - TestFlight : image GitHub `macos-26` (le libellé `xcode-27` n'est servi par aucune machine), Xcode stable 27 ou plus (repli 26 avec avertissement), `xcodebuild -version`
 //    affiché dans la compilation de contrôle et dans l'envoi ;
 //  - aucun journal dans les fichiers modifiés.
 import 'dart:io';
@@ -45,10 +45,11 @@ void main() {
     expect(s, contains("barres ? 'CODE128' : 'QR'"));
   });
 
-  test('TestFlight : image xcode-27, Xcode stable 27 ou plus (repli 26 avec avertissement), version affichée', () {
+  test('TestFlight : image macos-26, Xcode stable 27 ou plus (repli 26 avec avertissement), version affichée', () {
     final w = _lire('.github/workflows/testflight-pointage.yml');
-    expect(RegExp(r'^    runs-on: xcode-27$', multiLine: true).allMatches(w), hasLength(2), reason: 'compilation-ios et testflight');
+    expect(RegExp(r'^    runs-on: macos-26$', multiLine: true).allMatches(w), hasLength(2), reason: 'compilation-ios et testflight');
     expect(w, isNot(contains('runs-on: macos-15')));
+    expect(w, isNot(contains('runs-on: xcode-27')), reason: 'libellé non servi : job jamais démarré');
     expect(RegExp(r"stables '2\[7-9\]\|\[3-9\]\[0-9\]'").allMatches(w), hasLength(2));
     expect(RegExp(r"stables '2\[6-9\]\|\[3-9\]\[0-9\]'").allMatches(w), hasLength(2));
     expect(RegExp(r'grep -v -i -E .beta\|_rc.').allMatches(w), hasLength(2), reason: 'jamais de bêta');

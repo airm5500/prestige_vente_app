@@ -124,15 +124,16 @@ jobs:
 
   # Compilation iOS de Prestige Pointage, sans signature ni secret, puis contrôle du paquet produit.
   compilation-ios:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       # Même Xcode que l'envoi : le plus récent Xcode STABLE 27 ou plus (SDK iOS 27, exigé par Apple pour les envois
-      # à partir d'avril 2027, avertissement ITMS-90725). Image GitHub « xcode-27 » (macOS 27, arm64 : Xcode 27.x) ;
-      # macos-26 / macos-latest n'ont que Xcode 26.x. Sans Xcode 27 : repli sur le plus récent 26 ou plus, avec un
-      # avertissement (accepté par Apple jusqu'en avril 2027).
+      # à partir d'avril 2027, avertissement ITMS-90725). Image macos-26 (arm64) : le libellé « xcode-27 » (macOS 27,
+      # Xcode 27.x) n'est servi par aucune machine pour ce dépôt (job annulé par GitHub le 04/12, « not acquired by
+      # Runner of type hosted ») ; dès que macos-26 contient un Xcode 27 stable, il est pris sans rien changer. Sans
+      # Xcode 27 : repli sur le plus récent 26 ou plus, avec un avertissement (accepté par Apple jusqu'en avril 2027).
       - name: Xcode 27 ou plus récent
         run: |
           stables() { ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc' | grep -E "/Xcode_($1)[.0-9]*\.app$" | sort -V | tail -1; }
@@ -207,7 +208,7 @@ jobs:
   testflight:
     needs: [verifier, compilation-ios]
     if: needs.verifier.outputs.envoi == 'true' && needs.verifier.outputs.pret == 'true'
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 90
     env:
       # Valeurs brutes des secrets ; ASC_KEY_ID, ASC_ISSUER_ID et APPLE_TEAM_ID (nettoyées) sont posées par l'étape

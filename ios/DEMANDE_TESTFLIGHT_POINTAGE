@@ -1,5 +1,6 @@
 1.5.1+11
 # 2026-12-04 : 1.5.1+11 — « Nouvelle demande » toujours visible ; envoi avec Xcode 27 (SDK iOS 27)
+# 2026-12-04 : nouvel envoi 1.5.1+11 sur macos-26 (libellé xcode-27 non servi par GitHub : job jamais démarré)
 # 1.5.0+10
 # 2026-12-04 : 1re demande (compilation iOS de contrôle ; aucun envoi tant que les secrets App Store Connect sont absents)
 # 2026-12-04 : envoi vers TestFlight (secrets App Store Connect déposés)

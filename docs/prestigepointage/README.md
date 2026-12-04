@@ -30,7 +30,7 @@ dans le bouton, nouvelle demande). Voir `NOTE_VERSION_1.5.0.md`.
 
 **1.5.1 :** « Nouvelle demande » toujours visible ; serveur sans les demandes RH : bouton désactivé et « Les demandes
 RH ne sont pas encore activées sur le serveur de l'officine (mise à jour du serveur nécessaire). » ; autre erreur :
-bouton utilisable. iPhone : envoi TestFlight avec Xcode 27 (SDK iOS 27). Voir `NOTE_VERSION_1.5.1.md`.
+bouton utilisable. iPhone : envoi TestFlight avec le plus récent Xcode stable 27 ou plus, repli 26 avec avertissement tant que l'image `macos-26` n'a pas Xcode 27. Voir `NOTE_VERSION_1.5.1.md`.
 
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.

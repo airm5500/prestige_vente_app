@@ -1,4 +1,4 @@
-# Prestige Pointage 1.5.1+11 — « Nouvelle demande » toujours visible, envoi iPhone avec Xcode 27
+# Prestige Pointage 1.5.1+11 — « Nouvelle demande » toujours visible, envoi iPhone prêt pour Xcode 27
 
 Même identifiant (`com.dici.prestigepointage`), même nom, même icône, aucune nouvelle permission, aucune bibliothèque
 ajoutée. **Aucun code partagé modifié** (seuls `lib/prestigepointage/employe/mes_demandes.dart` et
@@ -38,10 +38,12 @@ l'inverse un badge réimprimé en code-barres après un QR reste servi en QR. De
 ## 3. iPhone : Xcode 27 (avertissement ITMS-90725 d'Apple)
 
 Apple exigera le SDK iOS 27 (Xcode 27) pour les envois à partir d'avril 2027 ; 1.5.0 était construite avec le SDK iOS
-26.2. Le workflow `testflight-pointage.yml` tourne désormais sur l'image GitHub **`xcode-27`** (macOS 27, arm64,
-Xcode 27.x ; `macos-26` / `macos-latest` n'ont que Xcode 26.x) et prend le plus récent Xcode **stable** 27 ou plus
-(jamais une bêta) ; sans Xcode 27 sur la machine : repli sur le plus récent 26 ou plus avec un avertissement.
-`xcodebuild -version` est affiché par la compilation de contrôle et par l'envoi. Voir `IOS_TESTFLIGHT.md`.
+26.2. Le workflow `testflight-pointage.yml` prend désormais le plus récent Xcode **stable** 27 ou plus (jamais une
+bêta) et, sans Xcode 27 sur la machine, se replie sur le plus récent 26 ou plus avec un avertissement. Image :
+`macos-26` (arm64). Le libellé GitHub `xcode-27` (macOS 27, Xcode 27.x) a été essayé : aucune machine ne l'a pris
+(job annulé par GitHub, « not acquired by Runner of type hosted ») ; `macos-26` n'a encore que Xcode 26.x, donc
+l'envoi de 1.5.1 se fait avec le plus récent Xcode 26 (avertissement dans le run) et passera seul à Xcode 27 quand
+l'image le contiendra (à surveiller avant avril 2027). `xcodebuild -version` est affiché par la compilation de contrôle et par l'envoi. Voir `IOS_TESTFLIGHT.md`.
 
 ## Tests
 

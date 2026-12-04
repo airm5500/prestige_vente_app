@@ -76,10 +76,13 @@ dépôt). Aucune étiquette (tag) n'est utilisée.
 
 Ce que fait le workflow (`.github/workflows/testflight-pointage.yml`) :
 
-Les deux jobs macOS tournent sur l'image GitHub `xcode-27` (macOS 27, arm64) et prennent le plus récent Xcode
-**stable 27 ou plus** (SDK iOS 27, exigé par Apple pour les envois à partir d'avril 2027, avertissement ITMS-90725 ;
-`macos-26` / `macos-latest` n'ont que Xcode 26.x). Sans Xcode 27 sur la machine : repli sur le plus récent 26 ou plus,
-avec un avertissement dans le résumé du run ; `xcodebuild -version` est affiché dans les deux jobs.
+Les deux jobs macOS tournent sur l'image GitHub `macos-26` (arm64) et prennent le plus récent Xcode **stable 27 ou
+plus** (SDK iOS 27, exigé par Apple pour les envois à partir d'avril 2027, avertissement ITMS-90725). Le libellé
+`xcode-27` (image macOS 27 avec Xcode 27.x) n'est servi par aucune machine pour ce dépôt (essai du 04/12 : job annulé
+par GitHub, « not acquired by Runner of type hosted ») ; `macos-26` n'a encore que Xcode 26.x : repli sur le plus
+récent 26 ou plus, avec un avertissement dans le résumé du run (accepté par Apple jusqu'en avril 2027). Dès que
+`macos-26` contiendra un Xcode 27 stable, il sera pris sans rien changer. `xcodebuild -version` est affiché dans les
+deux jobs.
 
 1. **compilation-ios** : `flutter build ios --release --no-codesign --flavor pointage -t lib/main_pointage.dart`, puis
    contrôle du paquet (identifiant, version, nom « Prestige Pointage », iOS 15.5 minimum, textes des autorisations,
