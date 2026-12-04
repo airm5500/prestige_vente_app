@@ -52,6 +52,15 @@
 //    relecture automatique ; « Badge à réimprimer par l'administrateur. » : [IssueBadgeType.refusServeur], sans
 //    « Réessayer » (une relecture ne changerait rien et compterait dans la limite) ; `expiration` (date ou null) n'est
 //    pas utilisée.
+//
+// 1.5.0 (plan du serveur du 03/12, point 21 ; code lu sur PRES-/plan0312-lot-f-facture-ca-500136) :
+//  - APPAREIL AUTORISÉ : chaque appel v1/rh/moi* porte X-Appareil = empreinte SHA-256(ANDROID_ID + ":" + paquet)
+//    (FingerprintService.empreinteAppareil, la même que v1/appareil/nom ; à défaut, un identifiant tiré une fois et
+//    gardé sur le téléphone) et X-Appareil-Nom = nom de l'appareil (NomAppareil) ; jamais journalisés. `moi.appareil`
+//    dit si le téléphone peut pointer (ACTIF) ; pointage refusé pour l'appareil : message tel quel, l'état est relu,
+//    rien n'est gardé pour un nouvel envoi. Serveur sans l'objet `appareil` : comme avant ;
+//  - MES DEMANDES (v1/rh/moi/demandes, mes_demandes.dart) : lecture, envoi (X-Client-Ref : une demande = une clé, la
+//    même en cas de nouvel essai après une coupure), retrait d'une demande en attente.
 import 'dart:async';
 import 'dart:convert';
 
@@ -61,12 +70,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/mes_demandes.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/telephone_employe.dart';
 import 'package:prestige_vente_app/rh/mobile_api.dart';
 import 'package:prestige_vente_app/rh/rh_models.dart';
 import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
+import 'package:prestige_vente_app/serveur/nom_appareil.dart';
 import 'package:prestige_vente_app/serveur/panne_serveur.dart';
+import 'package:prestige_vente_app/services/fingerprint_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 /// Identifiants gardés (« Rester connecté sur ce téléphone »).
 abstract class CoffreEmploye {
@@ -155,13 +168,14 @@ class TransportSessionEmploye implements TransportSession {
   TransportSessionEmploye(this.dio, this.surHeure);
 
   @override
-  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef}) async {
+  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef, Map<String, String>? entetes}) async {
     try {
       final r = await dio.request<String>('/rh/$chemin',
           data: corps == null ? null : jsonEncode(corps),
           options: Options(method: methode, headers: {
             if (corps != null) 'Content-Type': 'application/json',
             if (clientRef != null) 'X-Client-Ref': clientRef,
+            ...?entetes,
           }));
       if (reponseIndisponible(r)) throw const MobileHorsLigne(PanneServeur.indisponible);
       SessionEmploye.lireDate(r.headers.value('date'), surHeure);
@@ -353,10 +367,76 @@ class SessionEmploye extends ChangeNotifier {
   MobileApi get api => _api ??= MobileApi(
         transport: _SansVoieJeton(),
         coffre: CoffreJetonMemoire(),
-        appareil: () => '',
-        nomAppareil: () => '',
+        appareil: () => _appareil,
+        nomAppareil: () => NomAppareil.instance.effectif ?? '',
         transportSession: TransportSessionEmploye(dio, _noterHeure),
       );
+
+  // --- appareil (1.5.0) ---------------------------------------------------------------------
+
+  /// Empreinte de l'appareil (64 hexadécimaux, code natif), lue une fois au lancement par [chargerEmpreinte]
+  /// (lib/main_pointage.dart) ; null : inconnue (identifiant de repli). Tests : posée directement.
+  static String? empreinteConnue;
+
+  /// Lecture de l'empreinte au lancement (canal natif, 3 s au plus) ; jamais d'exception, jamais journalisée.
+  static Future<void> chargerEmpreinte([Future<String?> Function() lire = FingerprintService.empreinteAppareil]) async {
+    try {
+      final e = await lire().timeout(const Duration(seconds: 3), onTimeout: () => null);
+      if (e != null && e.isNotEmpty) empreinteConnue = e;
+    } catch (_) {}
+  }
+
+  /// Identifiant de repli (empreinte indisponible), tiré une fois et gardé sur le téléphone.
+  static const prefAppareil = 'prestigepointage_appareil_v1';
+
+  String _appareil = '';
+
+  /// Identifiant envoyé dans X-Appareil (jamais affiché en entier ni journalisé).
+  @visibleForTesting
+  String get identifiantAppareil => _appareil;
+
+  Future<void> _chargerAppareil() async {
+    final e = empreinteConnue;
+    if (e != null && e.isNotEmpty) {
+      _appareil = e.length > 80 ? e.substring(0, 80) : e;
+      return;
+    }
+    if (_appareil.isNotEmpty) return;
+    try {
+      final p = await SharedPreferences.getInstance();
+      var id = p.getString(prefAppareil) ?? '';
+      if (id.isEmpty) {
+        id = 'PP-${const Uuid().v4()}';
+        await p.setString(prefAppareil, id);
+      }
+      _appareil = id;
+    } catch (_) {}
+  }
+
+  /// État de l'appareil rendu par le serveur ; null : serveur sans l'objet (comportement d'avant).
+  EtatAppareil? get appareil => _moi?.appareil;
+
+  /// Le serveur dit que ce téléphone ne peut pas pointer (en attente, retiré, non enregistré).
+  bool get appareilBloque => _moi?.appareilBloque ?? false;
+
+  /// « Vérifier de nouveau » : relit l'état de l'appareil (GET v1/rh/moi) et mes pointages.
+  Future<void> verifierAppareil() => actualiser();
+
+  // --- mes demandes (1.5.0) -----------------------------------------------------------------
+
+  /// Nombre de demandes en cours (dernière lecture) ; null : inconnu (pas encore lu, route absente).
+  int? _demandesEnCours;
+  int? get demandesEnCours => _demandesEnCours;
+
+  late final MesDemandesApi mesDemandes = MesDemandesApi(
+    envoyer: (m, c, {corps, clientRef}) => api.envoyerSession(m, c, corps: corps, clientRef: clientRef),
+    horsReseau: (e) async => e.panne == PanneServeur.injoignable ? await HorsReseau.expliquer(hote) : e.texte,
+    reouvrir: () => _reouvrir(),
+    surLecture: (n) {
+      _demandesEnCours = n;
+      notifyListeners();
+    },
+  );
 
   // --- heure du serveur -------------------------------------------------------------------
   Duration? _ecartServeur;
@@ -522,6 +602,7 @@ class SessionEmploye extends ChangeNotifier {
       _attente = a == null ? null : PointageEnAttente.fromJson(jsonDecode(a));
     } catch (_) {}
     await _lireMomentanees();
+    await _chargerAppareil();
     var deconnecte = false;
     try {
       deconnecte = (await SharedPreferences.getInstance()).getBool(prefDeconnecte) ?? false;
@@ -570,6 +651,7 @@ class SessionEmploye extends ChangeNotifier {
     }
     _occ(true);
     try {
+      await _chargerAppareil();
       await DioClient.cookieJar.deleteAll();
       UtilisateurSession.id = null;
       final Response<String> r;
@@ -676,6 +758,11 @@ class SessionEmploye extends ChangeNotifier {
       return IssuePointage(false, 'Un pointage (${_libelle(_attente!).toLowerCase()}) attend encore l\'envoi : il part dès que le réseau revient.',
           enAttente: true);
     }
+    // 1.5.0 : téléphone pas (encore) autorisé par l'officine : message du serveur, rien n'est envoyé ni gardé.
+    final app = appareil;
+    if (app != null && !app.autorise) {
+      return IssuePointage(false, app.message.isNotEmpty ? app.message : 'Ce téléphone n\'est pas autorisé à pointer : voyez le responsable.');
+    }
     final a =
         PointageEnAttente(cle: MobileApi.nouvelleCle(), sens: sens, tapeA: _maintenant(), code: code, momentanee: momentanee && sens == SensPointage.sortie);
     return _envoyer(a);
@@ -725,6 +812,13 @@ class SessionEmploye extends ChangeNotifier {
         return IssuePointage(true, _messageAccepte(a, v, avant));
       }
       final m = r.refus!;
+      // 1.5.0 : refus pour l'appareil (en attente, retiré, inconnu) : message tel quel, rien n'est gardé (aucun nouvel
+      // envoi en boucle) ; l'état de l'appareil est relu pour le bandeau.
+      if (r.refusAppareil != null) {
+        await _garder(null);
+        await actualiser();
+        return IssuePointage(false, m);
+      }
       // 423 : heure du serveur fausse : gardé (même clé), comme les files de l'application.
       if (HorlogeServeur.instance.bloquee || m == messageHorlogeParDefaut) {
         await _garder(a.avecMotif(m));
@@ -781,6 +875,7 @@ class SessionEmploye extends ChangeNotifier {
     } catch (_) {}
     _moi = null;
     _pointages = const [];
+    _demandesEnCours = null;
     _etat = EtatEmploye.connexion;
     notifyListeners();
   }

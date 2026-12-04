@@ -6,6 +6,7 @@
 // 1.4.2 : l'application de l'employé seulement. Charge : journal du terminal, nom de l'appareil (X-Poste), et la
 // migration d'une ancienne borne (identité dans le stockage sécurisé, file des pointages en SQLite, photos de contrôle)
 // qui envoie ce qui reste de sa file puis l'oublie (lib/prestigepointage/ancienne_borne.dart).
+// 1.5.0 : empreinte de l'appareil lue au lancement (en-tête X-Appareil, lib/prestigepointage/employe/session_employe.dart).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
 import 'package:prestige_vente_app/horsligne/local_store.dart';
 import 'package:prestige_vente_app/prestigepointage/ancienne_borne.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/session_employe.dart';
 import 'package:prestige_vente_app/prestigepointage/identite_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/pointage_app.dart';
 import 'package:prestige_vente_app/rh/photo_controle.dart';
@@ -47,6 +49,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await VersionApp.charger();
   await initialiserPrestigePointage();
+  // 1.5.0 : empreinte de l'appareil (X-Appareil des appels v1/rh/moi*), la même que pour v1/appareil/nom.
+  await SessionEmploye.chargerEmpreinte();
   // Marque et modèle (nom par défaut de l'appareil), par le canal natif existant.
   await JournalTerminal.instance.chargerIdentite(materiel: FingerprintService.hardwareInfo);
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));

@@ -19,11 +19,17 @@
 // 1.4.1 (serveur : demandes 76 à 78 livrées) : l'historique garde les 16 h et dit « hier » / « le 28/11 » pour ce
 // qui n'est pas du jour (date du serveur) ; « Sortie momentanée » d'après le motif rendu par le serveur ; le bouton
 // du badge n'ouvre qu'un écran à la fois (chaque ouverture est un affichage compté par le serveur).
+//
+// 1.5.0 (plan du serveur du 03/12, point 21) : état de l'appareil sous le nom (ACTIF : rien ; EN_ATTENTE : bandeau
+// orange avec le message du serveur tel quel, boutons de pointage grisés, « Vérifier de nouveau » ; REVOQUE : bandeau
+// rouge) ; pointage possible seulement si droits.pointage ET appareil autorisé (serveur sans l'objet : comme avant) ;
+// bouton « Mes demandes » avec le nombre de demandes en cours (mes_demandes_screen.dart).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/badge_employe_screen.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/connexion_employe_screen.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/mes_demandes_screen.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/session_employe.dart';
 import 'package:prestige_vente_app/providers/settings_provider.dart';
 import 'package:prestige_vente_app/rh/rh_models.dart';
@@ -104,7 +110,75 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
   }
 
   void _change() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // 1.5.0 : nombre de mes demandes en cours lu une fois la session ouverte (hors de l'ouverture elle-même).
+    if (_session.etat == EtatEmploye.pret && !_demandesLues) {
+      _demandesLues = true;
+      unawaited(_session.mesDemandes.lire());
+    } else if (_session.etat == EtatEmploye.connexion) {
+      _demandesLues = false;
+    }
+    setState(() {});
+  }
+
+  bool _demandesLues = false;
+
+  /// 1.5.0 : « Mes demandes » ; au retour, le nombre en cours est déjà relu par l'écran.
+  bool _demandesOuvertes = false;
+  Future<void> _mesDemandes() async {
+    if (_demandesOuvertes) return;
+    _demandesOuvertes = true;
+    try {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => MesDemandesEcran(api: _session.mesDemandes)));
+    } finally {
+      _demandesOuvertes = false;
+    }
+  }
+
+  /// 1.5.0 : « Vérifier de nouveau » (état de l'appareil relu).
+  bool _verification = false;
+  Future<void> _verifierAppareil() async {
+    if (_verification) return;
+    setState(() => _verification = true);
+    await _session.verifierAppareil();
+    if (!mounted) return;
+    setState(() => _verification = false);
+    final a = _session.appareil;
+    if (a != null && a.autorise) _dire('Téléphone autorisé : vous pouvez pointer.', ok: true);
+  }
+
+  /// 1.5.0 : bandeau de l'état de l'appareil (rien s'il est autorisé ou si le serveur ne le donne pas).
+  Widget? _bandeauAppareil() {
+    final a = _session.appareil;
+    if (a == null || a.autorise) return null;
+    final retire = a.retire;
+    final fond = retire ? const Color(0xFFFDECEC) : const Color(0xFFFFF4E0);
+    final encre = retire ? _rouge : _orangeFonce;
+    final m = a.message.isNotEmpty
+        ? a.message
+        : (retire ? 'Ce téléphone a été retiré par l\'officine.' : 'Votre téléphone attend l\'autorisation de l\'officine.');
+    return Container(
+      key: Key(retire ? 'pe_appareil_retire' : 'pe_appareil_attente'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+      decoration: BoxDecoration(color: fond, borderRadius: BorderRadius.circular(12), border: Border.all(color: encre.withValues(alpha: 0.35))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(retire ? Icons.block : Icons.hourglass_top, color: encre),
+          const SizedBox(width: 8),
+          Expanded(child: Text(m, key: const Key('pe_appareil_message'), style: TextStyle(color: encre, fontWeight: FontWeight.w600, fontSize: 15))),
+        ]),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            key: const Key('pe_verifier'),
+            style: TextButton.styleFrom(foregroundColor: encre, minimumSize: const Size(48, 48)),
+            onPressed: _verification || _session.occupe ? null : _verifierAppareil,
+            icon: _verification ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh),
+            label: const Text('Vérifier de nouveau'),
+          ),
+        ),
+      ]),
+    );
   }
 
   @override
@@ -250,7 +324,12 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
           IconButton(
               key: const Key('pe_actualiser'),
               tooltip: 'Actualiser',
-              onPressed: _session.occupe ? null : () => _session.actualiser(),
+              onPressed: _session.occupe
+                  ? null
+                  : () {
+                      _session.actualiser();
+                      unawaited(_session.mesDemandes.lire());
+                    },
               icon: const Icon(Icons.refresh)),
           PopupMenuButton<String>(
             key: const Key('pe_menu'),
@@ -282,6 +361,7 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: grand ? 26 : 20, fontWeight: FontWeight.w700, color: Pal.navy, fontFeatures: const [FontFeature.tabularFigures()]),
                 ),
+                if (_bandeauAppareil() case final b?) ...[const SizedBox(height: 12), b],
                 const SizedBox(height: 16),
                 ..._boutons(grand),
                 if (_message != null) ...[
@@ -326,6 +406,19 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                   ),
                 ],
                 const SizedBox(height: 14),
+                SizedBox(
+                  height: 52,
+                  child: OutlinedButton.icon(
+                    key: const Key('pe_demandes'),
+                    style: outlineButton,
+                    onPressed: _mesDemandes,
+                    icon: const Icon(Icons.event_note),
+                    label: Text(_session.demandesEnCours == null || _session.demandesEnCours == 0
+                        ? 'Mes demandes'
+                        : 'Mes demandes (${_session.demandesEnCours} en cours)'),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 SizedBox(
                   height: 52,
                   child: OutlinedButton.icon(
@@ -402,6 +495,8 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
   /// Gros boutons selon la journée : arrivée ; sortie momentanée et départ ; retour.
   List<Widget> _boutons(bool grand) {
     final etat = _session.etatJournee;
+    // 1.5.0 : appareil pas (encore) autorisé : boutons grisés (le bandeau dit pourquoi).
+    final bloque = _session.appareilBloque;
     void appui(SensPointage s, {bool momentanee = false}) =>
         _session.occupe ? _dire('Envoi en cours, patientez…', attente: true) : _pointer(s, momentanee: momentanee);
     Widget gros(Key cle, String texte, String? sous, IconData icone, Color couleur, VoidCallback f, {double hauteur = 96}) => SizedBox(
@@ -411,13 +506,16 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
             style: ElevatedButton.styleFrom(
               backgroundColor: couleur,
               foregroundColor: Colors.white,
+              // 1.5.0 : grisé (appareil non autorisé) lisible.
+              disabledBackgroundColor: const Color(0xFFD5DBE5),
+              disabledForegroundColor: const Color(0xFF4B5563),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
-            // Jamais désactivé : un appui pendant un envoi dit « Envoi en cours ».
-            onPressed: f,
+            // Jamais désactivé pendant un envoi (un appui dit « Envoi en cours ») ; grisé si l'appareil n'est pas autorisé.
+            onPressed: bloque ? null : f,
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              _session.occupe
+              _session.occupe && !bloque
                   ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))
                   : Icon(icone, size: 34),
               const SizedBox(width: 12),
@@ -426,7 +524,7 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                   FittedBox(fit: BoxFit.scaleDown, child: Text(texte, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold))),
                   if (sous != null)
                     Text(sous,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white)),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                 ]),
               ),
             ]),
@@ -436,7 +534,7 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
           child: TextButton(
             key: const Key('pe_autre_sens'),
             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: () => appui(s),
+            onPressed: bloque ? null : () => appui(s),
             child: Text(texte),
           ),
         );

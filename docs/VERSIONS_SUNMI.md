@@ -76,7 +76,9 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 Version en préparation (pas encore publiée) : **5.8.0+60** (`pubspec.yaml`) : contrôle d'une suggestion de réserve
 par pointage (plan du serveur du 03/12, point 2 : réel compté par produit, écart au rapport, stock jamais ajusté ;
-ancien contrôle gardé sur un serveur sans la route) (voir `docs/NOTE_VERSION_5.8.0.md`).
+ancien contrôle gardé sur un serveur sans la route) et code partagé avec Prestige Pointage 1.5.0+10 (`X-Appareil`
+sur `v1/rh/moi*`, « Mon pointage » : message du serveur tant que le téléphone n'est pas autorisé) (voir
+`docs/NOTE_VERSION_5.8.0.md`).
 
 Avant : **5.7.1+59** (`pubspec.yaml`) : code partagé avec Prestige Pointage
 1.4.0+6 (connexion au design de Prestige Mobile, connexion automatique, adresse par défaut, hors réseau, sortie
@@ -141,9 +143,9 @@ republié. Pour information : dernier commit construit avec l'ancien identifiant
 `com.dici.prestigepointage`, même dépôt, saveur Android `pointage`) a sa **propre** version, dans `android/app/prestigepointage-version.properties` (`nomVersion`,
 `codeVersion`) : **1.0.0+1** (voir `docs/prestigepointage/NOTE_VERSION_1.0.0.md`). Mêmes règles 2 et 3 que ci-dessous,
 appliquées à ce fichier ; elle ne change jamais la version de Prestige Mobile (`pubspec.yaml`). Version en préparation :
-**1.4.3+9** (empreintes et copie des employés de l'ancienne borne effacées au premier lancement ; après 1.4.2+8 :
-application de l'employé seulement) ; seule la saveur `pointage` change (aucun code partagé modifié ; voir
-`docs/prestigepointage/NOTE_VERSION_1.4.3.md`) ; Prestige Mobile 5.8.0+60 (réserve) ne la change pas.
+**1.5.0+10** (appareil autorisé à pointer et demandes RH, plan du serveur du 03/12, point 21 ; après 1.4.3+9 :
+empreintes de l'ancienne borne effacées) ; code partagé modifié : livrée avec Prestige Mobile **5.8.0+60** (voir
+`docs/prestigepointage/NOTE_VERSION_1.5.0.md`).
 
 ## Les 3 règles (permanentes)
 

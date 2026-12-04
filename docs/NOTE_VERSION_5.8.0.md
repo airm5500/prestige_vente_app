@@ -1,7 +1,8 @@
 # Prestige Mobile V3 5.8.0+60 : contrôle d'une suggestion de réserve par pointage (plan du serveur du 03/12)
 
 Même application (`com.dici.prestigemobile.v3`, « Prestige Mobile V3 »), même icône que la 5.7.1+59. Aucune nouvelle
-permission, aucune bibliothèque ajoutée. Prestige Pointage reste en 1.4.3+9 (aucun code partagé modifié).
+permission, aucune bibliothèque ajoutée. Avec Prestige Pointage 1.5.0+10 (appareil autorisé et demandes RH, voir
+`docs/prestigepointage/NOTE_VERSION_1.5.0.md`), dont une partie du code est partagée (§ 2).
 
 Serveur : notice `NOTICE_SERVEUR_2026-12-03_MOBILE_CONTROLE_SUGGESTION_RESERVE.md` (plan du 03/12, point 2), code sur
 `plan/03122026` (lot A `PRES-/plan0312-lot-a-reserve-de99d1` fusionné par `7fb75dc9` ; commits `b8898d03` et
@@ -52,7 +53,18 @@ sans produit déplacé (rien à pointer : le serveur refuserait le pointage) : a
 Grosses suggestions : liste construite au fil du défilement (200 produits : ouverture < 3 s en test, une saisie
 < 250 ms) ; aller à un produit lointain par son CIP construit sa carte puis l'ouvre.
 
-## 2. Écarts entre la notice et le code du serveur (l'application suit le code)
+## 2. Code partagé avec Prestige Pointage 1.5.0 : « Mon pointage » sous la session
+
+Plan du serveur du 03/12, point 21 (`PRES-/plan0312-lot-f-facture-ca-500136`, pas encore fusionnée) : un appareil
+doit être **autorisé par l'officine** pour pointer. `lib/rh/mobile_api.dart` ajoute à chaque appel `v1/rh/moi*` les
+en-têtes `X-Appareil` (dans Prestige Mobile : l'identifiant du terminal, la même valeur que l'« appareil » déjà envoyé
+à `v1/mobile/connexion`, comme le demande la notice) et `X-Appareil-Nom` (marque et modèle, en ASCII) ; nulle part
+ailleurs. « Mon pointage » montre le message du serveur tel quel au-dessus des boutons tant que le téléphone n'est pas
+autorisé, et le refus du pointage s'affiche tel quel (comme tout refus). Serveur sans l'objet `appareil` : rien ne
+change. Sans ces en-têtes, le nouveau serveur refuserait tout pointage de « Mon pointage » (« Appareil non
+enregistré »).
+
+## 3. Écarts entre la notice et le code du serveur (l'application suit le code)
 
 - Un `int_STOCK_REEL` envoyé en texte (« 9 ») n'est pas lu : refus « Stock réel non saisi » (et non « non entier ») :
   l'application envoie des nombres.
@@ -68,7 +80,7 @@ Grosses suggestions : liste construite au fil du défilement (200 produits : ouv
 ## Tests
 
 Nouveaux : `reserve_580` (unitaires), `reserve_580_ecrans`, `reserve_580_integration` (vrai HTTP, serveur simulé
-d'après le code), `reserve_580_ergonomie`, `performance/reserve_580_perf`, `reseau/reserve_580_reseau`, `garde_580` ;
-outil hors CI `outils/captures_580`. Adaptés : `outils/reserve_560_fictive`
+d'après le code), `reserve_580_ergonomie`, `performance/reserve_580_perf`, `reseau/reserve_580_reseau`, `garde_580`,
+`mobile_pointage_580_e2e` (code partagé) ; outil hors CI `outils/captures_580`. Adaptés : `outils/reserve_560_fictive`
 (serveur d'avant le 03/12 : 404, l'ancien contrôle reste vérifié par les tests 5.6.0), gardes de version
-(`v501_version_gradle`, `v3_identite`, gardes de Prestige Pointage).
+(`v501_version_gradle`, `v3_identite`, gardes de Prestige Pointage), `reponse_serveur_1910` (signature du transport).

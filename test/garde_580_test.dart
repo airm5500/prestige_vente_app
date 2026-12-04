@@ -1,9 +1,10 @@
 // NON-RÉGRESSION (garde-fous) — Prestige Mobile V3 5.8.0 (plan du serveur du 03/12 : contrôle d'une suggestion de
-// réserve par pointage) :
+// réserve par pointage ; code partagé avec Prestige Pointage 1.5.0) :
 //  - version 5.8.0+60 et note de version ;
 //  - pointage : relu (GET {id}/pointage) à chaque ouverture ; stocks réels envoyés en NOMBRES, jamais le théorique ;
 //    serveur sans la route : l'ancien contrôle par observation est gardé (aucune route supprimée) ; confirmation dans
 //    le bouton, jamais de fenêtre ; aucun texte saisi ni stock journalisé ; droits inchangés ;
+//  - code partagé : X-Appareil / X-Appareil-Nom ajoutés seulement aux appels v1/rh/moi* ;
 //  - transmission : les deux notices du 03/12 notées, branches et commits du serveur ; fichier consolidé non touché.
 import 'dart:io';
 
@@ -35,6 +36,15 @@ void main() {
     for (final f in ['lib/reserve/reserve_pointage.dart', 'lib/reserve/reserve_pointage_screen.dart']) {
       expect(_lire(f), isNot(contains(RegExp(r'\b(debugPrint|print|journalErreur)\('))), reason: f);
     }
+  });
+
+  test('code partagé : en-têtes de l\'appareil seulement sur v1/rh/moi* (voie de la session)', () {
+    final m = _lire('lib/rh/mobile_api.dart');
+    expect(RegExp(r'entetes: entetesAppareil\(\)').allMatches(m), hasLength(3), reason: 'sonde, appels de la session, envoi brut');
+    expect(m.indexOf('entetesAppareil()'), greaterThan(m.indexOf('class MobileApi')));
+    final d = _lire('lib/rh/rh_api.dart');
+    expect(RegExp(r'\.\.\.\?entetes').allMatches(d), hasLength(1), reason: 'requete() seulement');
+    expect(_lire('lib/serveur/client_prestige.dart'), isNot(contains('X-Appareil')));
   });
 
   test('transmission : notices du 03/12 reçues (branches et commits) ; fichier consolidé non touché', () {

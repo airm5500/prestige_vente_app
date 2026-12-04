@@ -57,7 +57,8 @@ abstract class RhEmpreintes {
 
 /// 4.6.0 (demande 51) : requête quelconque sous la session, avec `X-Client-Ref` (routes `v1/rh/moi…`).
 abstract class RhRequete {
-  Future<ReponseRh> requete(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef});
+  /// [entetes] (Mobile 5.8.0) : en-têtes de plus (X-Appareil, X-Appareil-Nom sur v1/rh/moi*).
+  Future<ReponseRh> requete(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef, Map<String, String>? entetes});
 }
 
 /// Même session (cookies) et même adresse que l'appli.
@@ -108,12 +109,13 @@ class DioRhServeur implements RhServeur, RhPhotos, RhEmpreintes, RhRequete {
       (d) => d.post<String>(chemin, data: jsonEncode(corps), options: Options(headers: {'Content-Type': 'application/json'})));
 
   @override
-  Future<ReponseRh> requete(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef}) =>
+  Future<ReponseRh> requete(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef, Map<String, String>? entetes}) =>
       _envoyer((d) => d.request<String>(chemin,
           data: corps == null ? null : jsonEncode(corps),
           options: Options(method: methode, headers: {
             if (corps != null) 'Content-Type': 'application/json',
             if (clientRef != null) 'X-Client-Ref': clientRef,
+            ...?entetes,
           })));
 
   // Jamais de journal de ces requêtes : le corps contient des gabarits d'empreinte.

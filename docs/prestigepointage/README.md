@@ -23,6 +23,11 @@ de la borne. Voir `NOTE_VERSION_1.4.2.md`. Les sections ci-dessous sur la borne 
 **1.4.3 :** sur une ancienne borne, les modèles d'empreinte des employés, l'état de leur partage et la copie des
 employés sont effacés dès le premier lancement (la file n'en a pas besoin). Voir `NOTE_VERSION_1.4.3.md`.
 
+**1.5.0 (plan du serveur du 03/12, avec Prestige Mobile 5.8.0) :** le téléphone doit être autorisé par l'officine
+pour pointer (en-tête `X-Appareil`, bandeau orange « en attente » avec « Vérifier de nouveau », rouge « retiré »,
+boutons grisés) ; « Mes demandes » : congé, permission, repos, maladie, autre (en cours / traitées, retrait confirmé
+dans le bouton, nouvelle demande). Voir `NOTE_VERSION_1.5.0.md`.
+
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.
 - Elle s'installe **à côté** de Prestige Mobile sur le même terminal.

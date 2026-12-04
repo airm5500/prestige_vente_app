@@ -45,6 +45,7 @@ const _horsCI = {
   'test/outils/captures_contraste_540_test.dart': 'génère les images 1 bit avant / après du contraste d\'impression 5.4.0 (CAPTURES=dossier, SOURCE=PNG gris), jamais en CI',
   'test/outils/captures_reedition_540_test.dart': 'génère les captures PNG de la réédition des ventes et du contraste d\'impression 5.4.0 (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_580_test.dart': 'génère les captures PNG du contrôle d\'une suggestion de réserve par pointage de la 5.8.0 (pointage, écarts, confirmation dans le bouton, rapport, contrôle sans pointage) (CAPTURES=dossier), jamais en CI',
+  'test/outils/captures_150_test.dart': 'génère les captures PNG de Prestige Pointage 1.5.0 (téléphone en attente, retiré, autorisé, mes demandes, nouvelle demande, calendrier) (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_142_test.dart': 'génère les captures PNG de Prestige Pointage 1.4.2 (ouverture d\'une ancienne borne mise à jour : espace employé, bandeau des pointages en attente, badge) (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_141_test.dart': 'génère les captures PNG de Prestige Pointage 1.4.1 (historique daté avec motif, en sortie momentanée après réinstallation, limite des affichages du badge fictif) (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_140_test.dart': 'génère les captures PNG de Prestige Pointage 1.4.0 (connexion, hors réseau, sortie momentanée, badge fictif) (CAPTURES=dossier), jamais en CI',

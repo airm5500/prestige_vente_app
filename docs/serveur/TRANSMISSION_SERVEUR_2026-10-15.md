@@ -1782,8 +1782,9 @@ l'intégration. Code relu (`RhRessource.appareil` / `moi` / `pointerPourMoi` / `
 avec la notice, suivis par l'application : empreinte native = SHA-256(ANDROID_ID + « : » + paquet) (même valeur que
 `v1/appareil/nom`) ; `appareil.message` null quand l'appareil est autorisé ; `X-Appareil-Nom` lu sans décodage
 (envoyé en ASCII) ; seuls `GET v1/rh/moi` et `POST v1/rh/moi/pointages` lisent `X-Appareil` ; `X-Client-Ref` non
-exigé, un refus n'est pas retenu. À prendre en compte dans Prestige Pointage 1.5.0 (code partagé de « Mon
-pointage » compris : sans `X-Appareil`, le nouveau serveur refuserait ses pointages).
+exigé, un refus n'est pas retenu. Pris en compte : **Prestige Pointage 1.5.0+10** et, pour le code partagé (« Mon
+pointage » sous la session envoie aussi `X-Appareil`, sans quoi le nouveau serveur refuserait ses pointages), Prestige
+Mobile 5.8.0+60 ; `docs/prestigepointage/NOTE_VERSION_1.5.0.md`.
 
 Aucune nouvelle demande.
 

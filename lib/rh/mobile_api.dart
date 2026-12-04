@@ -19,6 +19,14 @@
 // session. Serveur sans ces routes (404) : voie v1/mobile ci-dessus, inchangée (avec la liaison au compte de la 4.4.0).
 // Les réglages de l'officine s'appellent KEY_RH_MOBILE_QR / KEY_RH_MOBILE_GPS / KEY_RH_MOBILE_POINTAGE (connexion des
 // téléphones à jeton : KEY_MOBILE_ACTIF) ; l'application ne les lit pas directement (`moi` → pointage.qr / gps).
+//
+// Mobile 5.8.0 / Prestige Pointage 1.5.0 (plan du serveur du 03/12, point 21 ; code lu sur PRES-/plan0312-lot-f-facture-
+// ca-500136 : RhRessource.appareil, MobileServiceImpl.enregistrerAppareil / etatAppareil / pointer) : chaque appel
+// `v1/rh/moi*` porte `X-Appareil` (identifiant STABLE, ≤ 80 caractères, la même valeur que l'« appareil » de
+// v1/mobile/connexion) et `X-Appareil-Nom` (nom lisible, ≤ 80, en ASCII : le serveur lit l'en-tête tel quel, sans
+// décodage) ; nulle part ailleurs. Un nouvel appareil arrive « en attente » : `moi` rend `appareil` (statut,
+// autorise, message) et le pointage est refusé `{success:false, msg, appareil}` (message affiché tel quel, rien n'est
+// gardé pour un nouvel envoi). L'identifiant n'est jamais journalisé.
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -96,7 +104,8 @@ abstract class TransportMobile {
 /// 4.6.0 (demande 51) : appel sous la session de l'application (`v1/rh/moi…`). Lève [MobileHorsLigne] si le serveur
 /// ne répond pas.
 abstract class TransportSession {
-  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef});
+  /// [entetes] (5.8.0) : X-Appareil et X-Appareil-Nom sur `v1/rh/moi*`.
+  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef, Map<String, String>? entetes});
 }
 
 /// Transport de session sur le client RH de l'application (cookies, en-tête X-Prestige-Utilisateur) ; [chemin] relatif
@@ -106,11 +115,11 @@ class TransportSessionRh implements TransportSession {
   TransportSessionRh(this.serveur);
 
   @override
-  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef}) async {
+  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef, Map<String, String>? entetes}) async {
     final s = serveur();
     if (s == null) return (status: 404, body: null);
     try {
-      return await s.requete(methode, '/rh/$chemin', corps: corps, clientRef: clientRef);
+      return await s.requete(methode, '/rh/$chemin', corps: corps, clientRef: clientRef, entetes: entetes);
     } on RhHorsLigne catch (e) {
       throw MobileHorsLigne(e.panne);
     }
@@ -203,10 +212,14 @@ class ResultatMobile<T> {
 
   /// Connexion des téléphones désactivée par l'officine (KEY_MOBILE_ACTIF = 0).
   final bool moduleInactif;
+
+  /// 5.8.0 : pointage refusé pour l'appareil (champ `appareil` du refus : EN_ATTENTE, REVOQUE, '' pour null).
+  final String? refusAppareil;
   const ResultatMobile.ok(T this.valeur)
       : refus = null,
-        moduleInactif = false;
-  const ResultatMobile.refus(String this.refus, {this.moduleInactif = false}) : valeur = null;
+        moduleInactif = false,
+        refusAppareil = null;
+  const ResultatMobile.refus(String this.refus, {this.moduleInactif = false, this.refusAppareil}) : valeur = null;
   bool get ok => refus == null;
 }
 
@@ -264,7 +277,7 @@ class MobileApi extends ChangeNotifier {
     final t = transportSession;
     if (t == null) return false;
     if (_voieSession != null) return _voieSession!;
-    final r = await t.envoyer('GET', 'moi');
+    final r = await t.envoyer('GET', 'moi', entetes: entetesAppareil());
     if (r.status == 404 || r.status == 405) {
       _voieSession = false;
       return false;
@@ -283,7 +296,7 @@ class MobileApi extends ChangeNotifier {
 
   /// Appel de la voie de la session : 401 → session de l'application expirée.
   Future<Map<String, dynamic>> _appelSession(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef}) async {
-    final r = await transportSession!.envoyer(methode, chemin, corps: corps, clientRef: clientRef);
+    final r = await transportSession!.envoyer(methode, chemin, corps: corps, clientRef: clientRef, entetes: entetesAppareil());
     if (r.status == 401) throw const MobileSessionExpiree('Session de l\'application expirée : reconnectez-vous à l\'application.');
     if (r.status == 404) {
       _voieSession = false;
@@ -292,6 +305,21 @@ class MobileApi extends ChangeNotifier {
     final b = r.body;
     if (b == null) return {'success': false, 'message': 'Réponse illisible du serveur (${r.status}).'};
     return b;
+  }
+
+  /// 5.8.0 : en-têtes de l'appareil des appels `v1/rh/moi*` (vides : aucun en-tête).
+  Map<String, String> entetesAppareil() {
+    final a = _borne(appareil().trim(), 80);
+    final n = _borne(nomAsciiAppareil(nomAppareil()), 80).trim();
+    return {if (a.isNotEmpty) enteteAppareil: a, if (n.isNotEmpty) enteteNomAppareil: n};
+  }
+
+  /// Appel brut de la voie de la session sur `v1/rh/<chemin>` avec les en-têtes de l'appareil (demandes RH de
+  /// Prestige Pointage 1.5.0) : le statut (404 : route absente, 401…) est laissé à l'appelant.
+  Future<ReponseHttp> envoyerSession(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef}) {
+    final t = transportSession;
+    if (t == null) return Future.value((status: 404, body: null));
+    return t.envoyer(methode, chemin, corps: corps, clientRef: clientRef, entetes: entetesAppareil());
   }
 
   /// Clé client d'un pointage (X-Client-Ref) : un renvoi ne crée jamais deux pointages.
@@ -468,7 +496,11 @@ class MobileApi extends ChangeNotifier {
   }
 
   ResultatMobile<PointageAccepte> _resultatPointage(Map<String, dynamic> b) {
-    if (b['success'] != true) return ResultatMobile.refus(_message(b, 'Pointage refusé.'));
+    if (b['success'] != true) {
+      // 5.8.0 : refus pour l'appareil (avant tout autre contrôle) : `msg` tel quel, statut de l'appareil.
+      final app = b.containsKey('appareil') ? (b['appareil'] == null ? '' : '${b['appareil']}'.trim().toUpperCase()) : null;
+      return ResultatMobile.refus(_message(b, 'Pointage refusé.'), refusAppareil: app);
+    }
     final heure = '${b['heure'] ?? ''}';
     final sensOk = sensDepuisCode(b['sens']);
     return ResultatMobile.ok(PointageAccepte(
@@ -528,4 +560,34 @@ class MobileApi extends ChangeNotifier {
   }
 
   static String _borne(String s, int n) => s.length > n ? s.substring(0, n) : s;
+}
+
+/// En-têtes de l'appareil (plan du serveur du 03/12, point 21).
+const String enteteAppareil = 'X-Appareil';
+const String enteteNomAppareil = 'X-Appareil-Nom';
+
+const Map<String, String> _sansAccents = {
+  'à': 'a', 'â': 'a', 'ä': 'a', 'á': 'a', 'ã': 'a', 'ç': 'c', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', 'î': 'i', 'ï': 'i',
+  'í': 'i', 'ì': 'i', 'ô': 'o', 'ö': 'o', 'ó': 'o', 'ò': 'o', 'õ': 'o', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ú': 'u', 'ÿ': 'y',
+  'ñ': 'n', 'œ': 'oe', 'æ': 'ae', 'À': 'A', 'Â': 'A', 'Ä': 'A', 'Á': 'A', 'Ç': 'C', 'É': 'E', 'È': 'E', 'Ê': 'E',
+  'Ë': 'E', 'Î': 'I', 'Ï': 'I', 'Ô': 'O', 'Ö': 'O', 'Ù': 'U', 'Û': 'U', 'Ü': 'U', 'Ÿ': 'Y', 'Ñ': 'N', 'Œ': 'OE', 'Æ': 'AE',
+};
+
+/// Nom de l'appareil pour l'en-tête X-Appareil-Nom : le serveur le lit tel quel (sans décodage) et un en-tête HTTP ne
+/// porte sûrement que de l'ASCII : accents retirés (« Téléphone de la caisse » → « Telephone de la caisse »), autres
+/// caractères hors ASCII imprimable retirés, espaces réduites.
+String nomAsciiAppareil(String nom) {
+  final b = StringBuffer();
+  for (final r in nom.runes) {
+    final c = String.fromCharCode(r);
+    final m = _sansAccents[c];
+    if (m != null) {
+      b.write(m);
+    } else if (r >= 0x20 && r < 0x7F) {
+      b.write(c);
+    } else if (r == 0x09 || r == 0xA0) {
+      b.write(' ');
+    }
+  }
+  return b.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
 }

@@ -483,6 +483,180 @@ class FauxServeurPrestige extends ServeurJsonLocal {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Prestige Pointage 1.5.0 / Mobile 5.8.0 (plan du serveur du 03/12, point 21 ; code lu sur
+  // PRES-/plan0312-lot-f-facture-ca-500136) : appareils autorisés à pointer et demandes RH de l'utilisateur.
+  // ---------------------------------------------------------------------------
+
+  /// Appareils enregistrés : « login|X-Appareil » → statut (ACTIF, EN_ATTENTE, REVOQUE).
+  final Map<String, String> appareils = {};
+
+  /// Noms reçus dans X-Appareil-Nom (« login|X-Appareil » → nom).
+  final Map<String, String> nomsAppareilsRecus = {};
+
+  /// Demandes RH fictives (comme t_absence) : id, login, type, debut, fin, demiJournee, motif, statut, demandeLe,
+  /// decidePar, decideLe.
+  final List<Map<String, dynamic>> demandesRh = [];
+
+  /// Demandes reçues avec leur clé X-Client-Ref (POST v1/rh/moi/demandes), refus compris.
+  final List<({String cle, Map<String, dynamic> corps})> demandesRecues = [];
+
+  static String _cleAppareil(String login, String appareil) => '$login|$appareil';
+
+  static String? _messageAppareil(String? statut, bool recu) => switch (statut) {
+        'ACTIF' => null,
+        'EN_ATTENTE' => 'Votre téléphone attend l\'autorisation de l\'officine : demandez au responsable de l\'autoriser'
+            ' (Ressources humaines, onglet « Pointage mobile »).',
+        'REVOQUE' => 'Ce téléphone a été retiré par l\'officine. Demandez au responsable de le réactiver.',
+        _ => recu ? 'Téléphone inconnu : reconnectez-vous pour l\'enregistrer.' : 'Appareil non enregistré : mettez à jour l\'application pour pointer.',
+      };
+
+  /// Responsable : autorise (ou retire, réactive) l'appareil de [login] (le dernier enregistré si [appareil] est nul).
+  void changerAppareil(String login, String statut, {String? appareil}) {
+    final cles = appareils.keys.where((k) => k.startsWith('$login|') && (appareil == null || k == _cleAppareil(login, appareil))).toList();
+    for (final k in cles) {
+      appareils[k] = statut;
+    }
+  }
+
+  /// MobileServiceImpl.enregistrerAppareil : nouvel appareil EN_ATTENTE ; null sans en-tête.
+  String? _enregistrerAppareil(RequeteRecue r, String login) {
+    final a = (r.entete('x-appareil') ?? '').trim();
+    if (a.isEmpty) return null;
+    final app = a.length > 80 ? a.substring(0, 80) : a;
+    final k = _cleAppareil(login, app);
+    appareils.putIfAbsent(k, () => 'EN_ATTENTE');
+    final nom = (r.entete('x-appareil-nom') ?? '').trim();
+    if (nom.isNotEmpty) nomsAppareilsRecus[k] = nom.length > 80 ? nom.substring(0, 80) : nom;
+    return k;
+  }
+
+  Map<String, dynamic> _etatAppareil(String? k, RequeteRecue r) {
+    final st = k == null ? null : appareils[k];
+    return {'enregistre': st != null, 'statut': st, 'autorise': st == 'ACTIF', 'message': _messageAppareil(st, (r.entete('x-appareil') ?? '').isNotEmpty)};
+  }
+
+  /// Serveur du plan du 03/12 (point 21) sur la voie de la session : GET v1/rh/moi enregistre l'appareil (X-Appareil) et
+  /// rend `appareil` ; POST v1/rh/moi/pointages refusé `{success:false, msg, message, appareil}` AVANT tout autre
+  /// contrôle si l'appareil n'est pas ACTIF ; GET / POST / DELETE v1/rh/moi/demandes. À appeler APRÈS
+  /// [activerPointageSession]. [demandes] faux : routes des demandes absentes (404).
+  void activerAppareilsEtDemandes({bool demandes = true}) {
+    String? compte(RequeteRecue r) => r.jsessionid == null ? null : compteSession[r.jsessionid];
+    final pointer = routesParDefaut['POST /rh/moi/pointages']!;
+    var n = 0;
+    routesParDefaut.addAll({
+      'GET /rh/moi': (r) {
+        final login = compte(r);
+        if (login == null) return nonConnecte401;
+        final k = _enregistrerAppareil(r, login);
+        return ReponseLocale({..._moiMobile(login), 'appareil': _etatAppareil(k, r)});
+      },
+      'POST /rh/moi/pointages': (r) async {
+        final login = compte(r);
+        if (login == null) return nonConnecte401;
+        final k = _enregistrerAppareil(r, login);
+        final st = k == null ? null : appareils[k];
+        if (st != 'ACTIF') {
+          final m = _messageAppareil(st, k != null)!;
+          return ReponseLocale({'success': false, 'msg': m, 'message': m, 'appareil': st});
+        }
+        return await pointer(r);
+      },
+      if (demandes) ...{
+        'GET /rh/moi/demandes': (r) {
+          final login = compte(r);
+          if (login == null) return nonConnecte401;
+          if (!employesMobile.containsKey(login)) return refus('Votre compte n\'est rattaché à aucun employé actif : voyez le responsable RH.');
+          final miennes = demandesRh.where((d) => d['login'] == login).toList();
+          Map<String, dynamic> pub(Map<String, dynamic> d) => {
+                for (final e in d.entries)
+                  if (e.key != 'login') e.key: e.value,
+                'resultat': d['statut'] == 'VALIDE' ? 'Validée' : (d['statut'] == 'REFUSE' ? 'Refusée' : 'En attente'),
+                'employe': employesMobile[login],
+              };
+          final enCours = miennes.where((d) => d['statut'] == 'DEMANDE').toList()
+            ..sort((a, b) => '${b['demandeLe']}'.compareTo('${a['demandeLe']}'));
+          final traitees = miennes.where((d) => d['statut'] != 'DEMANDE').toList()
+            ..sort((a, b) => '${b['decideLe']}'.compareTo('${a['decideLe']}'));
+          return ReponseLocale({
+            'success': true,
+            'enCours': [for (final d in enCours) pub(d)],
+            'traitees': [for (final d in traitees) pub(d)],
+            'types': const ['CONGE', 'PERMISSION', 'REPOS', 'MALADIE', 'AUTRE'],
+            'demiJournees': const ['MATIN', 'APRES_MIDI'],
+          });
+        },
+        'POST /rh/moi/demandes': (r) {
+          final login = compte(r);
+          if (login == null) return nonConnecte401;
+          final corps = _jsonOuVide(r.corps);
+          demandesRecues.add((cle: r.clientRef, corps: corps));
+          final deja = demandesRh.where((d) => d['cle'] != null && d['cle'] == r.clientRef && r.clientRef.isNotEmpty).toList();
+          if (deja.isNotEmpty) {
+            return ReponseLocale({'success': true, 'id': deja.single['id'], 'message': 'Demande enregistrée : elle attend d\'être validée.'});
+          }
+          ReponseLocale non(String m) => ReponseLocale({'success': false, 'message': m, 'msg': m});
+          final type = '${corps['type'] ?? ''}'.toUpperCase();
+          final debut = '${corps['debut'] ?? ''}', fin = '${corps['fin'] ?? ''}';
+          final demi = corps['demiJournee'] == null ? '' : '${corps['demiJournee']}';
+          final motif = corps['motif'] == null ? '' : '${corps['motif']}'.trim();
+          if (motif.length > 250) return non('Le motif ne doit pas dépasser 250 caractères.');
+          if (!const ['CONGE', 'PERMISSION', 'REPOS', 'MALADIE', 'AUTRE'].contains(type)) return non('Type d\'absence inconnu.');
+          if (debut.isEmpty || fin.isEmpty || fin.compareTo(debut) < 0) return non('Dates de début et de fin obligatoires, la fin après le début.');
+          if (demi.isNotEmpty && debut != fin) return non('Une demi-journée ne porte que sur un seul jour.');
+          for (final d in demandesRh) {
+            if (d['login'] == login && d['statut'] != 'REFUSE' && '${d['debut']}'.compareTo(fin) <= 0 && '${d['fin']}'.compareTo(debut) >= 0) {
+              return non('Chevauche une absence déjà saisie : ${d['type']} du ${_jjmmaaaa('${d['debut']}')} au ${_jjmmaaaa('${d['fin']}')}.');
+            }
+          }
+          final id = 'A-${++n}';
+          demandesRh.add({
+            'id': id,
+            'login': login,
+            'cle': r.clientRef.isEmpty ? null : r.clientRef,
+            'type': type,
+            'debut': debut,
+            'fin': fin,
+            'demiJournee': demi,
+            'motif': motif,
+            'statut': 'DEMANDE',
+            'jours': demi.isEmpty ? 1 : 0.5,
+            'demandeLe': '2026-12-0${(n % 9) + 1} 09:${(10 + n).toString().padLeft(2, '0')}',
+            'demandePar': employesMobile[login],
+            'decidePar': '',
+            'decideLe': '',
+          });
+          _routeRetrait(id);
+          return ReponseLocale({'success': true, 'id': id, 'message': 'Demande enregistrée : elle attend d\'être validée.'});
+        },
+      },
+    });
+  }
+
+  /// Retrait d'une demande : DELETE v1/rh/moi/demandes/{id} (une route par identifiant : la correspondance se fait sur
+  /// la fin du chemin). Demandes fictives ajoutées à la main dans [demandesRh] : appeler [routesRetraitDemandes].
+  void routesRetraitDemandes() {
+    for (final d in demandesRh) {
+      _routeRetrait('${d['id']}');
+    }
+  }
+
+  void _routeRetrait(String id) {
+    routesParDefaut['DELETE /rh/moi/demandes/$id'] = (r) {
+      final login = r.jsessionid == null ? null : compteSession[r.jsessionid];
+      if (login == null) return nonConnecte401;
+      final x = demandesRh.where((e) => e['id'] == id && e['login'] == login && e['statut'] == 'DEMANDE').toList();
+      if (x.isEmpty) {
+        const m = 'Seule une de vos demandes non encore décidée peut être retirée.';
+        return const ReponseLocale({'success': false, 'message': m, 'msg': m});
+      }
+      demandesRh.remove(x.single);
+      return const ReponseLocale({'success': true, 'message': 'Demande retirée.'});
+    };
+  }
+
+  static String _jjmmaaaa(String iso) => iso.length >= 10 ? '${iso.substring(8, 10)}/${iso.substring(5, 7)}/${iso.substring(0, 4)}' : iso;
+
   /// Droits RH de chaque compte (GET v1/rh/droits) : `{pointer, gerer}` ; compte absent : refus comme le serveur.
   final Map<String, ({bool pointer, bool gerer})> droitsRh = {};
 
