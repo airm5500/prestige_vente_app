@@ -17,12 +17,17 @@
 //   PUT  suggestion-reserve/{id}/controler {observation}                      « le déplacement a bien été réalisé »
 //        (TRAITEE seulement, jamais deux fois : refus {success:false, message} affiché tel quel ; droits du web :
 //        P_TRAITER_RESERVE ou P_SM_RESERVE, et P_RESERVE_SUGGESTION) ; aucun stock ne bouge
+// 5.8.0 — contrôle PAR POINTAGE (plan du serveur du 03/12, point 2 ; lib/reserve/reserve_pointage.dart) :
+//   GET  suggestion-reserve/{id}/pointage                                     écran de pointage, puis rapport
+//   PUT  suggestion-reserve/{id}/controler {observation, lignes:[{lg_SUGGESTION_RESERVE_DETAIL_ID, int_STOCK_REEL}]}
+//   Serveur sans la route (404) : l'ancien contrôle par observation, inchangé.
 // Aucun mouvement direct (assort / reassort) : décision du pharmacien, tout passe par une suggestion.
 // 4.12.0 (demande 60) : sans le droit P_RESERVE_SUGGESTION, toutes les routes ci-dessus sauf `creer` et `motifs`
 // répondent 403 {interdit:true, msg:"Droit manquant : Voir les suggestions de réserve"} : message du serveur affiché,
 // jamais de déconnexion, et les suggestions ne sont plus proposées (DroitsModules.suggestionsRefusees).
 import 'package:prestige_vente_app/droits/droits_modules.dart';
 import 'package:prestige_vente_app/reserve/reserve_models.dart';
+import 'package:prestige_vente_app/reserve/reserve_pointage.dart';
 import 'package:prestige_vente_app/reserve/reserve_regles.dart';
 import 'package:prestige_vente_app/serveur/client_prestige.dart';
 import 'package:prestige_vente_app/serveur/json_tolerant.dart';
@@ -31,6 +36,9 @@ import 'package:prestige_vente_app/serveur/json_tolerant.dart';
 /// réserve », contrôlé avant lui sur les actions).
 bool refusVoirSuggestions(Object e) =>
     e is ErreurHttp && e.droitManquant && (e.detail ?? '').toLowerCase().contains('suggestions de réserve');
+
+/// 5.8.0 : serveur sans GET {id}/pointage (antérieur au plan du 03/12) : l'ancien contrôle par observation est gardé.
+bool routePointageAbsente(Object? e) => e is ErreurHttp && (e.status == 404 || e.status == 405);
 
 /// Refus d'un droit (403 `interdit`) : « Réessayer » n'y changerait rien.
 bool estDroitManquant(Object? e) => e is ErreurHttp && e.droitManquant;
@@ -148,6 +156,17 @@ class ReserveApi {
     return ResultatControle.fromJson(await _voir(() => client.put(
         '/suggestion-reserve/${Uri.encodeComponent(id)}/controler', {'observation': o.length > 500 ? o.substring(0, 500) : o})));
   }
+
+  /// 5.8.0 : écran de pointage du contrôle (avant le contrôle : stock théorique de la destination MAINTENANT) ou
+  /// rapport (après). Serveur sans la route : [ErreurHttp] 404 ([routePointageAbsente]).
+  Future<PointageSuggestion> pointage(String id) async =>
+      PointageSuggestion.fromJson(await _voir(() => client.get('/suggestion-reserve/${Uri.encodeComponent(id)}/pointage')));
+
+  /// 5.8.0 : validation du contrôle par pointage : un stock réel par ligne ([reels] : détail → réel compté), observation
+  /// facultative. Le stock théorique n'est pas envoyé (le serveur le relit et le fige) ; aucun stock n'est ajusté.
+  Future<ResultatPointage> controlerPointage(String id, Map<String, int> reels, {String observation = ''}) async =>
+      ResultatPointage.fromJson(await _voir(() => client.put(
+          '/suggestion-reserve/${Uri.encodeComponent(id)}/controler', corpsControlePointage(reels, observation: observation))));
 
   /// Rejoue seulement les lignes en échec.
   Future<CompteRendu> reessayer(String id) async =>

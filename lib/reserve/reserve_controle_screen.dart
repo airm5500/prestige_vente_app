@@ -12,11 +12,19 @@
 //    tel quel, la liste est relue ;
 //  - détail en lecture seule (GET {id}, aucun verrou) : quantités déplacées, état de chaque ligne, stocks actuels et
 //    emplacements rayon / réserve (demande 74).
+// 5.8.0 (plan du serveur du 03/12, point 2) : le contrôle devient un POINTAGE produit par produit (réel compté, écart
+// au rapport, stock jamais ajusté ; reserve_pointage_screen.dart). GET {id}/pointage est relu à chaque ouverture (une
+// vente entre-temps change le théorique) ; une suggestion contrôlée montre son rapport. Serveur sans la route (404) ou
+// suggestion sans produit déplacé : l'ancien contrôle ci-dessous (détail en lecture, observation), inchangé.
 // Aucune donnée de client, aucun texte saisi n'est journalisé.
 import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/reserve/reserve_api.dart';
 import 'package:prestige_vente_app/reserve/reserve_models.dart';
+import 'package:prestige_vente_app/reserve/reserve_pointage.dart';
+import 'package:prestige_vente_app/reserve/reserve_pointage_screen.dart';
 import 'package:prestige_vente_app/reserve/reserve_widgets.dart';
+import 'package:prestige_vente_app/serveur/choix_produit.dart';
+import 'package:prestige_vente_app/serveur/client_prestige.dart';
 import 'package:prestige_vente_app/serveur/erreur_vue.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:prestige_vente_app/widgets/responsive.dart';
@@ -49,7 +57,10 @@ StatusBadge badgeControle(EnteteSuggestion e) => e.controlee
 /// Liste des suggestions traitées : à contrôler (par défaut) ou contrôlées, filtrées par sens.
 class ReserveControleScreen extends StatefulWidget {
   final ReserveApi api;
-  const ReserveControleScreen({super.key, required this.api});
+
+  /// 5.8.0 : lecture d'un code à l'appareil photo (pointage : aller au produit) ; null : scanner de l'application.
+  final ScanCode? scanner;
+  const ReserveControleScreen({super.key, required this.api, this.scanner});
 
   @override
   State<ReserveControleScreen> createState() => _ReserveControleScreenState();
@@ -98,7 +109,7 @@ class _ReserveControleScreenState extends State<ReserveControleScreen> {
   }
 
   Future<void> _ouvrir(EnteteSuggestion e) async {
-    await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => ReserveControleDetailScreen(api: widget.api, entete: e)));
+    await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => ReserveControleDetailScreen(api: widget.api, entete: e, scanner: widget.scanner)));
     // Relue au retour (contrôle fait ici ou par un autre poste entre-temps), comme la liste des suggestions à traiter.
     if (mounted) _charger();
   }
@@ -235,7 +246,8 @@ class CarteControle extends StatelessWidget {
 class ReserveControleDetailScreen extends StatefulWidget {
   final ReserveApi api;
   final EnteteSuggestion entete;
-  const ReserveControleDetailScreen({super.key, required this.api, required this.entete});
+  final ScanCode? scanner;
+  const ReserveControleDetailScreen({super.key, required this.api, required this.entete, this.scanner});
 
   @override
   State<ReserveControleDetailScreen> createState() => _ReserveControleDetailScreenState();
@@ -247,6 +259,12 @@ class _ReserveControleDetailScreenState extends State<ReserveControleDetailScree
   bool _chargement = true;
   bool _envoi = false;
   bool _change = false;
+
+  /// 5.8.0 : pointage (ou rapport) lu sur le serveur ; null tant qu'il n'est pas lu, ou ancien contrôle.
+  PointageSuggestion? _p;
+
+  /// 5.8.0 : ancien contrôle par observation (serveur sans GET {id}/pointage, ou aucun produit déplacé à pointer).
+  bool _ancien = false;
 
   EnteteSuggestion get _entete => _s?.entete ?? widget.entete;
 
@@ -261,6 +279,33 @@ class _ReserveControleDetailScreenState extends State<ReserveControleDetailScree
       _chargement = true;
       _erreur = null;
     });
+    if (!_ancien) {
+      try {
+        // Relu juste avant d'afficher : une vente depuis la liste change le stock théorique.
+        final p = await widget.api.pointage(widget.entete.id);
+        if (!mounted) return;
+        if (p.controlee || p.aPointer) {
+          setState(() {
+            _p = p;
+            _chargement = false;
+          });
+          return;
+        }
+        // Suggestion sans produit déplacé (rien à pointer) : le serveur refuserait le pointage ; ancien contrôle.
+        _ancien = true;
+      } catch (e) {
+        if (!mounted) return;
+        if (routePointageAbsente(e)) {
+          _ancien = true;
+        } else {
+          setState(() {
+            _erreur = e;
+            _chargement = false;
+          });
+          return;
+        }
+      }
+    }
     try {
       final s = await widget.api.detail(widget.entete.id);
       if (!mounted) return;
@@ -300,6 +345,36 @@ class _ReserveControleDetailScreenState extends State<ReserveControleDetailScree
       afficherErreur(context, err);
       _change = true;
       await _charger();
+    } finally {
+      if (mounted) setState(() => _envoi = false);
+    }
+  }
+
+  /// 5.8.0 : validation du pointage ; true : enregistré (le rapport est relu). Refus du serveur affiché tel quel, puis
+  /// la suggestion est relue (déjà contrôlée par un autre poste : son rapport) ; les saisies restent à l'écran.
+  Future<bool> _controlerPointage(Map<String, int> reels, String observation) async {
+    if (_envoi) return false;
+    setState(() => _envoi = true);
+    try {
+      final r = await widget.api.controlerPointage(widget.entete.id, reels, observation: observation);
+      if (!mounted) return true;
+      _change = true;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('controle-enregistre'),
+        content: Text(r.message.isNotEmpty ? r.message : TextesControle.enregistre),
+        backgroundColor: Pal.green,
+        duration: const Duration(seconds: 6),
+      ));
+      await _charger();
+      return true;
+    } catch (err) {
+      if (!mounted) return false;
+      afficherErreur(context, err);
+      if (err is RefusMetier || err is ErreurHttp) {
+        _change = true;
+        await _charger();
+      }
+      return false;
     } finally {
       if (mounted) setState(() => _envoi = false);
     }
@@ -351,6 +426,7 @@ class _ReserveControleDetailScreenState extends State<ReserveControleDetailScree
     final e = _entete;
     final s = _s;
     final inset = Responsive.sideInset(context);
+    if (!_ancien) return _pointageOuRapport(e);
     Widget corps;
     if (s == null && _erreur != null) {
       corps = ErreurVue(erreur: _erreur!, onReessayer: estDroitManquant(_erreur) ? null : _charger);
@@ -440,6 +516,75 @@ class _ReserveControleDetailScreenState extends State<ReserveControleDetailScree
                 ),
               )
             : null,
+      ),
+    );
+  }
+}
+
+extension on _ReserveControleDetailScreenState {
+  /// 5.8.0 : écran de pointage (suggestion à contrôler) ou rapport (contrôlée).
+  Widget _pointageOuRapport(EnteteSuggestion e) {
+    final p = _p;
+    Widget corps;
+    if (p == null && _erreur != null) {
+      corps = ErreurVue(erreur: _erreur!, onReessayer: estDroitManquant(_erreur) ? null : _charger);
+    } else if (p == null) {
+      corps = const Center(child: CircularProgressIndicator());
+    } else if (p.controlee) {
+      corps = ContentWidth(child: RapportControleVue(pointage: p));
+    } else {
+      corps = PointageControleVue(
+        key: ValueKey('pointage-vue-${widget.entete.id}'),
+        pointage: p,
+        envoi: _envoi,
+        scanner: widget.scanner,
+        onValider: _controlerPointage,
+      );
+    }
+    final ref = p?.ref.isNotEmpty ?? false ? p!.ref : e.ref;
+    final sens = p?.sens ?? e.sens;
+    return PopScope(
+      canPop: !_envoi,
+      child: Scaffold(
+        backgroundColor: Pal.page,
+        body: Column(children: [
+          // Clavier ouvert (saisie du réel) : en-tête réduit à une ligne, pour garder la carte et la barre du bas.
+          if (MediaQuery.viewInsetsOf(context).bottom > 0)
+            Material(
+              key: const ValueKey('pointage-entete-reduit'),
+              color: Pal.navy,
+              child: SafeArea(
+                bottom: false,
+                child: Row(children: [
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(ref.isEmpty ? 'Suggestion' : ref,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
+                  ),
+                  IconButton(
+                    tooltip: 'Fermer',
+                    onPressed: _envoi ? null : () => Navigator.of(context).pop(_change),
+                    icon: const Icon(Icons.close, color: Colors.white),
+                  ),
+                ]),
+              ),
+            )
+          else
+            NavyHeader(
+              title: ref.isEmpty ? 'Suggestion' : ref,
+              subtitle: '${sens.fleche} · ${p != null && p.controlee ? 'rapport du contrôle' : 'contrôle par pointage'}',
+              actions: [
+                IconButton(
+                  tooltip: 'Fermer',
+                  onPressed: _envoi ? null : () => Navigator.of(context).pop(_change),
+                  icon: const Icon(Icons.close, color: Colors.white),
+                ),
+              ],
+            ),
+          if (_chargement && p != null) const LinearProgressIndicator(minHeight: 2),
+          if (_erreur != null && p != null) BandeauErreur(erreur: _erreur!, onReessayer: estDroitManquant(_erreur) ? null : _charger),
+          Expanded(child: corps),
+        ]),
       ),
     );
   }

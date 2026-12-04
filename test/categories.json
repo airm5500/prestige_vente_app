@@ -313,6 +313,13 @@
     "test/pointage_142_garde_test.dart": "non_regression",
     "test/prestigepointage/pointage_142_ergonomie_test.dart": "ergonomie",
     "test/prestigepointage/pointage_143_empreintes_e2e_test.dart": "e2e",
-    "test/pointage_143_garde_test.dart": "non_regression"
+    "test/pointage_143_garde_test.dart": "non_regression",
+    "test/reserve_580_test.dart": "unitaires",
+    "test/reserve_580_ecrans_test.dart": "ecrans",
+    "test/reserve_580_integration_test.dart": "integration",
+    "test/reserve_580_ergonomie_test.dart": "ergonomie",
+    "test/performance/reserve_580_perf_test.dart": "performance",
+    "test/reseau/reserve_580_reseau_test.dart": "reseau",
+    "test/garde_580_test.dart": "non_regression"
   }
 }

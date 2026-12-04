@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:prestige_vente_app/reserve/reserve_api.dart';
 import 'package:prestige_vente_app/reserve/reserve_models.dart';
+import 'package:prestige_vente_app/reserve/reserve_pointage.dart';
 import 'package:prestige_vente_app/serveur/client_prestige.dart';
 
 /// En-tête de suggestion (champs du serveur : SuggestionReserveServiceImpl.enteteJson).
@@ -86,6 +87,11 @@ class ApiControleFictive extends ReserveApi {
     ];
     return PageSuggestions(l, l.length);
   }
+
+  /// 5.8.0 : serveur d'avant le plan du 03/12 (sans GET {id}/pointage, 404) : l'ancien contrôle par observation,
+  /// celui que ces tests 5.6.0 vérifient, reste celui de l'écran.
+  @override
+  Future<PointageSuggestion> pointage(String id) async => throw const ErreurHttp(404);
 
   @override
   Future<SuggestionOuverte> detail(String id) async =>
