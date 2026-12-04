@@ -49,6 +49,47 @@ String codePointagePourEnvoi(String saisi) {
   return t.toUpperCase().replaceAll(' ', '');
 }
 
+/// Prestige Pointage 1.5.0 / Prestige Mobile 5.8.0 (plan du serveur du 03/12, point 21) : état de l'appareil rendu
+/// par `GET v1/rh/moi` (en-tête X-Appareil), `GET v1/mobile/moi` et `POST v1/mobile/connexion` :
+/// `{enregistre, statut: ACTIF | EN_ATTENTE | REVOQUE | null, autorise, message}` (message null quand ACTIF). Le
+/// pointage n'est possible que si `droits.pointage` ET `autorise`. Absent : serveur d'avant le 03/12 (aucun changement).
+class EtatAppareil {
+  final bool enregistre;
+
+  /// `ACTIF`, `EN_ATTENTE`, `REVOQUE` ; '' : aucun (X-Appareil absent ou appareil inconnu).
+  final String statut;
+  final bool autorise;
+
+  /// Message du serveur, affiché tel quel ('' quand l'appareil est autorisé).
+  final String message;
+  const EtatAppareil({this.enregistre = false, this.statut = '', this.autorise = false, this.message = ''});
+
+  static const actif = 'ACTIF';
+  static const enAttente = 'EN_ATTENTE';
+  static const revoque = 'REVOQUE';
+
+  /// null : pas d'objet `appareil` (serveur ancien).
+  static EtatAppareil? lire(Object? v) {
+    if (v is! Map) return null;
+    final statut = v['statut'] == null ? '' : '${v['statut']}'.trim().toUpperCase();
+    return EtatAppareil(
+      enregistre: v['enregistre'] == true,
+      statut: statut,
+      // Comme le serveur : autorisé seulement s'il le dit (ACTIF).
+      autorise: v['autorise'] == true,
+      message: v['message'] == null ? '' : '${v['message']}'.trim(),
+    );
+  }
+
+  bool get enAttenteAutorisation => statut == enAttente;
+  bool get retire => statut == revoque;
+
+  Map<String, dynamic> toJson() => {'enregistre': enregistre, 'statut': statut.isEmpty ? null : statut, 'autorise': autorise, 'message': message};
+
+  @override
+  String toString() => 'EtatAppareil($statut)';
+}
+
 class SessionMobile {
   final String jeton;
   final DateTime? expiration;
@@ -67,6 +108,9 @@ class SessionMobile {
   final bool qr;
   final bool gps;
 
+  /// Prestige Pointage 1.5.0 / Mobile 5.8.0 : état de l'appareil ; null : serveur sans l'objet (comportement d'avant).
+  final EtatAppareil? appareil;
+
   const SessionMobile({
     required this.jeton,
     this.expiration,
@@ -80,7 +124,12 @@ class SessionMobile {
     this.droitPhotos = false,
     this.qr = true,
     this.gps = false,
+    this.appareil,
   });
+
+  /// Appareil connu du serveur et non autorisé à pointer (en attente, retiré, non enregistré) ; faux sur un serveur
+  /// sans l'objet `appareil`.
+  bool get appareilBloque => appareil != null && !appareil!.autorise;
 
   bool get aEmploye => employeId != null && employeId!.isNotEmpty;
 
@@ -108,6 +157,7 @@ class SessionMobile {
       droitPhotos: d['photos'] == true,
       qr: p['qr'] != false,
       gps: p['gps'] == true,
+      appareil: EtatAppareil.lire(j['appareil']),
     );
   }
 
@@ -119,6 +169,7 @@ class SessionMobile {
         'employe': employeId == null ? null : {'id': employeId, 'matricule': employeMatricule, 'nom': employeNom},
         'droits': {'pointage': droitPointage, 'photos': droitPhotos},
         'pointage': {'qr': qr, 'gps': gps},
+        if (appareil != null) 'appareil': appareil!.toJson(),
       };
 
   /// Réglages et droits relus (`moi`) : le jeton et son échéance ne changent pas.

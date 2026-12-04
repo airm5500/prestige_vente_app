@@ -86,8 +86,7 @@ class PageConnexionEmploye extends StatelessWidget {
   final String cle;
   final Widget formulaire;
   final Widget? indicateur;
-  final Future<void> Function() onModeBorne;
-  const PageConnexionEmploye({super.key, required this.cle, required this.formulaire, required this.onModeBorne, this.indicateur});
+  const PageConnexionEmploye({super.key, required this.cle, required this.formulaire, this.indicateur});
 
   Widget _identite({required bool grande}) => Row(children: [
         LogoPointage(taille: grande ? 72 : 52),
@@ -100,14 +99,7 @@ class PageConnexionEmploye extends StatelessWidget {
             NomOfficine(taille: grande ? 18 : 14, align: TextAlign.start),
           ]),
         ),
-        // Borne de l'officine : administrateur seulement (code), comme en 1.3.0.
-        PopupMenuButton<String>(
-          key: const Key('pe_menu'),
-          tooltip: 'Administration',
-          icon: const Icon(Icons.more_vert, color: Colors.white),
-          onSelected: (_) => onModeBorne(),
-          itemBuilder: (_) => const [PopupMenuItem(key: Key('pe_mode_borne'), value: 'borne', child: Text('Borne de l\'officine (administrateur)'))],
-        ),
+        // 1.4.2 : plus de menu « Borne de l'officine (administrateur) » (application de l'employé seulement).
       ]);
 
   Widget _pied(BuildContext context, Color couleur) => Column(mainAxisSize: MainAxisSize.min, children: [
@@ -284,8 +276,7 @@ class EncadreHorsReseau extends StatelessWidget {
 
 class EtapeServeurEmploye extends StatefulWidget {
   final Future<void> Function() onFait;
-  final Future<void> Function() onModeBorne;
-  const EtapeServeurEmploye({super.key, required this.onFait, required this.onModeBorne});
+  const EtapeServeurEmploye({super.key, required this.onFait});
 
   @override
   State<EtapeServeurEmploye> createState() => _EtapeServeurEmployeState();
@@ -364,7 +355,6 @@ class _EtapeServeurEmployeState extends State<EtapeServeurEmploye> {
     final t = Teintes.of(context);
     return PageConnexionEmploye(
       cle: 'pe_serveur',
-      onModeBorne: widget.onModeBorne,
       formulaire: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Semantics(header: true, child: Text('Serveur de la pharmacie', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: t.texte))),
         const SizedBox(height: 2),
@@ -467,9 +457,8 @@ class AdresseHote {
 
 class EtapeConnexionEmploye extends StatefulWidget {
   final SessionEmploye session;
-  final Future<void> Function() onModeBorne;
   final Future<void> Function() onChangerServeur;
-  const EtapeConnexionEmploye({super.key, required this.session, required this.onModeBorne, required this.onChangerServeur});
+  const EtapeConnexionEmploye({super.key, required this.session, required this.onChangerServeur});
 
   @override
   State<EtapeConnexionEmploye> createState() => _EtapeConnexionEmployeState();
@@ -583,7 +572,6 @@ class _EtapeConnexionEmployeState extends State<EtapeConnexionEmploye> {
     final retenu = _retenuPourCeCompte;
     return PageConnexionEmploye(
       cle: 'pe_connexion_ecran',
-      onModeBorne: widget.onModeBorne,
       indicateur: IndicateurServeur(controle: _serveur, onChanger: widget.onChangerServeur),
       formulaire: Form(
         key: _form,

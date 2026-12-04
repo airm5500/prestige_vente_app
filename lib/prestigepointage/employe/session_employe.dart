@@ -9,7 +9,8 @@
 //   POST v1/rh/moi/pointages   → {sens?, code?} + X-Client-Ref (même clé = même réponse, un seul pointage) ; l'heure
 //                                est TOUJOURS celle du serveur ; refus {success:false, message} ; 423 horlogeBloquee
 //                                (heure du serveur fausse) : `msgAppli` affiché (demande 73) ;
-//   GET  v1/rh/moi/pointages   → mes pointages des 16 dernières heures (heure HH:mm, sens, source).
+//   GET  v1/rh/moi/pointages   → mes pointages des 16 dernières heures (heure HH:mm, sens, source ; 1.4.1 : date
+//                                yyyy-MM-dd, demande 76 ; motif quand il est rempli, demande 78).
 // L'heure du serveur affichée vient de l'en-tête HTTP `Date` de ses réponses (aucune route de plus).
 //
 // Envoi sans réponse (réseau coupé) : le pointage reste EN ATTENTE sur le téléphone avec sa clé X-Client-Ref et il est
@@ -38,6 +39,28 @@
 //  - « Se déconnecter » ferme la session SANS effacer le mot de passe retenu (décision du pharmacien) : l'écran de
 //    connexion revient pré-rempli, un appui sur « Se connecter » suffit ; pas de connexion automatique tant que
 //    l'employé ne s'est pas reconnecté (l'application est sur le téléphone personnel de l'employé).
+//
+// 1.4.1 (serveur : demandes 76, 77 et 78 livrées, branche PRES-/demandes-76-77-pointage, acdf470) :
+//  - DEMANDE 76 : chaque pointage de GET v1/rh/moi/pointages porte `date` (yyyy-MM-dd) : l'historique garde les 16 h
+//    et dit « hier » / « le 28/11 » pour ce qui n'est pas du jour (du serveur) ([jourDe]) ; sans `date` : comme avant ;
+//  - DEMANDE 78 : le serveur garde `motif` (≤ 60 caractères) et le rend quand il est rempli : l'état « en sortie
+//    momentanée » (« Pointer mon retour ») se déduit du DERNIER pointage du serveur (SORTIE au motif « Sortie
+//    momentanée », du jour), juste même après réinstallation ; la mémoire du téléphone reste un complément (serveur
+//    sans motif), limitée au même jour ;
+//  - DEMANDE 77 : refus `{success:false, message}` affichés tels quels ; « Trop d'affichages du badge. Réessayez
+//    dans 30 s. » (10 affichages en 15 min) : [IssueBadgeType.tropDAffichages], attente lue dans le message, aucune
+//    relecture automatique ; « Badge à réimprimer par l'administrateur. » : [IssueBadgeType.refusServeur], sans
+//    « Réessayer » (une relecture ne changerait rien et compterait dans la limite) ; `expiration` (date ou null) n'est
+//    pas utilisée.
+//
+// 1.5.0 (plan du serveur du 03/12, point 21 ; code lu sur PRES-/plan0312-lot-f-facture-ca-500136) :
+//  - APPAREIL AUTORISÉ : chaque appel v1/rh/moi* porte X-Appareil = empreinte SHA-256(ANDROID_ID + ":" + paquet)
+//    (FingerprintService.empreinteAppareil, la même que v1/appareil/nom ; à défaut, un identifiant tiré une fois et
+//    gardé sur le téléphone) et X-Appareil-Nom = nom de l'appareil (NomAppareil) ; jamais journalisés. `moi.appareil`
+//    dit si le téléphone peut pointer (ACTIF) ; pointage refusé pour l'appareil : message tel quel, l'état est relu,
+//    rien n'est gardé pour un nouvel envoi. Serveur sans l'objet `appareil` : comme avant ;
+//  - MES DEMANDES (v1/rh/moi/demandes, mes_demandes.dart) : lecture, envoi (X-Client-Ref : une demande = une clé, la
+//    même en cas de nouvel essai après une coupure), retrait d'une demande en attente.
 import 'dart:async';
 import 'dart:convert';
 
@@ -47,12 +70,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/mes_demandes.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/telephone_employe.dart';
 import 'package:prestige_vente_app/rh/mobile_api.dart';
 import 'package:prestige_vente_app/rh/rh_models.dart';
 import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
+import 'package:prestige_vente_app/serveur/nom_appareil.dart';
 import 'package:prestige_vente_app/serveur/panne_serveur.dart';
+import 'package:prestige_vente_app/services/fingerprint_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 /// Identifiants gardés (« Rester connecté sur ce téléphone »).
 abstract class CoffreEmploye {
@@ -141,13 +168,14 @@ class TransportSessionEmploye implements TransportSession {
   TransportSessionEmploye(this.dio, this.surHeure);
 
   @override
-  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef}) async {
+  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef, Map<String, String>? entetes}) async {
     try {
       final r = await dio.request<String>('/rh/$chemin',
           data: corps == null ? null : jsonEncode(corps),
           options: Options(method: methode, headers: {
             if (corps != null) 'Content-Type': 'application/json',
             if (clientRef != null) 'X-Client-Ref': clientRef,
+            ...?entetes,
           }));
       if (reponseIndisponible(r)) throw const MobileHorsLigne(PanneServeur.indisponible);
       SessionEmploye.lireDate(r.headers.value('date'), surHeure);
@@ -233,13 +261,29 @@ class BadgeAffiche {
   String toString() => 'BadgeAffiche(***)';
 }
 
-enum IssueBadgeType { affiche, pasDeBadge, routeAbsente, horsReseau, refus }
+/// 1.4.1 : [refusServeur] = `{success:false, message}` du serveur (badge à réimprimer…), affiché tel quel sans
+/// « Réessayer » ; [tropDAffichages] = limite des affichages atteinte (attente dans [IssueBadge.attente]).
+enum IssueBadgeType { affiche, pasDeBadge, routeAbsente, horsReseau, refus, refusServeur, tropDAffichages }
 
 class IssueBadge {
   final IssueBadgeType type;
   final BadgeAffiche? badge;
   final String message;
-  const IssueBadge(this.type, this.message, [this.badge]);
+
+  /// 1.4.1 : attente annoncée par le serveur (« Réessayez dans 30 s. ») ; null : aucune.
+  final Duration? attente;
+  const IssueBadge(this.type, this.message, [this.badge, this.attente]);
+
+  /// Attente lue dans le message du serveur (« … dans 30 s. », « … dans 2 min. ») ; 30 s si elle n'est pas lisible.
+  static Duration attenteDe(String message) {
+    final m = RegExp(r'(\d+)\s*(min|s)\b').firstMatch(message);
+    final n = m == null ? null : int.tryParse(m[1]!);
+    if (n == null || n <= 0) return const Duration(seconds: 30);
+    return m![2] == 'min' ? Duration(minutes: n) : Duration(seconds: n);
+  }
+
+  /// Refus du serveur pour trop d'affichages (RhRessource.monBadge : « Trop d'affichages du badge. … »).
+  static bool estTropDAffichages(String message) => message.toLowerCase().startsWith('trop d');
 
   static const routeAbsente = 'Disponible avec une version plus récente du serveur.';
   static const pasDeBadge = 'Aucun badge créé pour votre compte : demandez-le à l\'administrateur.';
@@ -278,7 +322,8 @@ class SessionEmploye extends ChangeNotifier {
   /// 1.4.0 : l'employé s'est déconnecté lui-même : pas de connexion automatique à l'ouverture (mot de passe gardé).
   static const prefDeconnecte = 'prestigepointage_employe_deconnecte_v1';
 
-  /// Motif envoyé avec une sortie momentanée (demande 78 ; ignoré par le serveur actuel).
+  /// Motif envoyé avec une sortie momentanée (demande 78 : gardé et rendu par le serveur à jour ; ignoré par un
+  /// serveur plus ancien).
   static const motifMomentanee = 'Sortie momentanée';
 
   /// Adresse du serveur affichée dans le message « hors réseau » (« 192.168.1.50 »).
@@ -322,10 +367,76 @@ class SessionEmploye extends ChangeNotifier {
   MobileApi get api => _api ??= MobileApi(
         transport: _SansVoieJeton(),
         coffre: CoffreJetonMemoire(),
-        appareil: () => '',
-        nomAppareil: () => '',
+        appareil: () => _appareil,
+        nomAppareil: () => NomAppareil.instance.effectif ?? '',
         transportSession: TransportSessionEmploye(dio, _noterHeure),
       );
+
+  // --- appareil (1.5.0) ---------------------------------------------------------------------
+
+  /// Empreinte de l'appareil (64 hexadécimaux, code natif), lue une fois au lancement par [chargerEmpreinte]
+  /// (lib/main_pointage.dart) ; null : inconnue (identifiant de repli). Tests : posée directement.
+  static String? empreinteConnue;
+
+  /// Lecture de l'empreinte au lancement (canal natif, 3 s au plus) ; jamais d'exception, jamais journalisée.
+  static Future<void> chargerEmpreinte([Future<String?> Function() lire = FingerprintService.empreinteAppareil]) async {
+    try {
+      final e = await lire().timeout(const Duration(seconds: 3), onTimeout: () => null);
+      if (e != null && e.isNotEmpty) empreinteConnue = e;
+    } catch (_) {}
+  }
+
+  /// Identifiant de repli (empreinte indisponible), tiré une fois et gardé sur le téléphone.
+  static const prefAppareil = 'prestigepointage_appareil_v1';
+
+  String _appareil = '';
+
+  /// Identifiant envoyé dans X-Appareil (jamais affiché en entier ni journalisé).
+  @visibleForTesting
+  String get identifiantAppareil => _appareil;
+
+  Future<void> _chargerAppareil() async {
+    final e = empreinteConnue;
+    if (e != null && e.isNotEmpty) {
+      _appareil = e.length > 80 ? e.substring(0, 80) : e;
+      return;
+    }
+    if (_appareil.isNotEmpty) return;
+    try {
+      final p = await SharedPreferences.getInstance();
+      var id = p.getString(prefAppareil) ?? '';
+      if (id.isEmpty) {
+        id = 'PP-${const Uuid().v4()}';
+        await p.setString(prefAppareil, id);
+      }
+      _appareil = id;
+    } catch (_) {}
+  }
+
+  /// État de l'appareil rendu par le serveur ; null : serveur sans l'objet (comportement d'avant).
+  EtatAppareil? get appareil => _moi?.appareil;
+
+  /// Le serveur dit que ce téléphone ne peut pas pointer (en attente, retiré, non enregistré).
+  bool get appareilBloque => _moi?.appareilBloque ?? false;
+
+  /// « Vérifier de nouveau » : relit l'état de l'appareil (GET v1/rh/moi) et mes pointages.
+  Future<void> verifierAppareil() => actualiser();
+
+  // --- mes demandes (1.5.0) -----------------------------------------------------------------
+
+  /// Nombre de demandes en cours (dernière lecture) ; null : inconnu (pas encore lu, route absente).
+  int? _demandesEnCours;
+  int? get demandesEnCours => _demandesEnCours;
+
+  late final MesDemandesApi mesDemandes = MesDemandesApi(
+    envoyer: (m, c, {corps, clientRef}) => api.envoyerSession(m, c, corps: corps, clientRef: clientRef),
+    horsReseau: (e) async => e.panne == PanneServeur.injoignable ? await HorsReseau.expliquer(hote) : e.texte,
+    reouvrir: () => _reouvrir(),
+    surLecture: (n) {
+      _demandesEnCours = n;
+      notifyListeners();
+    },
+  );
 
   // --- heure du serveur -------------------------------------------------------------------
   Duration? _ecartServeur;
@@ -382,12 +493,42 @@ class SessionEmploye extends ChangeNotifier {
     return SensPointage.entree;
   }
 
-  /// Ce pointage est-il une sortie momentanée ? (motif rendu par le serveur — demande 78 — ou heure retenue ici).
+  /// Ce pointage est-il une sortie momentanée ? Motif rendu par le serveur (demande 78), sinon heure retenue sur ce
+  /// téléphone (serveur sans motif) ; 1.4.1 : la mémoire du téléphone ne vaut que pour le même jour quand le serveur
+  /// date les pointages (demande 76).
   bool estMomentanee(PointageMobile p) {
     if (p.sens != SensPointage.sortie) return false;
     if (p.motif.toLowerCase().contains('momentan')) return true;
-    return _momentanees.any((m) => m.heure == p.heure);
+    final d = _date(p);
+    return _momentanees.any((m) => m.heure == p.heure && (d.isEmpty || d == _jour(m.t)));
   }
+
+  /// 1.4.1 : jour du serveur (yyyy-MM-dd ; horloge du téléphone si l'heure du serveur est inconnue).
+  String get jourServeur => _jour(heureServeur ?? _maintenant());
+
+  static String _jour(DateTime t) =>
+      '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
+  /// 1.4.1 (demande 76) : jour d'un pointage pour l'historique : '' (du jour, ou date non donnée), « hier » ou
+  /// « le 28/11 ».
+  String jourDe(PointageMobile p) {
+    final j = _date(p);
+    final d = DateTime.tryParse(j);
+    if (j.isEmpty || d == null || j == jourServeur) return '';
+    final a = DateTime.parse(jourServeur);
+    if (DateTime(a.year, a.month, a.day - 1) == DateTime(d.year, d.month, d.day)) return 'hier';
+    return 'le ${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+  }
+
+  /// 1.4.1 : le pointage est du jour (ou non daté : serveur sans la demande 76).
+  bool duJour(PointageMobile p) {
+    final j = _date(p);
+    return j.isEmpty || j == jourServeur;
+  }
+
+  /// Date du pointage au format du serveur (yyyy-MM-dd) ; '' si absente ou d'un autre format (ignorée).
+  static String _date(PointageMobile p) => _formatDate.hasMatch(p.date) ? p.date : '';
+  static final _formatDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
   /// 1.4.0 : état de la journée (dernier pointage des 16 h, pointage en attente compris).
   EtatJournee get etatJournee {
@@ -399,7 +540,8 @@ class SessionEmploye extends ChangeNotifier {
     for (final p in _pointages.reversed) {
       if (p.sens == null) continue;
       if (p.sens == SensPointage.entree) return EtatJournee.present;
-      return estMomentanee(p) ? EtatJournee.sortieMomentanee : EtatJournee.absent;
+      // 1.4.1 : sortie momentanée d'un autre jour : la journée est finie (elle a compté comme le départ).
+      return estMomentanee(p) && duJour(p) ? EtatJournee.sortieMomentanee : EtatJournee.absent;
     }
     return EtatJournee.absent;
   }
@@ -408,7 +550,7 @@ class SessionEmploye extends ChangeNotifier {
   String get heureSortieMomentanee {
     if (_attente?.momentanee ?? false) return _hm(_attente!.tapeA);
     for (final p in _pointages.reversed) {
-      if (p.sens != null) return estMomentanee(p) ? p.heure : '';
+      if (p.sens != null) return estMomentanee(p) && duJour(p) ? p.heure : '';
     }
     return '';
   }
@@ -460,6 +602,7 @@ class SessionEmploye extends ChangeNotifier {
       _attente = a == null ? null : PointageEnAttente.fromJson(jsonDecode(a));
     } catch (_) {}
     await _lireMomentanees();
+    await _chargerAppareil();
     var deconnecte = false;
     try {
       deconnecte = (await SharedPreferences.getInstance()).getBool(prefDeconnecte) ?? false;
@@ -508,6 +651,7 @@ class SessionEmploye extends ChangeNotifier {
     }
     _occ(true);
     try {
+      await _chargerAppareil();
       await DioClient.cookieJar.deleteAll();
       UtilisateurSession.id = null;
       final Response<String> r;
@@ -614,6 +758,11 @@ class SessionEmploye extends ChangeNotifier {
       return IssuePointage(false, 'Un pointage (${_libelle(_attente!).toLowerCase()}) attend encore l\'envoi : il part dès que le réseau revient.',
           enAttente: true);
     }
+    // 1.5.0 : téléphone pas (encore) autorisé par l'officine : message du serveur, rien n'est envoyé ni gardé.
+    final app = appareil;
+    if (app != null && !app.autorise) {
+      return IssuePointage(false, app.message.isNotEmpty ? app.message : 'Ce téléphone n\'est pas autorisé à pointer : voyez le responsable.');
+    }
     final a =
         PointageEnAttente(cle: MobileApi.nouvelleCle(), sens: sens, tapeA: _maintenant(), code: code, momentanee: momentanee && sens == SensPointage.sortie);
     return _envoyer(a);
@@ -663,6 +812,13 @@ class SessionEmploye extends ChangeNotifier {
         return IssuePointage(true, _messageAccepte(a, v, avant));
       }
       final m = r.refus!;
+      // 1.5.0 : refus pour l'appareil (en attente, retiré, inconnu) : message tel quel, rien n'est gardé (aucun nouvel
+      // envoi en boucle) ; l'état de l'appareil est relu pour le bandeau.
+      if (r.refusAppareil != null) {
+        await _garder(null);
+        await actualiser();
+        return IssuePointage(false, m);
+      }
       // 423 : heure du serveur fausse : gardé (même clé), comme les files de l'application.
       if (HorlogeServeur.instance.bloquee || m == messageHorlogeParDefaut) {
         await _garder(a.avecMotif(m));
@@ -719,6 +875,7 @@ class SessionEmploye extends ChangeNotifier {
     } catch (_) {}
     _moi = null;
     _pointages = const [];
+    _demandesEnCours = null;
     _etat = EtatEmploye.connexion;
     notifyListeners();
   }
@@ -757,8 +914,10 @@ class SessionEmploye extends ChangeNotifier {
     } catch (_) {}
     if (j == null) return IssueBadge(IssueBadgeType.refus, 'Réponse illisible du serveur ($code).');
     if (j['success'] != true) {
+      // Demande 77 : clé `message` (repli : `msg`) ; affiché tel quel.
       final m = '${j['message'] ?? j['msg'] ?? ''}'.trim();
-      return IssueBadge(IssueBadgeType.refus, m.isEmpty ? 'Badge refusé par le serveur.' : m);
+      if (IssueBadge.estTropDAffichages(m)) return IssueBadge(IssueBadgeType.tropDAffichages, m, null, IssueBadge.attenteDe(m));
+      return IssueBadge(IssueBadgeType.refusServeur, m.isEmpty ? 'Badge refusé par le serveur.' : m);
     }
     final contenu = '${j['contenu'] ?? ''}'.trim();
     if (j['badge'] != true || contenu.isEmpty) return const IssueBadge(IssueBadgeType.pasDeBadge, IssueBadge.pasDeBadge);

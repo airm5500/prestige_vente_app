@@ -1,0 +1,62 @@
+// NON-RÉGRESSION (garde-fous) — Prestige Pointage 1.5.0 (avec Prestige Mobile V3 5.8.0) : appareil autorisé et
+// demandes RH (plan du serveur du 03/12, point 21) :
+//  - versions 1.5.0+10 / 5.8.0+60 ; note de version ;
+//  - X-Appareil = empreinte de v1/appareil/nom (FingerprintService.empreinteAppareil), lue au lancement, jamais
+//    journalisée ; nom de l'appareil existant (NomAppareil) ;
+//  - refus du pointage pour l'appareil : rien gardé en file ; serveur sans `appareil` : rien de bloqué ;
+//  - demandes : ni employeId ni id envoyés ; X-Client-Ref ; confirmation du retrait dans le bouton (aucune fenêtre) ;
+//  - aucun journal dans les nouveaux fichiers.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+String _lire(String p) => File(p).readAsStringSync();
+
+void main() {
+  test('versions : Prestige Pointage 1.5.0+10 ; Prestige Mobile V3 5.8.0+60 ; note de version', () {
+    final p = _lire('android/app/prestigepointage-version.properties');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.0');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '10');
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.8.0+60');
+    expect(File('docs/prestigepointage/NOTE_VERSION_1.5.0.md').existsSync(), isTrue);
+  });
+
+  test('X-Appareil : empreinte de v1/appareil/nom lue au lancement ; nom de l\'appareil existant', () {
+    final s = _lire('lib/prestigepointage/employe/session_employe.dart');
+    expect(s, contains('static Future<void> chargerEmpreinte([Future<String?> Function() lire = FingerprintService.empreinteAppareil])'));
+    expect(_lire('lib/serveur/nom_appareil_serveur.dart'), contains('Future<String?> Function() empreinte = FingerprintService.empreinteAppareil;'));
+    expect(_lire('lib/main_pointage.dart'), contains('await SessionEmploye.chargerEmpreinte();'));
+    expect(s, contains('appareil: () => _appareil,'));
+    expect(s, contains("nomAppareil: () => NomAppareil.instance.effectif ?? '',"));
+  });
+
+  test('refus pour l\'appareil : rien gardé ; serveur sans objet `appareil` : rien de bloqué', () {
+    final s = _lire('lib/prestigepointage/employe/session_employe.dart');
+    final i = s.indexOf('if (r.refusAppareil != null) {');
+    expect(i, greaterThan(0));
+    expect(s.indexOf('await _garder(null);', i), lessThan(s.indexOf('return IssuePointage(false, m);', i)));
+    expect(_lire('lib/rh/rh_models.dart'), contains('bool get appareilBloque => appareil != null && !appareil!.autorise;'));
+  });
+
+  test('demandes : corps sans employeId ni id, X-Client-Ref, retrait confirmé dans le bouton', () {
+    final d = _lire('lib/prestigepointage/employe/mes_demandes.dart');
+    final corps = RegExp(r'Map<String, dynamic> toJson\(\) => \{[\s\S]*?\};').firstMatch(d)!.group(0)!;
+    expect(corps, isNot(contains('employeId')));
+    expect(corps, isNot(contains("'id'")));
+    expect(d, contains("_appel('POST', 'moi/demandes', corps: d.toJson(), clientRef: cle)"));
+    final e = _lire('lib/prestigepointage/employe/mes_demandes_screen.dart');
+    expect(e, contains("'Confirmer le retrait ?'"));
+    expect(RegExp(r'showDialog').allMatches(e), hasLength(1), reason: 'seulement le calendrier');
+  });
+
+  test('aucun journal dans les fichiers de 1.5.0', () {
+    for (final f in [
+      'lib/prestigepointage/employe/mes_demandes.dart',
+      'lib/prestigepointage/employe/mes_demandes_screen.dart',
+      'lib/prestigepointage/employe/session_employe.dart',
+      'lib/prestigepointage/employe/pointage_employe_screen.dart',
+    ]) {
+      expect(_lire(f), isNot(contains(RegExp(r'\b(debugPrint|print|journalErreur|developer\.log)\('))), reason: f);
+    }
+  });
+}

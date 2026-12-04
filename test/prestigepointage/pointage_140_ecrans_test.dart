@@ -106,7 +106,7 @@ void main() {
     await s.loadSettings();
     await t.pumpWidget(ChangeNotifierProvider<SettingsProvider>.value(
       value: s,
-      child: MaterialApp(home: EtapeServeurEmploye(onFait: () async {}, onModeBorne: () async {})),
+      child: MaterialApp(home: EtapeServeurEmploye(onFait: () async {})),
     ));
     await t.pump();
     expect(t.widget<TextField>(find.byKey(const Key('pe_serveur_adresse'))).controller!.text, '192.168.1.50');

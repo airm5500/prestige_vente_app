@@ -38,7 +38,7 @@ class _Session implements TransportSession {
   final List<String?> cles = [];
   int statutMoi = 200;
   @override
-  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef}) async {
+  Future<ReponseHttp> envoyer(String methode, String chemin, {Map<String, dynamic>? corps, String? clientRef, Map<String, String>? entetes}) async {
     appels.add('$methode $chemin');
     if (statutMoi != 200) return (status: statutMoi, body: null);
     if (chemin == 'moi') {

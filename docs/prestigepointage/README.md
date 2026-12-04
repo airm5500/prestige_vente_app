@@ -1,4 +1,4 @@
-# Prestige Pointage — téléphone de l'employé, ou borne de pointage sans compte
+# Prestige Pointage — l'application de pointage de l'employé, sur son téléphone
 
 Application Android **séparée** de Prestige Mobile.
 
@@ -10,9 +10,23 @@ une fois l'adresse du serveur, se connecte avec SES identifiants Prestige, puis 
 défaut 192.168.1.50:8080, message « hors du réseau de la pharmacie », sortie momentanée / retour / départ, badge de
 l'employé affiché pour se connecter à un poste. Voir `NOTE_VERSION_1.4.0.md`.
 
-**Borne de l'officine (administrateur seulement : menu « Borne de l'officine (administrateur) », code administrateur ;
-une borne déjà enrôlée le reste) :** les employés y pointent avec leur badge, sans compte. Le terminal est partagé et
-n'est jamais connecté à un compte (sections ci-dessous).
+**1.4.1 :** serveur des demandes 76, 77 et 78 (`acdf470`) : la veille marquée « hier » dans « Mes pointages »,
+« Pointer mon retour » d'après le serveur (juste même après une réinstallation), limite des affichages du badge
+(« Trop d'affichages… » tel quel, jamais de relecture automatique). Voir `NOTE_VERSION_1.4.1.md`.
+
+**1.4.2 (décision du pharmacien du 02/12) : uniquement l'application de l'employé, sur son téléphone.** Elle s'ouvre
+toujours sur l'espace employé ; plus de borne, d'assistant d'enrôlement ni de menu « Borne de l'officine
+(administrateur) ». La borne reste disponible dans **Prestige Mobile**. Un appareil qui était une borne (1.0.0 à
+1.4.1) envoie d'abord les pointages restés dans sa file (bandeau discret tant qu'il en reste), puis oublie l'identité
+de la borne. Voir `NOTE_VERSION_1.4.2.md`. Les sections ci-dessous sur la borne décrivent les versions 1.0.0 à 1.4.1.
+
+**1.4.3 :** sur une ancienne borne, les modèles d'empreinte des employés, l'état de leur partage et la copie des
+employés sont effacés dès le premier lancement (la file n'en a pas besoin). Voir `NOTE_VERSION_1.4.3.md`.
+
+**1.5.0 (plan du serveur du 03/12, avec Prestige Mobile 5.8.0) :** le téléphone doit être autorisé par l'officine
+pour pointer (en-tête `X-Appareil`, bandeau orange « en attente » avec « Vérifier de nouveau », rouge « retiré »,
+boutons grisés) ; « Mes demandes » : congé, permission, repos, maladie, autre (en cours / traitées, retrait confirmé
+dans le bouton, nouvelle demande). Voir `NOTE_VERSION_1.5.0.md`.
 
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.

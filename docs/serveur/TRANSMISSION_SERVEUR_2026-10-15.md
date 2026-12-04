@@ -1709,6 +1709,85 @@ retient seulement l'heure de ses sorties momentanées pour proposer « Pointer m
 - `GET v1/rh/moi/pointages` rend `motif` ; 401 sans session inchangé.
 
 Réponse attendue : branche et commit.
+
+---
+
+### Demandes 76, 77 et 78 : livrées (branche `PRES-/demandes-76-77-pointage`, commit `acdf470`), pas encore fusionnées dans `integration/recette-2026-10-29` ; prises en compte en Prestige Pointage 1.4.1
+
+Code relu (`RhRessource.monBadge`, `RhBadgeService.badgeDuTelephone`, `MobileServiceImpl.pointage` / `motifMobile`) :
+contrats conformes à ce que Prestige Pointage 1.4.0 attendait, aucun écart.
+
+- 76 : chaque pointage de `GET v1/rh/moi/pointages` (et `v1/mobile/pointages`) porte `"date":"yyyy-MM-dd"`.
+  Prestige Pointage 1.4.1 garde les 16 h et écrit « Entrée hier à 22:00 » / « le 28/11 » pour ce qui n'est pas du
+  jour (avant : la veille était cachée) ; sans `date` : comme avant.
+- 77 : `{success:true, badge:true, format:"QR"|"CODE_BARRES", contenu, numero, expiration ("yyyy-MM-dd" ou null),
+  pinDemande, pinDefini}` ; `{success:true, badge:false}` ; refus `{success:false, message}` (clé `message`, lue en
+  premier, `msg` en repli) : « Badge à réimprimer par l'administrateur. » (affiché tel quel, sans « Réessayer ») et
+  « Trop d'affichages du badge. Réessayez dans 30 s. » (10 affichages en 15 min ; affiché tel quel, « Réessayer » grisé
+  pendant l'attente lue dans le message, « 30 s » ou « N min ») ; Code 128 sans texte sous les barres, comme
+  l'application le dessinait ; `Cache-Control: no-store`. L'application ne relit jamais le badge seule (chaque lecture
+  compte dans la limite) et n'ouvre qu'un écran du badge à la fois. `expiration` n'est pas utilisée.
+- 78 : `motif` (≤ 60 caractères, rogné) gardé dans `t_pointage.motif` et rendu par `GET v1/rh/moi/pointages` quand il
+  est rempli. Prestige Pointage déduit « en sortie momentanée » (« Pointer mon retour ») du DERNIER pointage du
+  serveur (SORTIE au motif « Sortie momentanée »), juste même après une réinstallation ; 1.4.1 : seulement s'il est du
+  jour (une sortie momentanée de la veille ne compte plus) ; serveur sans motif : mémoire du téléphone comme avant.
+  Autre motif (borne, web) : affiché sous le pointage.
+
+Aucune nouvelle demande. Proposition du serveur (code temporaire de 60 s à usage unique, option de la 77) : à décider
+par le pharmacien ; l'application l'afficherait sans changement de contrat si `contenu` change à chaque lecture.
+
+### Demande 75 : fusionnée dans `integration/recette-2026-10-29` (`a4793a7`, code `f32eb71` de `PRES-/demande75-mobile-3011`)
+
+Code relu : `GET v1/reception/parametres` → `comparaisonStockBl` (`THEORIQUE` | `MACHINE`, toute valeur autre que 1
+vaut `THEORIQUE`) et `controleBlCentralise: true` ; `P_BL_MODIFIER_CONTROLE_LIVRAISON` et `P_BL_MODIFIER_POINTAGE`
+vérifiés sur les deux routes `checked-quantities` (401 puis 403 `{success:false, interdit:true, msg}` ; avec le
+droit : 202 sans corps), listés par `GET v1/user/droits` ; `droits` de `POST v1/user/auth` :
+`{creerInventaire, voirStockTheorique, voirDejaCompte, cumulQuantite}` ; lignes d'inventaire sans `quantiteInitiale` /
+`quantiteSaisie` sans les privilèges. Concorde avec Prestige Mobile 5.7.x (et PrestigePOS 1.20.x) et Prestige
+Inventaire 5.1.1 : aucun changement côté applications.
+
+### Demandes 76, 77 et 78 : fusionnées dans `integration/recette-2026-10-29` (`0746ac5` et `ec0d613`, tête `b3e3fcf`)
+
+Fusion de `PRES-/demandes-76-77-pointage` (`acdf470`, déjà relu pour Prestige Pointage 1.4.1) : `0746ac5` (fusion :
+`RhRessource`, `MobileServiceImpl`, `docs/notices/REPONSE_DEMANDES_MOBILES.md`) et `ec0d613` (test e2e du serveur
+rendu rejouable : `X-Client-Ref` uniques). Tête de la branche au 02/12 : `b3e3fcf`. `RhRessource.java` et
+`MobileServiceImpl.java` identiques à `acdf470` : contrats suivis par Prestige Pointage 1.4.1 inchangés, rien à faire
+côté applications. Les routes signées `v1/borne-pointage/*` (demande 57, `BornePointageRessource`) sont toujours
+présentes : Prestige Pointage 1.4.2 (application de l'employé seulement, décision du pharmacien du 02/12) s'en sert une
+dernière fois pour envoyer la file restée sur un appareil qui était une borne, puis efface l'identité de la borne
+(voir `docs/prestigepointage/NOTE_VERSION_1.4.2.md`). La borne reste disponible dans Prestige Mobile. Aucune nouvelle
+demande.
+
+### Plan du serveur du 03/12/2026 : deux notices reçues le 03/12 (points 2 et 21), pas encore dans `integration/recette-2026-10-29`
+
+**Point 2 — contrôle d'une suggestion de réserve par pointage** (notice
+`NOTICE_SERVEUR_2026-12-03_MOBILE_CONTROLE_SUGGESTION_RESERVE.md`). Code sur `plan/03122026` (lot A
+`PRES-/plan0312-lot-a-reserve-de99d1` fusionné par `7fb75dc9` ; commits `b8898d03` — `GET v1/suggestion-reserve/{id}/pointage`,
+`PUT {id}/controler` avec `lignes`, `PointageControle`, migration V8.1.1 — et `ecdcbfd1` — écran du web, notice). Pas
+encore fusionné dans l'intégration. Code relu (`SuggestionReserveRessource`, `SuggestionReserveServiceImpl.pointage` /
+`controler`) ; écarts avec la notice, suivis par l'application : un `int_STOCK_REEL` en texte n'est pas lu (refus
+« Stock réel non saisi », l'application envoie des nombres) ; refus non cité « Aucun produit deplace : rien a pointer. »
+(l'application garde alors l'ancien contrôle) ; « Stock reel non entier » sans accent ; « (écart total …, stock non
+ajusté) » seulement s'il y a des écarts, total écrit « -2 » ; `GET {id}/pointage` ne vérifie pas le statut (pointage
+proposé pour une suggestion TRAITÉE seulement). Pris en compte : **Prestige Mobile V3 5.8.0+60** (PrestigePOS 1.21.0),
+`docs/NOTE_VERSION_5.8.0.md` ; serveur sans la route : ancien contrôle par observation.
+
+**Point 21 — application de pointage : appareil autorisé et demandes RH** (notice
+`NOTICE_SERVEUR_2026-12-03_MOBILE_RH_POINTAGE.md`). Code sur `PRES-/plan0312-lot-f-facture-ca-500136` : `b6015378`
+(appareils autorisés, `v1/rh/moi/demandes`, type `PERMISSION`, migration V8.2.1 `autorise_par` / `autorise_le`),
+`cf6bb75b` (appareil enregistré avant le pointage, message null quand autorisé), `da381098` (notice), `b2e0b3a8`,
+`ac920805`, `71ec48c0` (tests d'écran, page mobile web). Pas encore fusionné dans `plan/03122026` ni dans
+l'intégration. Code relu (`RhRessource.appareil` / `moi` / `pointerPourMoi` / `mesDemandes` / `demanderPourMoi` /
+`annulerMaDemande`, `MobileServiceImpl.enregistrerAppareil` / `etatAppareil` / `pointer`, `RhServiceImpl`) ; écarts
+avec la notice, suivis par l'application : empreinte native = SHA-256(ANDROID_ID + « : » + paquet) (même valeur que
+`v1/appareil/nom`) ; `appareil.message` null quand l'appareil est autorisé ; `X-Appareil-Nom` lu sans décodage
+(envoyé en ASCII) ; seuls `GET v1/rh/moi` et `POST v1/rh/moi/pointages` lisent `X-Appareil` ; `X-Client-Ref` non
+exigé, un refus n'est pas retenu. Pris en compte : **Prestige Pointage 1.5.0+10** et, pour le code partagé (« Mon
+pointage » sous la session envoie aussi `X-Appareil`, sans quoi le nouveau serveur refuserait ses pointages), Prestige
+Mobile 5.8.0+60 ; `docs/prestigepointage/NOTE_VERSION_1.5.0.md`.
+
+Aucune nouvelle demande.
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes

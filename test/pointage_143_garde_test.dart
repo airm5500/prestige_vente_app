@@ -1,0 +1,47 @@
+// NON-RÉGRESSION (garde-fous) — Prestige Pointage 1.4.3 (décision du pharmacien : « oui efface les empreintes de
+// l'ancienne borne ») :
+//  - version 1.4.3+9 ; Prestige Mobile V3 INCHANGÉE (5.7.1+59) : aucun code partagé modifié ;
+//  - les clés effacées sont EXACTEMENT celles de lib/rh (modèles d'empreinte du stockage sécurisé, état du partage),
+//    dans le stockage de Prestige Pointage (Prestige Mobile est une autre application : autre stockage) ;
+//  - effacement AVANT la lecture et l'envoi de la file (elle n'en a pas besoin : corps du pointage sans modèle ni
+//    copie des employés) ; marque de nettoyage retirée seulement si tout a réussi ; rien de journalisé.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:prestige_vente_app/prestigepointage/ancienne_borne.dart';
+import 'package:prestige_vente_app/rh/empreintes_partagees.dart';
+
+String _lire(String p) => File(p).readAsStringSync();
+
+void main() {
+  test('versions : Prestige Pointage 1.4.3+9 puis 1.5.0+10 ; Prestige Mobile V3 5.7.1+59 puis 5.8.0+60 puis 5.8.0+60 (code partagé de 1.5.0) ; note de version', () {
+    final p = _lire('android/app/prestigepointage-version.properties');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.0');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '10');
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.8.0+60');
+    expect(File('docs/prestigepointage/NOTE_VERSION_1.4.3.md').existsSync(), isTrue);
+  });
+
+  test('clés effacées = celles de lib/rh (inchangé) : modèles d\'empreinte et état du partage', () {
+    expect(_lire('lib/rh/identification.dart'), contains("static const _cle = '${AncienneBorne.cleEmpreintes}';"));
+    expect(AncienneBorne.prefPartageEmpreintes, EmpreintesPartagees.pref);
+    expect(_lire('lib/rh/rh_store.dart'), contains("await txn.delete('rh_employes');"), reason: 'viderEmployes : copie des employés');
+  });
+
+  test('la file n\'a pas besoin des modèles ni de la copie des employés : effacement avant la lecture de la file', () {
+    final corps = RegExp(r'Map<String, dynamic> get corps => \{[\s\S]*?\};').firstMatch(_lire('lib/rh/rh_models.dart'))!.group(0)!;
+    for (final c in ["'id'", "'employeId'", "'jour'", "'heure'", "'sens'", "'motif'"]) {
+      expect(corps, contains(c));
+    }
+    expect(corps, isNot(contains('modele')));
+    final m = _lire('lib/prestigepointage/ancienne_borne.dart');
+    final charger = RegExp(r'Future<void> charger\(\) async \{[\s\S]*?\n  \}').firstMatch(m)!.group(0)!;
+    expect(charger.indexOf('await nettoyer('), greaterThan(0));
+    expect(charger.indexOf('await nettoyer('), lessThan(charger.indexOf('_lireFile(')), reason: 'effacé tout de suite, sans attendre la file');
+    final n = RegExp(r'Future<bool> nettoyer\([\s\S]*?\n  \}').firstMatch(m)!.group(0)!;
+    expect(n.indexOf('if (ok) {'), lessThan(n.indexOf('remove(prefNettoyage)')), reason: 'marque retirée seulement après réussite');
+    expect(n, contains('.timeout('), reason: 'jamais bloquant');
+    expect(m, isNot(contains(RegExp(r'\b(debugPrint|print)\('))));
+    expect(n, isNot(contains('journal')));
+  });
+}

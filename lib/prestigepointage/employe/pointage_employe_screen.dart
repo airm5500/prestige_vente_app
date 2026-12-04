@@ -4,8 +4,8 @@
 //   2. connexion avec SES identifiants Prestige ;
 //   3. un écran unique : nom de l'employé, heure du serveur, gros bouton selon le dernier pointage, mes pointages des
 //      dernières 16 h, déconnexion.
-// Rien d'autre : aucune vente, aucun menu de Prestige Mobile. La borne de l'officine (terminal partagé) reste
-// accessible par le menu « Borne de l'officine (administrateur) », derrière le code administrateur de l'appareil.
+// Rien d'autre : aucune vente, aucun menu de Prestige Mobile. 1.4.2 : plus de menu « Borne de l'officine
+// (administrateur) » (l'application est uniquement celle de l'employé ; la borne reste dans Prestige Mobile).
 // Chaque appui donne un message (succès, refus du serveur tel quel, réseau, attente) : aucun bouton sans réaction.
 //
 // 1.4.0 (retours du pharmacien du 01/12) :
@@ -15,13 +15,22 @@
 //  - après l'arrivée : « Sortie momentanée » (pause, course…) et « Pointer mon départ » ; après une sortie
 //    momentanée : « Pointer mon retour » (session_employe.dart : ce qui est envoyé) ;
 //  - « Se connecter à un poste (badge) » : badge de l'employé affiché tel que le web l'imprime (badge_employe_screen.dart).
+//
+// 1.4.1 (serveur : demandes 76 à 78 livrées) : l'historique garde les 16 h et dit « hier » / « le 28/11 » pour ce
+// qui n'est pas du jour (date du serveur) ; « Sortie momentanée » d'après le motif rendu par le serveur ; le bouton
+// du badge n'ouvre qu'un écran à la fois (chaque ouverture est un affichage compté par le serveur).
+//
+// 1.5.0 (plan du serveur du 03/12, point 21) : état de l'appareil sous le nom (ACTIF : rien ; EN_ATTENTE : bandeau
+// orange avec le message du serveur tel quel, boutons de pointage grisés, « Vérifier de nouveau » ; REVOQUE : bandeau
+// rouge) ; pointage possible seulement si droits.pointage ET appareil autorisé (serveur sans l'objet : comme avant) ;
+// bouton « Mes demandes » avec le nombre de demandes en cours (mes_demandes_screen.dart).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/badge_employe_screen.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/connexion_employe_screen.dart';
+import 'package:prestige_vente_app/prestigepointage/employe/mes_demandes_screen.dart';
 import 'package:prestige_vente_app/prestigepointage/employe/session_employe.dart';
-import 'package:prestige_vente_app/prestigepointage/mode_pointage.dart';
 import 'package:prestige_vente_app/providers/settings_provider.dart';
 import 'package:prestige_vente_app/rh/rh_models.dart';
 import 'package:prestige_vente_app/screens/common/camera_scan_screen.dart';
@@ -101,7 +110,75 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
   }
 
   void _change() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // 1.5.0 : nombre de mes demandes en cours lu une fois la session ouverte (hors de l'ouverture elle-même).
+    if (_session.etat == EtatEmploye.pret && !_demandesLues) {
+      _demandesLues = true;
+      unawaited(_session.mesDemandes.lire());
+    } else if (_session.etat == EtatEmploye.connexion) {
+      _demandesLues = false;
+    }
+    setState(() {});
+  }
+
+  bool _demandesLues = false;
+
+  /// 1.5.0 : « Mes demandes » ; au retour, le nombre en cours est déjà relu par l'écran.
+  bool _demandesOuvertes = false;
+  Future<void> _mesDemandes() async {
+    if (_demandesOuvertes) return;
+    _demandesOuvertes = true;
+    try {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => MesDemandesEcran(api: _session.mesDemandes)));
+    } finally {
+      _demandesOuvertes = false;
+    }
+  }
+
+  /// 1.5.0 : « Vérifier de nouveau » (état de l'appareil relu).
+  bool _verification = false;
+  Future<void> _verifierAppareil() async {
+    if (_verification) return;
+    setState(() => _verification = true);
+    await _session.verifierAppareil();
+    if (!mounted) return;
+    setState(() => _verification = false);
+    final a = _session.appareil;
+    if (a != null && a.autorise) _dire('Téléphone autorisé : vous pouvez pointer.', ok: true);
+  }
+
+  /// 1.5.0 : bandeau de l'état de l'appareil (rien s'il est autorisé ou si le serveur ne le donne pas).
+  Widget? _bandeauAppareil() {
+    final a = _session.appareil;
+    if (a == null || a.autorise) return null;
+    final retire = a.retire;
+    final fond = retire ? const Color(0xFFFDECEC) : const Color(0xFFFFF4E0);
+    final encre = retire ? _rouge : _orangeFonce;
+    final m = a.message.isNotEmpty
+        ? a.message
+        : (retire ? 'Ce téléphone a été retiré par l\'officine.' : 'Votre téléphone attend l\'autorisation de l\'officine.');
+    return Container(
+      key: Key(retire ? 'pe_appareil_retire' : 'pe_appareil_attente'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+      decoration: BoxDecoration(color: fond, borderRadius: BorderRadius.circular(12), border: Border.all(color: encre.withValues(alpha: 0.35))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(retire ? Icons.block : Icons.hourglass_top, color: encre),
+          const SizedBox(width: 8),
+          Expanded(child: Text(m, key: const Key('pe_appareil_message'), style: TextStyle(color: encre, fontWeight: FontWeight.w600, fontSize: 15))),
+        ]),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            key: const Key('pe_verifier'),
+            style: TextButton.styleFrom(foregroundColor: encre, minimumSize: const Size(48, 48)),
+            onPressed: _verification || _session.occupe ? null : _verifierAppareil,
+            icon: _verification ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh),
+            label: const Text('Vérifier de nouveau'),
+          ),
+        ),
+      ]),
+    );
   }
 
   @override
@@ -153,16 +230,18 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     setState(() => _serveurOk = false);
   }
 
+  /// 1.4.1 : un seul écran du badge à la fois (un double appui ne fait pas deux affichages comptés par le serveur).
+  bool _badgeOuvert = false;
   Future<void> _badge() async {
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => EcranBadgeEmploye(session: _session, dureeMax: PointageEmployeOutils.dureeBadge),
-    ));
-  }
-
-  Future<void> _modeBorne() async {
-    final code = PointageEmployeOutils.codeAdmin ?? widget.codeAdmin;
-    if (!await code(context) || !mounted) return;
-    await ModePointage.choisir(ModePointage.borne);
+    if (_badgeOuvert) return;
+    _badgeOuvert = true;
+    try {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => EcranBadgeEmploye(session: _session, dureeMax: PointageEmployeOutils.dureeBadge),
+      ));
+    } finally {
+      _badgeOuvert = false;
+    }
   }
 
   Future<void> _pointer(SensPointage sens, {bool momentanee = false}) async {
@@ -203,7 +282,6 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     if (ok == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (!ok) {
       return EtapeServeurEmploye(
-        onModeBorne: _modeBorne,
         onFait: () async {
           try {
             await (await SharedPreferences.getInstance()).setBool(AccueilEmploye.prefServeur, true);
@@ -222,7 +300,6 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     if (_session.etat == EtatEmploye.connexion) {
       return EtapeConnexionEmploye(
         session: _session,
-        onModeBorne: _modeBorne,
         onChangerServeur: _changerServeur,
       );
     }
@@ -247,20 +324,20 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
           IconButton(
               key: const Key('pe_actualiser'),
               tooltip: 'Actualiser',
-              onPressed: _session.occupe ? null : () => _session.actualiser(),
+              onPressed: _session.occupe
+                  ? null
+                  : () {
+                      _session.actualiser();
+                      unawaited(_session.mesDemandes.lire());
+                    },
               icon: const Icon(Icons.refresh)),
           PopupMenuButton<String>(
             key: const Key('pe_menu'),
             onSelected: (v) async {
-              if (v == 'deconnexion') {
-                await _session.deconnecter();
-              } else if (v == 'borne') {
-                await _modeBorne();
-              }
+              if (v == 'deconnexion') await _session.deconnecter();
             },
             itemBuilder: (_) => const [
               PopupMenuItem(key: Key('pe_deconnexion'), value: 'deconnexion', child: Text('Se déconnecter')),
-              PopupMenuItem(key: Key('pe_mode_borne'), value: 'borne', child: Text('Borne de l\'officine (administrateur)')),
             ],
           ),
         ],
@@ -284,6 +361,7 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: grand ? 26 : 20, fontWeight: FontWeight.w700, color: Pal.navy, fontFeatures: const [FontFeature.tabularFigures()]),
                 ),
+                if (_bandeauAppareil() case final b?) ...[const SizedBox(height: 12), b],
                 const SizedBox(height: 16),
                 ..._boutons(grand),
                 if (_message != null) ...[
@@ -331,6 +409,19 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                 SizedBox(
                   height: 52,
                   child: OutlinedButton.icon(
+                    key: const Key('pe_demandes'),
+                    style: outlineButton,
+                    onPressed: _mesDemandes,
+                    icon: const Icon(Icons.event_note),
+                    label: Text(_session.demandesEnCours == null || _session.demandesEnCours == 0
+                        ? 'Mes demandes'
+                        : 'Mes demandes (${_session.demandesEnCours} en cours)'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 52,
+                  child: OutlinedButton.icon(
                     key: const Key('pe_badge'),
                     style: outlineButton,
                     onPressed: _badge,
@@ -339,7 +430,7 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                   ),
                 ),
                 const SizedBox(height: 18),
-                Text(_duJour ? 'MES POINTAGES DU JOUR' : 'MES POINTAGES (DERNIÈRES 16 H)',
+                Text(_seulementDuJour ? 'MES POINTAGES DU JOUR' : 'MES POINTAGES (DERNIÈRES 16 H)',
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Pal.muted)),
                 const SizedBox(height: 6),
                 Container(
@@ -355,8 +446,9 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                               contentPadding: EdgeInsets.zero,
                               leading: Icon(p.sens == SensPointage.sortie ? Icons.logout : Icons.login,
                                   color: libelle == 'Sortie momentanée' ? _orange : (p.sens == SensPointage.sortie ? _rouge : Pal.green)),
-                              title: Text('$libelle à ${p.heure}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                              subtitle: p.sourceLabel.isEmpty ? null : Text(p.sourceLabel),
+                              title: Text(_titre(p, libelle),
+                                  style: TextStyle(fontWeight: FontWeight.w600, color: _session.duJour(p) ? Pal.ink : Pal.muted)),
+                              subtitle: _sousTitre(p, libelle),
                             ),
                         ]),
                 ),
@@ -369,11 +461,14 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
   }
 
   /// Libellé de chaque pointage : « Entrée », « Sortie », « Sortie momentanée », « Retour » (entrée qui suit une
-  /// sortie momentanée).
+  /// sortie momentanée du même jour).
   List<(PointageMobile, String)> _libelles(List<PointageMobile> l) {
     final r = <(PointageMobile, String)>[];
     var apresMomentanee = false;
+    var jour = '';
     for (final p in l) {
+      if (p.date.isNotEmpty && jour.isNotEmpty && p.date != jour) apresMomentanee = false;
+      if (p.date.isNotEmpty) jour = p.date;
       final m = _session.estMomentanee(p);
       final libelle = m ? 'Sortie momentanée' : (p.sens == SensPointage.entree && apresMomentanee ? 'Retour' : (p.sens?.label ?? 'Pointage'));
       if (p.sens != null) apresMomentanee = m;
@@ -382,9 +477,26 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     return r;
   }
 
+  /// « Sortie à 18:00 », « Entrée hier à 22:10 », « Sortie le 28/11 à 07:55 » (demande 76).
+  String _titre(PointageMobile p, String libelle) {
+    final j = _session.jourDe(p);
+    return j.isEmpty ? '$libelle à ${p.heure}' : '$libelle $j à ${p.heure}';
+  }
+
+  /// Source (« téléphone »…) et, demande 78, motif rendu par le serveur quand il dit autre chose que le libellé.
+  Widget? _sousTitre(PointageMobile p, String libelle) {
+    final parts = [
+      if (p.sourceLabel.isNotEmpty) p.sourceLabel,
+      if (p.motif.isNotEmpty && p.motif.toLowerCase() != libelle.toLowerCase()) p.motif,
+    ];
+    return parts.isEmpty ? null : Text(parts.join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis);
+  }
+
   /// Gros boutons selon la journée : arrivée ; sortie momentanée et départ ; retour.
   List<Widget> _boutons(bool grand) {
     final etat = _session.etatJournee;
+    // 1.5.0 : appareil pas (encore) autorisé : boutons grisés (le bandeau dit pourquoi).
+    final bloque = _session.appareilBloque;
     void appui(SensPointage s, {bool momentanee = false}) =>
         _session.occupe ? _dire('Envoi en cours, patientez…', attente: true) : _pointer(s, momentanee: momentanee);
     Widget gros(Key cle, String texte, String? sous, IconData icone, Color couleur, VoidCallback f, {double hauteur = 96}) => SizedBox(
@@ -394,13 +506,16 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
             style: ElevatedButton.styleFrom(
               backgroundColor: couleur,
               foregroundColor: Colors.white,
+              // 1.5.0 : grisé (appareil non autorisé) lisible.
+              disabledBackgroundColor: const Color(0xFFD5DBE5),
+              disabledForegroundColor: const Color(0xFF4B5563),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
-            // Jamais désactivé : un appui pendant un envoi dit « Envoi en cours ».
-            onPressed: f,
+            // Jamais désactivé pendant un envoi (un appui dit « Envoi en cours ») ; grisé si l'appareil n'est pas autorisé.
+            onPressed: bloque ? null : f,
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              _session.occupe
+              _session.occupe && !bloque
                   ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))
                   : Icon(icone, size: 34),
               const SizedBox(width: 12),
@@ -409,7 +524,7 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
                   FittedBox(fit: BoxFit.scaleDown, child: Text(texte, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold))),
                   if (sous != null)
                     Text(sous,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white)),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                 ]),
               ),
             ]),
@@ -419,7 +534,7 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
           child: TextButton(
             key: const Key('pe_autre_sens'),
             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: () => appui(s),
+            onPressed: bloque ? null : () => appui(s),
             child: Text(texte),
           ),
         );
@@ -463,18 +578,15 @@ class _AccueilEmployeState extends State<AccueilEmploye> with WidgetsBindingObse
     }
   }
 
-  /// Demande 76 (facultatif) : le serveur date chaque pointage → seuls ceux du jour (jour du serveur) ; sinon les
-  /// 16 dernières heures, comme la route les donne.
-  bool get _duJour => _session.pointages.any((p) => p.date.isNotEmpty);
-  List<PointageMobile> get _historique {
-    if (!_duJour) return _session.pointages;
-    final j = _session.heureServeur ?? DateTime.now();
-    final jour = '${j.year.toString().padLeft(4, '0')}-${j.month.toString().padLeft(2, '0')}-${j.day.toString().padLeft(2, '0')}';
-    return [
-      for (final p in _session.pointages)
-        if (p.date == jour) p
-    ];
+  /// Demande 76 : 1.4.1 : les 16 dernières heures, comme la route les donne ; ce qui n'est pas du jour (date du
+  /// serveur) est marqué « hier » / « le 28/11 » (une garde de nuit garde son entrée de la veille). Titre « du jour »
+  /// quand le serveur date les pointages et qu'ils sont tous du jour.
+  bool get _seulementDuJour {
+    final l = _session.pointages;
+    return l.isNotEmpty && l.every((p) => p.date.isNotEmpty && _session.duJour(p));
   }
+
+  List<PointageMobile> get _historique => _session.pointages;
 
   static String _hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   static String _hms(DateTime t) => '${_hm(t)}:${t.second.toString().padLeft(2, '0')}';

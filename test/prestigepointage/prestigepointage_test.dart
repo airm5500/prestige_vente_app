@@ -1,9 +1,11 @@
 // Prestige Pointage — UNITAIRES (sans serveur) :
-//  - identité de la borne : réponse d'enrôlement → identité (secret décodé) ; incomplète → null ; toString sans secret ;
-//    coffre sécurisé : relu à l'identique, rien dans les préférences, effacé ;
+//  - identité d'une ancienne borne : format écrit par 1.0.0 à 1.4.1 relu (secret décodé) ; incomplète → null ;
+//    toString sans secret ; coffre sécurisé : relu à l'identique, rien dans les préférences, effacé ;
 //  - messages des états (textes demandés) ; écart d'horloge et heure du serveur ;
 //  - corps multipart de la photo (format exact) ; en-têtes signés : date strictement croissante, signature recalculée ;
-//  - pointages en attente depuis plus de 60 h signalés (refusés par le serveur après 72 h), bandeau de l'administrateur ;
+//  - 1.4.2 : migration d'une ancienne borne sans réseau (file et identité gardées, rien supprimé), usage « borne » sans
+//    identité remis à « employe », texte du bandeau. (Remplace le groupe « 72 h » : alerte des 60 h et bandeau de la
+//    borne, supprimés avec l'écran de la borne de Prestige Pointage ; la borne de Prestige Mobile est inchangée.)
 //  - Prestige Mobile 4.10.0 : bouton « Pointer » et tuile de l'accueil seulement si Prestige Pointage est installée.
 import 'dart:convert';
 
@@ -14,14 +16,14 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prestige_vente_app/accueil/accueil_menus.dart';
 import 'package:prestige_vente_app/prestigepointage/client_borne.dart';
-import 'package:prestige_vente_app/prestigepointage/controleur_borne.dart';
+import 'package:prestige_vente_app/prestigepointage/ancienne_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/identite_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/lanceur_pointage.dart';
+import 'package:prestige_vente_app/prestigepointage/mode_pointage.dart';
 import 'package:prestige_vente_app/prestigepointage/pointage_app.dart';
 import 'package:prestige_vente_app/prestigepointage/signature_borne.dart';
 import 'package:prestige_vente_app/rh/rh_models.dart';
 import 'package:prestige_vente_app/rh/rh_store.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 final _emp = 'AB' * 32;
@@ -38,23 +40,38 @@ class _SansReseau implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// File SQLite illisible (base occupée…) tant que [panne].
+class _StoreEnPanne extends MemoryRhStore {
+  bool panne = false;
+  @override
+  Future<List<PointageBadge>> pointages() async => panne ? throw StateError('base occupée') : super.pointages();
+}
+
 ClientBorne _client(IdentiteBorne i) => ClientBorne(i, dio: Dio()..httpClientAdapter = _SansReseau());
 
 void main() {
   group('identité de la borne', () {
-    test('réponse d\'enrôlement → identité ; secret décodé (32 octets, « = » toléré) ; incomplète → null', () {
+    test('identité écrite par 1.0.0 à 1.4.1 relue ; secret décodé (32 octets, « = » toléré) ; incomplète → null', () async {
       final b64 = base64Url.encode(_secret);
-      for (final s in [b64, b64.replaceAll('=', '')]) {
-        final i = IdentiteBorne.depuisEnrolement({'success': true, 'borneId': 'B-1', 'secret': s, 'creeLe': '2026-10-26T08:00:00'},
-            empreinte: _emp, nom: 'Borne', serveur: 'http://x')!;
+      const c = CoffreBorneSecurise();
+      for (final sec in [b64, b64.replaceAll('=', '')]) {
+        FlutterSecureStorage.setMockInitialValues({
+          CoffreBorneSecurise.cle:
+              jsonEncode({'v': 1, 'borneId': 'B-1', 'secret': sec, 'empreinte': _emp, 'nom': 'Borne', 'serveur': 'http://x', 'creeLe': '2026-10-26T08:00:00.000'}),
+        });
+        final i = (await c.lire())!;
         expect(i.secret, _secret);
         expect(i.empreinte, _emp.toLowerCase(), reason: 'empreinte en minuscules (le serveur compare sans la casse)');
         expect(i.creeLe, DateTime(2026, 10, 26, 8));
       }
-      expect(IdentiteBorne.depuisEnrolement({'success': true, 'borneId': 'B-1', 'secret': 'court'}, empreinte: _emp, nom: 'B', serveur: 'x'), isNull);
-      expect(IdentiteBorne.depuisEnrolement({'success': true, 'secret': b64}, empreinte: _emp, nom: 'B', serveur: 'x'), isNull);
-      expect(IdentiteBorne.depuisEnrolement({'success': false}, empreinte: _emp, nom: 'B', serveur: 'x'), isNull);
-      expect(IdentiteBorne.depuisEnrolement(null, empreinte: _emp, nom: 'B', serveur: 'x'), isNull);
+      for (final incomplet in [
+        {'borneId': 'B-1', 'secret': 'court'},
+        {'secret': b64},
+        {'borneId': 'B-1'},
+      ]) {
+        FlutterSecureStorage.setMockInitialValues({CoffreBorneSecurise.cle: jsonEncode(incomplet)});
+        expect(await c.lire(), isNull, reason: '$incomplet');
+      }
     });
 
     test('toString : ni le secret ni l\'empreinte', () {
@@ -140,46 +157,140 @@ void main() {
     });
   });
 
-  group('72 h', () {
-    PointageBadge p(String id, DateTime lu, {StatutPointageBadge s = StatutPointageBadge.enAttente}) =>
-        PointageBadge(id: id, employeId: 'E1', employeNom: 'Awa', lu: lu, sens: SensPointage.entree, motif: 'Badge terminal', statut: s);
+  group('1.4.2 : migration d\'une ancienne borne (sans réseau)', () {
+    PointageBadge p(String id, {StatutPointageBadge s = StatutPointageBadge.enAttente}) =>
+        PointageBadge(id: id, employeId: 'E1', employeNom: 'Awa', lu: DateTime(2026, 12, 2, 8), sens: SensPointage.entree, motif: 'Badge terminal', statut: s);
 
-    Future<ControleurBorne> controleur(DateTime maintenant, List<PointageBadge> file) async {
+    test('file non vide et serveur injoignable : file, identité et usage gardés ; rien de supprimé', () async {
+      SharedPreferences.setMockInitialValues({ModePointage.cle: ModePointage.borne});
       final store = MemoryRhStore();
-      for (final x in file) {
+      for (final x in [p('aaaaaaaa-1'), p('aaaaaaaa-2'), p('aaaaaaaa-3', s: StatutPointageBadge.envoye)]) {
         await store.enregistrer(x);
       }
-      final coffre = CoffreBorneMemoire();
-      await coffre.ecrire(_identite());
-      final c = ControleurBorne(coffre: coffre, store: store, client: _client, maintenant: () => maintenant);
-      await c.charger();
-      await c.rh!.chargerFile();
-      return c;
-    }
-
-    test('en attente depuis plus de 60 h : signalés ; envoyés ou récents : non', () async {
-      final n = DateTime(2026, 10, 26, 9);
-      final c = await controleur(n, [
-        p('aaaaaaaa-1', n.subtract(const Duration(hours: 61))),
-        p('aaaaaaaa-2', n.subtract(const Duration(hours: 10))),
-        p('aaaaaaaa-3', n.subtract(const Duration(hours: 70)), s: StatutPointageBadge.envoye),
-      ]);
-      expect([for (final x in c.bientotPerimes) x.id], ['aaaaaaaa-1']);
-      expect(ControleurBorne.ageMaximal, const Duration(hours: 72));
-      c.dispose();
+      final coffre = CoffreBorneMemoire(_identite());
+      final m = AncienneBorne(coffre: coffre, store: store, client: _client, intervalle: const Duration(hours: 1));
+      await m.charger();
+      expect(m.enAttente, 2, reason: 'seuls les pointages en attente comptent');
+      await m.essayer();
+      expect(m.enAttente, 2);
+      expect(m.terminee, isFalse);
+      expect(await coffre.lire(), isNotNull, reason: 'identité gardée pour l\'envoi');
+      expect(await ModePointage.lire(), ModePointage.borne);
+      expect(await store.pointages(), hasLength(3), reason: 'aucun pointage supprimé');
+      m.dispose();
     });
 
-    testWidgets('bandeau de la borne : avertissement avant l\'expiration', (t) async {
-      final n = DateTime(2026, 10, 26, 9);
-      late ControleurBorne c;
-      await t.runAsync(() async => c = await controleur(n, [p('aaaaaaaa-1', n.subtract(const Duration(hours: 62)))]));
-      await t.pumpWidget(ChangeNotifierProvider.value(
-          value: c, child: const MaterialApp(home: Scaffold(body: BandeauBorne()))));
-      await t.pump();
-      expect(find.byKey(const Key('pointage_alerte_72h')), findsOneWidget);
-      expect(find.textContaining('1 pointage(s) en attente depuis plus de 60 h'), findsOneWidget);
-      await t.pumpWidget(const SizedBox());
-      c.dispose();
+    test('file vide : identité effacée, usage remis à « employe » ; usage « borne » sans identité : remis à « employe »', () async {
+      SharedPreferences.setMockInitialValues({ModePointage.cle: ModePointage.borne});
+      final store = MemoryRhStore();
+      await store.enregistrer(p('aaaaaaaa-9', s: StatutPointageBadge.envoye));
+      final coffre = CoffreBorneMemoire(_identite());
+      final m = AncienneBorne(coffre: coffre, store: store, client: _client);
+      await m.charger();
+      for (var i = 0; i < 20 && !m.terminee; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(m.terminee, isTrue);
+      expect(await coffre.lire(), isNull);
+      expect(await ModePointage.lire(), ModePointage.employe);
+      expect(await store.pointages(), hasLength(1), reason: 'historique gardé');
+      m.dispose();
+
+      SharedPreferences.setMockInitialValues({ModePointage.cle: ModePointage.borne});
+      final store2 = MemoryRhStore();
+      await store2.enregistrer(p('aaaaaaaa-8'));
+      final m2 = AncienneBorne(coffre: CoffreBorneMemoire(), store: store2, client: _client);
+      await m2.charger();
+      expect(m2.terminee, isTrue);
+      expect(m2.enAttente, 0, reason: 'sans identité : rien à envoyer, aucun bandeau');
+      expect(await ModePointage.lire(), ModePointage.employe);
+      expect(await store2.pointages(), hasLength(1), reason: 'file gardée sur l\'appareil (rien supprimé)');
+      m2.dispose();
+    });
+
+    test('file illisible (base occupée) : rien effacé ; relue au nouvel essai puis migration', () async {
+      SharedPreferences.setMockInitialValues({ModePointage.cle: ModePointage.borne});
+      final store = _StoreEnPanne()..panne = true;
+      await store.enregistrer(p('aaaaaaaa-7', s: StatutPointageBadge.envoye));
+      final coffre = CoffreBorneMemoire(_identite());
+      final m = AncienneBorne(coffre: coffre, store: store, client: _client, intervalle: const Duration(hours: 1));
+      await m.charger();
+      await m.essayer();
+      expect(m.terminee, isFalse);
+      expect(await coffre.lire(), isNotNull, reason: 'jamais effacée sans avoir lu la file');
+      store.panne = false;
+      await m.essayer();
+      expect(m.terminee, isTrue);
+      expect(await coffre.lire(), isNull);
+      m.dispose();
+    });
+
+    test('installation neuve : aucune préférence écrite', () async {
+      SharedPreferences.setMockInitialValues({});
+      final m = AncienneBorne(coffre: CoffreBorneMemoire(), store: MemoryRhStore(), client: _client);
+      await m.charger();
+      expect(m.terminee, isTrue);
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      m.dispose();
+    });
+
+    // 1.4.3 : effacement des empreintes et de la copie des employés de l'ancienne borne.
+    test('1.4.3 : empreintes et employés effacés avant l\'envoi (file intacte) ; installation neuve : rien', () async {
+      SharedPreferences.setMockInitialValues({ModePointage.cle: ModePointage.borne, AncienneBorne.prefPartageEmpreintes: '{}'});
+      final store = MemoryRhStore();
+      await store.remplacerEmployes(const [EmployeRh(id: 'E1', nom: 'FICTIF')], DateTime(2026, 12, 2));
+      await store.enregistrer(p('aaaaaaaa-5'));
+      var effacements = 0;
+      final m = AncienneBorne(
+          coffre: CoffreBorneMemoire(_identite()), store: store, client: _client, intervalle: const Duration(hours: 1), effacerEmpreintes: () async => effacements++);
+      await m.charger();
+      expect(effacements, 1);
+      expect(await store.employes(), isEmpty);
+      expect((await SharedPreferences.getInstance()).getKeys(), isNot(contains(AncienneBorne.prefPartageEmpreintes)));
+      expect((await SharedPreferences.getInstance()).getKeys(), isNot(contains(AncienneBorne.prefNettoyage)));
+      expect(m.enAttente, 1, reason: 'file intacte (envoi impossible ici)');
+      expect(await m.nettoyer(ancienneBorne: true), isTrue, reason: 'idempotent : rien à effacer, sans erreur');
+      m.dispose();
+
+      SharedPreferences.setMockInitialValues({});
+      var neuve = 0;
+      final n = AncienneBorne(coffre: CoffreBorneMemoire(), store: MemoryRhStore(), client: _client, effacerEmpreintes: () async => neuve++);
+      await n.charger();
+      expect(neuve, 0, reason: 'installation neuve : rien');
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      n.dispose();
+    });
+
+    test('1.4.3 : échec d\'effacement → réessayé au lancement suivant (même redevenu « employe »), sans bloquer', () async {
+      SharedPreferences.setMockInitialValues({ModePointage.cle: ModePointage.borne});
+      var essais = 0;
+      Future<void> effacer() async {
+        essais++;
+        if (essais == 1) throw StateError('stockage indisponible');
+      }
+
+      final m = AncienneBorne(coffre: CoffreBorneMemoire(), store: MemoryRhStore(), client: _client, effacerEmpreintes: effacer);
+      await m.charger();
+      expect(m.terminee, isTrue, reason: 'jamais bloquant : l\'employé continue');
+      expect(await ModePointage.lire(), ModePointage.employe);
+      expect((await SharedPreferences.getInstance()).getBool(AncienneBorne.prefNettoyage), isTrue, reason: 'à refaire');
+      m.dispose();
+      // Lancement suivant : plus d'identité ni d'usage « borne », mais le nettoyage en attente est refait.
+      final m2 = AncienneBorne(coffre: CoffreBorneMemoire(), store: MemoryRhStore(), client: _client, effacerEmpreintes: effacer);
+      await m2.charger();
+      expect(essais, 2);
+      expect((await SharedPreferences.getInstance()).containsKey(AncienneBorne.prefNettoyage), isFalse);
+      m2.dispose();
+      // Lancement d'après : plus rien à faire.
+      final m3 = AncienneBorne(coffre: CoffreBorneMemoire(), store: MemoryRhStore(), client: _client, effacerEmpreintes: effacer);
+      await m3.charger();
+      expect(essais, 2);
+      m3.dispose();
+    });
+
+    testWidgets('bandeau : « N pointage(s) de l\'ancienne borne en attente d\'envoi »', (t) async {
+      await t.pumpWidget(const MaterialApp(home: Scaffold(body: BandeauAncienneBorne(enAttente: 3))));
+      expect(find.text('3 pointage(s) de l\'ancienne borne en attente d\'envoi'), findsOneWidget);
     });
   });
 

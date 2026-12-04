@@ -1,7 +1,9 @@
-// Prestige Pointage — INTÉGRATION : enrôlement et client signé contre le faux serveur Prestige en mémoire, qui applique
-// les règles du vrai serveur (test/outils/faux_serveur_borne.dart, d'après le commit 31622a33) :
-//  - enrôlement : administrateur → identité (secret décodé, 32 octets) puis session fermée ; compte sans droit → 403 ;
-//    serveur sans la demande 57 → « serveur à mettre à jour » ;
+// Prestige Pointage — INTÉGRATION : client signé contre le faux serveur Prestige en mémoire, qui applique les règles du
+// vrai serveur (test/outils/faux_serveur_borne.dart, d'après le commit 31622a33).
+// 1.4.2 : plus d'enrôlement dans Prestige Pointage (application de l'employé seulement) ; le client signé ne sert plus
+// qu'à envoyer la file d'une ANCIENNE borne (ancienne_borne.dart) : la borne est créée directement sur le faux serveur
+// (identité écrite par 1.0.0 à 1.4.1). Le groupe « enrôlement » (EnrolementBorne, supprimé) est retiré ; le refus
+// REVOQUEE qu'il couvrait aussi reste couvert par « borne retirée → REVOQUEE » ci-dessous.
 //  - appels signés : moi, employés (champs réduits), pointage (idempotent), photo (multipart, octets exacts),
 //    empreintes (DESACTIVE) ; tout autre chemin RH → 404 sans requête ;
 //  - refus : signature fausse (autre secret) → « non reconnue », horloge décalée → « heure incorrecte », borne retirée →
@@ -15,7 +17,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prestige_vente_app/api/api_service.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/prestigepointage/client_borne.dart';
-import 'package:prestige_vente_app/prestigepointage/enrolement_borne.dart';
 import 'package:prestige_vente_app/prestigepointage/identite_borne.dart';
 import 'package:prestige_vente_app/rh/rh_api.dart';
 import 'package:prestige_vente_app/serveur/panne_serveur.dart';
@@ -40,49 +41,15 @@ void main() {
     await DioClient.cookieJar.deleteAll();
   });
 
+  var n = 0;
+
+  /// Borne FICTIVE déjà enrôlée (comme l'enrôlement de 1.0.0 à 1.4.1 la laissait) : connue du serveur, identité locale.
   Future<IdentiteBorne> enroler({String nom = 'Borne entrée'}) async {
-    final r = await EnrolementBorne().enroler(
-        baseUrl: srv.base, login: DonneesFictives.admin, motDePasse: DonneesFictives.motDePasseAdmin, nom: nom, empreinte: _emp);
-    expect(r.reussi, isTrue, reason: r.message);
-    return r.identite!;
+    final secret = List<int>.generate(32, (i) => (i * 7 + n) % 256);
+    final id = 'BORNE-TEST-${++n}';
+    bornes.bornes[id] = BorneServeur(id, nom, _emp, secret, DonneesFictives.admin);
+    return IdentiteBorne(borneId: id, secret: secret, empreinte: _emp, nom: nom, serveur: srv.base);
   }
-
-  group('enrôlement', () {
-    test('administrateur : identité (secret de 32 octets), session fermée aussitôt', () async {
-      final i = await enroler();
-      expect(i.secret, hasLength(32));
-      expect(i.empreinte, _emp);
-      expect(i.serveur, srv.base);
-      expect(bornes.bornes[i.borneId]!.secret, i.secret);
-      final post = srv.recuesSur('/rh/bornes').single;
-      expect(post.json, {'empreinte': _emp, 'nom': 'Borne entrée'});
-      expect(srv.recuesSur('/user/logout'), hasLength(1), reason: 'déconnexion immédiate');
-      expect(srv.sessions, isEmpty, reason: 'aucune session gardée par la borne');
-      expect(i.toString(), isNot(contains(base64Url.encode(i.secret).substring(0, 10))), reason: 'jamais le secret');
-    });
-
-    test('compte sans le droit : refus clair ; serveur sans la demande 57 : « à mettre à jour » ; mot de passe faux', () async {
-      final sans = await EnrolementBorne().enroler(
-          baseUrl: srv.base, login: DonneesFictives.login, motDePasse: DonneesFictives.motDePasse, nom: 'B', empreinte: _emp);
-      expect(sans.message, EnrolementBorne.messageDroit);
-      final faux = await EnrolementBorne().enroler(baseUrl: srv.base, login: DonneesFictives.admin, motDePasse: 'faux', nom: 'B', empreinte: _emp);
-      expect(faux.reussi, isFalse);
-      srv.routesParDefaut.remove('POST /rh/bornes');
-      final ancien = await EnrolementBorne().enroler(
-          baseUrl: srv.base, login: DonneesFictives.admin, motDePasse: DonneesFictives.motDePasseAdmin, nom: 'B', empreinte: _emp);
-      expect(ancien.message, EnrolementBorne.messageServeurAncien);
-      expect(srv.sessions, isEmpty);
-    });
-
-    test('réenrôler la même empreinte retire l\'ancienne borne (401 REVOQUEE)', () async {
-      final a = await enroler();
-      final b = await enroler(nom: 'Borne bis');
-      final ca = ClientBorne(a);
-      await expectLater(ca.get('/rh/droits'), throwsA(isA<RhHorsLigne>()));
-      expect(ca.etat, EtatBorne.revoquee);
-      expect((await ClientBorne(b).get('/rh/droits')).body, {'success': true, 'gerer': false});
-    });
-  });
 
   group('appels signés', () {
     test('moi, employés réduits, pointage puis renvoi idempotent, photo multipart, empreintes DESACTIVE', () async {
@@ -190,8 +157,9 @@ void main() {
     });
   });
 
-  test('ApiService de l\'application jamais utilisé par la borne (aucun cookie de session après l\'enrôlement)', () async {
-    await enroler();
+  test('ApiService de l\'application jamais utilisé par la borne (aucun cookie de session après des appels signés)', () async {
+    final c = ClientBorne(await enroler());
+    expect((await c.get('/rh/droits')).body, {'success': true, 'gerer': false});
     final cookies = await DioClient.cookieJar.loadForRequest(Uri.parse(srv.base));
     expect(cookies, isEmpty);
     expect(ApiService(baseUrl: srv.base).dio.options.baseUrl, srv.base);

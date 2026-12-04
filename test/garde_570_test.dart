@@ -38,7 +38,10 @@ void main() {
       }
       expect(s.contains('debugPrint('), isFalse, reason: f.path);
     }
-    expect(_lire('lib/main_pointage.dart'), contains('ModePointage.charger()'));
+    // 1.4.2 : l'usage « borne » ne décide plus de l'écran (application de l'employé seulement) : il n'est lu que par la
+    // migration d'une ancienne borne (avant : ModePointage.charger() au lancement).
+    expect(_lire('lib/main_pointage.dart'), contains('PointageApp.ancienneBorne.charger()'));
+    expect(_lire('lib/main_pointage.dart'), isNot(contains('ModePointage.charger()')));
   });
 
   test('contrôle des BL : droits du profil seulement quand ils sont connus', () {

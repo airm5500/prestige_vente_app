@@ -518,6 +518,16 @@ class _MobilePointageScreenState extends State<MobilePointageScreen> with Presen
     final arrivee = _boutonSens(SensPointage.entree, suggere == SensPointage.entree);
     final depart = _boutonSens(SensPointage.sortie, suggere == SensPointage.sortie);
     return [
+      // 5.8.0 (plan du serveur du 03/12, point 21) : appareil pas (encore) autorisé par l'officine : message du serveur
+      // tel quel (le pointage serait refusé) ; serveur sans l'objet `appareil` : rien de changé.
+      if (s.appareilBloque) ...[
+        KeyedSubtree(
+          key: const Key('rh_appareil_bloque'),
+          child: _bandeau(
+              s.appareil!.message.isNotEmpty ? s.appareil!.message : 'Ce téléphone n\'est pas autorisé à pointer : voyez le responsable.', false),
+        ),
+        const SizedBox(height: 10),
+      ],
       Wrap(spacing: 8, runSpacing: 6, children: [
         _puce(s.qr ? Icons.qr_code_2 : Icons.qr_code_2_outlined, s.qr ? 'QR code de l\'officine exigé' : 'QR code non exigé', s.qr),
         _puce(s.gps ? Icons.location_on : Icons.location_off_outlined, s.gps ? 'Position exigée' : 'Position non exigée', s.gps),
