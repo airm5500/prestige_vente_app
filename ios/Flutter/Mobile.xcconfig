@@ -1,0 +1,12 @@
+// ios/Flutter/Mobile.xcconfig — identité iOS de la saveur `mobile` (Prestige Mobile, saveur par défaut de pubspec.yaml)
+// et des configurations sans saveur (Debug, Release, Profile du schéma Runner). Valeurs du gabarit d'origine,
+// inchangées : Prestige Mobile n'est pas publiée sur iOS.
+PRESTIGE_BUNDLE_ID = com.example.prestigeVenteApp
+PRESTIGE_DISPLAY_NAME = Prestige Vente App
+PRESTIGE_APPICON = AppIcon
+// Textes des autorisations iOS (Info.plist) : ceux du gabarit d'origine. (Pas de « // » dans une valeur.)
+PRESTIGE_TEXTE_RESEAU_LOCAL = Prestige Mobile se connecte au serveur Prestige de votre officine, sur le réseau local (Wi-Fi).
+PRESTIGE_TEXTE_CAMERA = L'appareil photo sert à scanner les codes DataMatrix et à photographier les ordonnances.
+PRESTIGE_TEXTE_PHOTOS = Choisir la photo d'une ordonnance.
+PRESTIGE_TEXTE_POSITION = La position du téléphone est vérifiée par l'officine lors du pointage de présence.
+PRESTIGE_TEXTE_MEDIAS = Choisir un document (ordonnance) à importer.

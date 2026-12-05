@@ -28,6 +28,14 @@ pour pointer (en-tête `X-Appareil`, bandeau orange « en attente » avec « Vé
 boutons grisés) ; « Mes demandes » : congé, permission, repos, maladie, autre (en cours / traitées, retrait confirmé
 dans le bouton, nouvelle demande). Voir `NOTE_VERSION_1.5.0.md`.
 
+**1.5.1 :** « Nouvelle demande » toujours visible ; serveur sans les demandes RH : bouton désactivé et « Les demandes
+RH ne sont pas encore activées sur le serveur de l'officine (mise à jour du serveur nécessaire). » ; autre erreur :
+bouton utilisable. iPhone : envoi TestFlight avec le plus récent Xcode stable 27 ou plus, repli 26 avec avertissement tant que l'image `macos-26` n'a pas Xcode 27. Voir `NOTE_VERSION_1.5.1.md`.
+
+**1.5.2 :** badge jamais imprimé sur le web (serveur : demande 79, `imprime` null) : sous le code, « Badge pas encore
+imprimé : la carte n'a pas encore été imprimée par l'administrateur. Ce code est valable dès maintenant. » ; le format
+affiché reste celui du serveur. Voir `NOTE_VERSION_1.5.2.md`.
+
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.
 - Elle s'installe **à côté** de Prestige Mobile sur le même terminal.
@@ -75,6 +83,12 @@ clé d'envoi) et vise la piste « Test interne ».
    `PLAY_SERVICE_ACCOUNT_JSON` existe. Ce fichier n'existe pas dans le dépôt : aucun envoi n'a été fait.
 
 Sans Google Play, il suffit d'installer l'APK de l'artefact `prestigepointage-apk`, par exemple sur un Sunmi.
+
+## iPhone (TestFlight)
+
+Prestige Pointage se construit aussi pour iPhone et s'envoie vers TestFlight comme Prestige Pharmacien : voir
+[IOS_TESTFLIGHT.md](IOS_TESTFLIGHT.md) (secrets à déposer, lancement par `ios/DEMANDE_TESTFLIGHT_POINTAGE`, limites
+iOS de l'écran du badge).
 
 ## Enrôlement (une seule fois, par un administrateur)
 

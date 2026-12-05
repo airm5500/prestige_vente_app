@@ -72,3 +72,12 @@ Nouveaux : `pointage_150` (unitaires), `pointage_150_integration` (vrai HTTP), `
 `reseau/pointage_150_reseau`, `pointage_150_garde`, `mobile_pointage_580_e2e` (Prestige Mobile) ; faux serveur :
 appareils (`EN_ATTENTE` à l'enregistrement, autoriser / retirer) et demandes, comme le code relu ; outil hors CI
 `outils/captures_150`. Adaptés : gardes de version.
+
+## iPhone (TestFlight)
+
+Prestige Pointage 1.5.0+10 se construit aussi pour iPhone (même version, même code Dart, Android inchangé) : saveur iOS
+`pointage` (schéma Xcode et configurations `*-pointage`), identifiant `com.dici.prestigepointage`, canaux natifs iOS
+(identifiant de l'appareil gardé dans le trousseau, écran du badge masqué dans le sélecteur d'applications et pendant un
+enregistrement de l'écran ; la capture d'écran ne peut pas être interdite sur iOS), envoi vers TestFlight par
+`ios/DEMANDE_TESTFLIGHT_POINTAGE` (workflow `testflight-pointage.yml`). Mode d'emploi :
+[IOS_TESTFLIGHT.md](IOS_TESTFLIGHT.md).

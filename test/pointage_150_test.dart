@@ -177,7 +177,8 @@ void main() {
           .lire();
       expect((ok.enCours.length, ok.traitees.length, ok.types.length), (1, 1, 5));
       expect(appels.single, (m: 'GET', c: 'moi/demandes', cle: null));
-      expect((await client([() => (status: 404, body: null)], []).lire()).message, 'Disponible avec une version plus récente du serveur.');
+      expect((await client([() => (status: 404, body: null)], []).lire()).message,
+          'Les demandes RH ne sont pas encore activées sur le serveur de l\'officine (mise à jour du serveur nécessaire).', reason: '1.5.1');
       final refus = await client([
         () => (status: 200, body: <String, dynamic>{'success': false, 'msg': 'Votre compte n\'est rattaché à aucun employé actif : voyez le responsable RH.'})
       ], []).lire();

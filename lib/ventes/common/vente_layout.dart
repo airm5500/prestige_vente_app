@@ -8,6 +8,13 @@ import 'package:prestige_vente_app/widgets/responsive.dart';
 /// true : panneaux côte à côte (tablette paysage).
 bool venteSplit(BuildContext context) => Responsive.isExpanded(context);
 
+/// 5.8.1 : true : téléphone (ou petite tablette) en paysage, une seule colonne : écran plus large que haut, hors
+/// panneaux côte à côte. La vente y gagne de la hauteur (lib/ventes/prevente/vente_screen.dart).
+bool venteTelephonePaysage(BuildContext context) {
+  final s = MediaQuery.sizeOf(context);
+  return s.width > s.height && !venteSplit(context);
+}
+
 class VenteSplitBody extends StatelessWidget {
   /// Clé du panneau de gauche (tests).
   final Key? panelKey;

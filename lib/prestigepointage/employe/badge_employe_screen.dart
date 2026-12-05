@@ -21,6 +21,10 @@
 // nouveau » reste un geste de l'employé). « Trop d'affichages du badge. Réessayez dans 30 s. » : affiché tel quel,
 // « Réessayer » grisé pendant l'attente annoncée (« Réessayer dans 25 s ») ; « Badge à réimprimer par
 // l'administrateur. » : affiché tel quel, sans « Réessayer » (une relecture ne changerait rien).
+//
+// 1.5.2 (demande 79) : badge jamais imprimé (`imprime: null`) → sous le code, « Badge pas encore imprimé : la carte
+// n'a pas encore été imprimée par l'administrateur. Ce code est valable dès maintenant. » (icône info, orange foncé).
+// Le format affiché reste celui de `format`.
 import 'dart:async';
 
 import 'package:barcode_widget/barcode_widget.dart';
@@ -29,6 +33,15 @@ import 'package:prestige_vente_app/prestigepointage/employe/session_employe.dart
 import 'package:prestige_vente_app/prestigepointage/employe/telephone_employe.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
+/// 1.5.2 (demande 79) : mention sous le code d'un badge dont la carte n'a encore jamais été imprimée (`imprime: null`).
+/// Le serveur tire alors le secret comme à la première impression en QR : le code est accepté tout de suite par
+/// auth-badge (connexion au poste) et au pointage (numéro du badge actif).
+const mentionPasEncoreImprime =
+    'Badge pas encore imprimé : la carte n\'a pas encore été imprimée par l\'administrateur. Ce code est valable dès maintenant.';
+
+/// Orange foncé lisible sur fond clair (contraste > 4,5:1).
+const _orangeFonce = Color(0xFF9A3412);
 
 class EcranBadgeEmploye extends StatefulWidget {
   final SessionEmploye session;
@@ -209,6 +222,22 @@ class _EcranBadgeEmployeState extends State<EcranBadgeEmploye> with WidgetsBindi
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Pal.line)),
           child: _code(b, cote),
         ),
+        if (b.pasEncoreImprime) ...[
+          const SizedBox(height: 10),
+          // 1.5.2 (demande 79) : mention seulement, SOUS le code (ne le pousse jamais hors de l'écran) ; disparaît avec
+          // le badge (60 s, arrière-plan, « Masquer maintenant »).
+          SizedBox(
+            key: const Key('pe_badge_pas_imprime'),
+            width: cote + 28,
+            child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(padding: EdgeInsets.only(top: 1), child: Icon(Icons.info_outline, size: 18, color: _orangeFonce)),
+              SizedBox(width: 6),
+              Expanded(
+                child: Text(mentionPasEncoreImprime, style: TextStyle(fontSize: 13, height: 1.3, fontWeight: FontWeight.w600, color: _orangeFonce)),
+              ),
+            ]),
+          ),
+        ],
         const SizedBox(height: 14),
         SizedBox(
           width: cote + 28,

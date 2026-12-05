@@ -7,6 +7,13 @@
 //    jour, motif (250 caractères au plus), « Envoyer » ; aucun choix de personne ; après l'envoi, retour à « En cours »
 //    relu ;
 //  - refus du serveur affichés tels quels ; route absente : « Disponible avec une version plus récente du serveur. ».
+// 1.5.1 (retour d'un employé : « je ne vois pas où créer une demande, aucun bouton ») : « Nouvelle demande » est
+//  TOUJOURS visible en bas de l'écran :
+//  - route absente (404 / 405) : bouton désactivé, avec juste au-dessus « Les demandes RH ne sont pas encore activées
+//    sur le serveur de l'officine (mise à jour du serveur nécessaire). » ;
+//  - autre erreur de lecture (coupure, refus, réponse illisible) : bouton utilisable (types par défaut Congé,
+//    Permission, Repos, Maladie, Autre) ; l'envoi affiche la réponse du serveur ;
+//  - pendant la toute première lecture : bouton visible, désactivé.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -201,14 +208,17 @@ class _MesDemandesEcranState extends State<MesDemandesEcran> with SingleTickerPr
     if (i == null) {
       corps = const Center(child: CircularProgressIndicator());
     } else if (!i.ok) {
+      final absente = i.type == IssueDemandesType.routeAbsente;
       corps = ListView(children: [
         Padding(
           padding: const EdgeInsets.all(24),
           child: Column(children: [
-            Icon(i.type == IssueDemandesType.routeAbsente ? Icons.update : Icons.error_outline, size: 40, color: Pal.muted),
+            Icon(absente ? Icons.update : Icons.error_outline, size: 40, color: Pal.muted),
             const SizedBox(height: 12),
-            Text(i.message, key: const Key('pd_message'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: Pal.ink)),
-            if (i.type != IssueDemandesType.routeAbsente) ...[
+            // Route absente : l'explication est juste au-dessus du bouton « Nouvelle demande » (pas deux fois).
+            Text(absente ? 'Aucune demande à afficher.' : i.message,
+                key: const Key('pd_message'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: Pal.ink)),
+            if (!absente) ...[
               const SizedBox(height: 12),
               OutlinedButton(key: const Key('pd_reessayer'), onPressed: _chargement ? null : _charger, child: const Text('Réessayer')),
             ],
@@ -221,7 +231,9 @@ class _MesDemandesEcranState extends State<MesDemandesEcran> with SingleTickerPr
         RefreshIndicator(onRefresh: _charger, child: _liste(i.traitees, enCours: false)),
       ]);
     }
-    final peutDemander = i?.ok ?? false;
+    // 1.5.1 : bouton toujours visible ; désactivé seulement pendant la première lecture et si la route est absente.
+    final routeAbsente = i?.type == IssueDemandesType.routeAbsente;
+    final peutDemander = i != null && !routeAbsente;
     return Scaffold(
       key: const Key('pd_ecran'),
       backgroundColor: Pal.page,
@@ -247,23 +259,38 @@ class _MesDemandesEcranState extends State<MesDemandesEcran> with SingleTickerPr
         if (_chargement && i != null) const LinearProgressIndicator(minHeight: 2),
         Expanded(child: corps),
       ]),
-      bottomNavigationBar: peutDemander
-          ? SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: SizedBox(
-                  height: 52,
-                  child: ElevatedButton.icon(
-                    key: const Key('pd_nouvelle'),
-                    style: navyButton,
-                    onPressed: _nouvelle,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Nouvelle demande'),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (routeAbsente) ...[
+              Container(
+                key: const Key('pd_route_absente'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: const Color(0xFFFFF4E0), borderRadius: BorderRadius.circular(12)),
+                child: const Row(children: [
+                  Icon(Icons.info_outline, color: _orange),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(IssueDemandes.routeAbsente, style: TextStyle(color: _orange, fontWeight: FontWeight.w600)),
                   ),
-                ),
+                ]),
               ),
-            )
-          : null,
+              const SizedBox(height: 8),
+            ],
+            SizedBox(
+              height: 52,
+              child: ElevatedButton.icon(
+                key: const Key('pd_nouvelle'),
+                style: navyButton,
+                onPressed: peutDemander ? _nouvelle : null,
+                icon: const Icon(Icons.add),
+                label: const Text('Nouvelle demande'),
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

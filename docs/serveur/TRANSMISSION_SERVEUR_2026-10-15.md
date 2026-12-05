@@ -1790,6 +1790,113 @@ Aucune nouvelle demande.
 
 ---
 
+### Demande 79 — Pointage : le badge du téléphone doit suivre le format choisi sur le web (P2, retour du pharmacien du 04/12)
+
+Branche lue : `integration/recette-2026-10-29` (`0552238`, tête du 03/12). Prise en compte côté application :
+Prestige Pointage 1.5.1+11 (aucun changement pour le badge, voir `docs/prestigepointage/NOTE_VERSION_1.5.1.md`).
+
+#### Constat du pharmacien
+
+> « Dans l'application mobile, le badge est en code-barres alors qu'il a été généré en QR code sur l'app web. QR code
+> sur le web ⇒ QR code sur le mobile ; code-barres sur le web ⇒ code-barres sur le mobile. »
+
+Prestige Pointage affiche **exactement** le `format` rendu par `GET v1/rh/moi/badge` (demande 77) : QR si `"QR"`,
+Code 128 du numéro si `"CODE_BARRES"`. Elle ne peut pas fabriquer le QR elle-même : il porte le secret du badge.
+Le code-barres vient donc du serveur, qui a répondu `CODE_BARRES`.
+
+#### Cause (lue dans le code)
+
+1. **Le web ne garde pas le format du badge.** « QR code » / « Code-barres » est un choix fait **à chaque
+   impression**, pas une propriété du badge :
+   - `webapp/general/app/view/rh/RhManager.js`, l. 961-965 : liste « Code » (`typeCodeBadge`), valeur par défaut
+     `'QR'` ; l. 1213-1216 (`imprimerBadges`) : `window.open('../api/v1/rh/badges/pdf?ids=…&code=' + code …)` ;
+   - `rest/RhRessource.java`, l. 214-231 (`badgesPdf`) : `@DefaultValue("QR") @QueryParam("code")`, puis
+     `badges.pourImpression(liste, !"CODE128".equals(code))` ;
+   - `RhBadgeService.pourImpression(ids, qr)`, l. 233-260 : avec `qr`, secret gardé (`secretConserve`) ou tiré
+     (`nouveauSecret`, l. 337-346 : `secret_hash`, `secret_chiffre`, `dt_secret`) ; l. 255-257 : seuls
+     `nb_impressions` et `dt_impression` sont mis à jour, **le code choisi n'est écrit nulle part** ;
+   - aucune colonne de `t_rh_badge` (V7.0.5, V7.2.0, V7.2.7) ne dit comment le badge a été imprimé ; la grille
+     « Badges » (l. 990-1016) n'affiche pas non plus le format.
+2. **La route de la demande 77 devine le format à partir du secret.** `RhBadgeService.badgeDuTelephone`,
+   l. 289-315 : `(b.secret_chiffre IS NOT NULL OR b.secret_hash IS NOT NULL)` (l. 291) → `qr` (l. 302) ;
+   sinon `format = "CODE_BARRES"`, `contenu = numero` (l. 303). Un secret n'existe qu'après une **première impression
+   en QR** de CE badge. D'où `CODE_BARRES` pour un badge que le pharmacien voit « en QR » sur le web :
+   - badge **créé mais pas encore imprimé** (le web propose « QR code » par défaut, mais rien n'est gardé tant que le
+     PDF n'est pas produit ; colonne « Imprimé : jamais ») ;
+   - badge **remplacé** après l'impression du QR : bouton « Nouveau » (`enregistrer`, l. 140-150 : nouvelle ligne
+     sans secret, l'ancienne est désactivée) ou numéro changé dans la fiche de l'employé (`suivreFicheEmploye`,
+     l. 197-219, nouvelle ligne l. 213 sans secret) ; badges repris de `t_employe.badge` par V7.0.5 (l. 32-33) ;
+   - à l'inverse, un badge imprimé en QR puis **réimprimé en code-barres** reste servi en QR (le secret demeure).
+   Le test du serveur (`src/test/e2e/retours/test-demandes-76-77-pointage.js`, l. 142-159) passe parce qu'il imprime
+   explicitement en QR avant de lire la route.
+3. **Conséquence pour l'employé** : le code-barres affiché par le téléphone ne permet **pas** de se connecter à un
+   poste. `POST v1/user/auth-badge` → `UserServiceImpl.connexionParBadge` (l. 107-111) exige un contenu
+   `PRESTIGE-BADGE|1|numéro|login|secret` (`BadgeQr.champs`, l. 71-82) : un numéro seul est refusé (« FORMAT »). Il ne
+   sert qu'au pointage par badge (`PointageBadge`).
+
+Pour vérifier le cas du pharmacien (sans rien afficher du secret) :
+`SELECT numero, statut, nb_impressions, dt_impression, created_at, secret_hash IS NOT NULL AS qr FROM t_rh_badge
+WHERE employe_id = '<employé>' ORDER BY created_at;`
+
+#### Correction attendue
+
+1. **Garder le format de la dernière impression** : migration (V8.x) `ALTER TABLE t_rh_badge ADD COLUMN IF NOT EXISTS
+   code_impression VARCHAR(8) NULL` (`QR` | `CODE128`) ; reprise : `UPDATE t_rh_badge SET code_impression = 'QR'
+   WHERE code_impression IS NULL AND secret_hash IS NOT NULL`. `pourImpression(ids, qr)` écrit `code_impression` avec
+   `nb_impressions` / `dt_impression`.
+2. **`badgeDuTelephone` suit le web** :
+   - `code_impression = 'CODE128'` (dernière carte imprimée en code-barres) → `CODE_BARRES`, `contenu` = numéro ;
+   - `code_impression = 'QR'` → `QR` avec le secret gardé (inchangé) ; secret illisible → « Badge à réimprimer par
+     l'administrateur. » (inchangé) ;
+   - `code_impression` NULL (badge jamais imprimé : le format par défaut du web est le QR) → `QR`. S'il n'a **aucun**
+     secret, tirer le premier exactement comme le ferait la première impression en QR (`nouveauSecret`, avec
+     `UPDATE … WHERE id = ? AND secret_hash IS NULL` puis relecture, pour que deux appels simultanés donnent le même
+     secret). Aucune carte QR n'existe encore pour ce badge : rien n'est invalidé, et la future impression en QR
+     redonnera le même QR (`secretConserve`). La règle de la demande 77 « ne jamais tirer de nouveau secret » reste
+     vraie pour tout badge qui a déjà un secret.
+3. Ajouter à la réponse `"imprime": "QR" | "CODE128" | null` (format de la dernière impression), pour que l'application
+   puisse dire « Badge pas encore imprimé » si besoin. Contrat inchangé par ailleurs.
+4. Web (facultatif, utile au pharmacien) : colonne « Code » dans la grille « Badges » (QR code / Code-barres / —).
+
+#### Côté application (Prestige Pointage 1.5.1, rien à changer)
+
+L'application suit déjà `format` ; elle ne sait pas, avec la réponse actuelle, qu'un badge serait « QR sur le web »,
+donc elle n'affiche rien de plus. Elle ignore `imprime` tant qu'il n'est pas rendu.
+
+#### Critères de recette
+
+- Badge créé, jamais imprimé : `format` `QR` ; puis impression en QR sur le web : le QR imprimé est **identique** au
+  contenu servi avant l'impression ; `auth-badge` avec ce contenu ouvre la session.
+- Badge imprimé seulement en code-barres : `CODE_BARRES`, `contenu` = numéro.
+- Imprimé en QR puis réimprimé en code-barres : `CODE_BARRES` ; réimprimé en QR : `QR` avec le **même** contenu
+  qu'avant (secret inchangé).
+- Badge remplacé (« Nouveau » ou fiche de l'employé) : nouveau badge servi en `QR` avec un nouveau secret ; l'ancien
+  contenu est refusé par `auth-badge`.
+- La route ne change jamais un `secret_hash` / `secret_chiffre` existant ; secret illisible : « Badge à réimprimer
+  par l'administrateur. ».
+- Deux appels simultanés sur un badge sans secret : un seul secret tiré, même contenu.
+- Reprise : badges déjà imprimés en QR → `code_impression = 'QR'`, servis en `QR` comme avant.
+- Inchangés : `badge:false` (pas de badge, désactivé, expiré), 401 sans session, `Cache-Control: no-store`, limite
+  des affichages, secret jamais journalisé.
+
+Réponse attendue : branche, commit, migration.
+
+**Réponse reçue le 04/12, vérifiée le 05/12** dans `plan/03122026` (`62ff0ba1`, migration
+`V8.2.4__rh_badge_code_impression.sql`, pas encore dans `integration/recette-2026-10-29`). Conforme :
+
+- `RhBadgeService.pourImpression` écrit `code_impression` (`QR` / `CODE128`) à chaque impression.
+- `badgeDuTelephone` sert `CODE_BARRES` seulement si la dernière impression était en code-barres, sinon `QR`.
+- Badge sans secret : `premierSecret` écrit seulement si aucun secret n'existe, puis relit avec `FOR UPDATE`. Deux
+  appels simultanés donnent donc le même contenu. La route tourne dans la transaction de l'EJB `@Stateless`.
+- Secret existant jamais modifié. Secret illisible : « Badge à réimprimer par l'administrateur. ».
+- Champ `imprime` (`"QR"`, `"CODE128"` ou `null`).
+- Reprise des badges qui ont un secret et au moins une impression, marqués `QR`.
+- Badge remplacé (« Nouveau » ou fiche de l'employé) : nouvelle ligne, donc servi en QR avec un nouveau secret.
+
+Côté application : aucun changement obligatoire, `format` reste suivi tel quel. `imprime` n'est pas encore lu.
+
+---
+
 ## 5. Récapitulatif des nouvelles demandes
 
 | N° | Demande | Application(s) | Priorité |
@@ -1827,5 +1934,6 @@ Aucune nouvelle demande.
 | 76 | Pointage du téléphone de l'employé : champ `date` (`yyyy-MM-dd`) sur chaque pointage de `GET v1/rh/moi/pointages` (et `v1/mobile/pointages`) | Prestige Pointage, Mobile | P3 (facultatif) |
 | 77 | `GET v1/rh/moi/badge` : contenu du badge de l'employé connecté, identique au web (QR `PRESTIGE-BADGE|1|…` ou code-barres du numéro), sans nouveau secret, jamais tracé ; option : code temporaire à usage unique | Prestige Pointage | P2 |
 | 78 | Pointage du téléphone : `motif` facultatif (« Sortie momentanée ») gardé dans `t_pointage.motif` par `POST v1/rh/moi/pointages` et rendu par `GET v1/rh/moi/pointages` ; sens et calcul des heures inchangés | Prestige Pointage | P3 (facultatif) |
+| 79 | Badge du téléphone (`GET v1/rh/moi/badge`) : `format` = format de la DERNIÈRE impression sur le web (nouvelle colonne `t_rh_badge.code_impression`), QR par défaut pour un badge jamais imprimé (premier secret tiré comme à la 1re impression QR) ; champ `imprime` ; aujourd'hui le format est deviné d'après la présence du secret | Prestige Pointage | P2 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.

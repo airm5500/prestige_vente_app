@@ -47,6 +47,7 @@ const _horsCI = {
   'test/outils/captures_contraste_540_test.dart': 'génère les images 1 bit avant / après du contraste d\'impression 5.4.0 (CAPTURES=dossier, SOURCE=PNG gris), jamais en CI',
   'test/outils/captures_reedition_540_test.dart': 'génère les captures PNG de la réédition des ventes et du contraste d\'impression 5.4.0 (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_580_test.dart': 'génère les captures PNG du contrôle d\'une suggestion de réserve par pointage de la 5.8.0 (pointage, écarts, confirmation dans le bouton, rapport, contrôle sans pointage) (CAPTURES=dossier), jamais en CI',
+  'test/outils/captures_152_test.dart': 'génère les captures PNG de Prestige Pointage 1.5.2 (badge jamais imprimé avec la mention, badge imprimé en QR ou en code-barres, serveur plus ancien, badge masqué) (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_150_test.dart': 'génère les captures PNG de Prestige Pointage 1.5.0 (téléphone en attente, retiré, autorisé, mes demandes, nouvelle demande, calendrier) (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_142_test.dart': 'génère les captures PNG de Prestige Pointage 1.4.2 (ouverture d\'une ancienne borne mise à jour : espace employé, bandeau des pointages en attente, badge) (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_141_test.dart': 'génère les captures PNG de Prestige Pointage 1.4.1 (historique daté avec motif, en sortie momentanée après réinstallation, limite des affichages du badge fictif) (CAPTURES=dossier), jamais en CI',
@@ -57,6 +58,7 @@ const _horsCI = {
   'test/outils/captures_demande63_test.dart': 'génère les captures PNG de la demande 63 (ticket gris du serveur et ticket imprimé en 1 bit, 58 / 80 mm) (APERCUS=1), jamais en CI',
   'test/outils/generer_tickets_reference_test.dart': 'écrit les références texte des tickets (test/references/tickets), jamais en CI',
   'test/outils/captures_icones_test.dart': 'génère les captures PNG et le relevé des tailles d\'icônes (APERCUS=1), jamais en CI',
+  'test/outils/captures_boutique_test.dart': 'génère les captures des fiches des boutiques (Google Play, App Store) de Prestige Mobile V3 et de Prestige Pointage, portrait et paysage (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_store_v3_test.dart': 'génère les captures du magasin de Prestige Mobile V3 (5.0.0) (APERCUS=1), jamais en CI',
   'test/outils/video_lenteur_test.dart': 'filme l\'application contre le serveur Prestige de test local (VIDEO=…), jamais en CI',
 };

@@ -9,7 +9,9 @@
 //   DELETE v1/rh/moi/demandes/{id} → {success, message} (seulement une de MES demandes encore en attente).
 // Aucun choix de personne : le serveur ne lit ni `employeId` ni `id` (toujours l'employé de la session, toujours une
 // nouvelle demande). Refus HTTP 200 {success:false, message, msg} affichés tels quels ; 401 : reconnexion ; route
-// absente (404) : « Disponible avec une version plus récente du serveur. ». Ni motif ni nom dans un journal.
+// absente (404) : « Les demandes RH ne sont pas encore activées sur le serveur de l'officine (mise à jour du serveur
+// nécessaire). » (1.5.1 ; avant : « Disponible avec une version plus récente du serveur. »). Ni motif ni nom dans un
+// journal.
 import 'package:prestige_vente_app/rh/mobile_api.dart';
 import 'package:uuid/uuid.dart';
 
@@ -147,7 +149,10 @@ class IssueDemandes {
   const IssueDemandes(this.type, {this.message = '', this.enCours = const [], this.traitees = const [], this.types = const []});
   bool get ok => type == IssueDemandesType.ok;
 
-  static const routeAbsente = 'Disponible avec une version plus récente du serveur.';
+  /// 1.5.1 : route `v1/rh/moi/demandes` absente (404 / 405 : serveur sans le plan du 03/12, point 21). Affiché juste
+  /// au-dessus du bouton « Nouvelle demande », alors désactivé (retour d'un employé : « aucun bouton »).
+  static const routeAbsente =
+      'Les demandes RH ne sont pas encore activées sur le serveur de l\'officine (mise à jour du serveur nécessaire).';
 }
 
 /// Envoi ou retrait d'une demande.

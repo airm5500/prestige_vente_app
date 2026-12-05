@@ -187,13 +187,16 @@ void main() {
     expect(api.envois[2].d.type, 'AUTRE');
   });
 
-  testWidgets('route absente : « Disponible avec une version plus récente du serveur. », pas de nouvelle demande', (t) async {
+  // 1.5.1 : « Nouvelle demande » toujours visible, désactivé avec la phrase juste au-dessus (avant : bouton absent et
+  // « Disponible avec une version plus récente du serveur. ») ; voir pointage_151_ecrans.
+  testWidgets('route absente : phrase claire au-dessus de « Nouvelle demande » désactivé', (t) async {
     _telephone(t);
     final api = _Api()..issue = const IssueDemandes(IssueDemandesType.routeAbsente, message: IssueDemandes.routeAbsente);
     await t.pumpWidget(MaterialApp(home: MesDemandesEcran(api: api)));
     await t.pumpAndSettle();
-    expect(find.text('Disponible avec une version plus récente du serveur.'), findsOneWidget);
-    expect(find.byKey(const Key('pd_nouvelle')), findsNothing);
+    expect(find.text('Les demandes RH ne sont pas encore activées sur le serveur de l\'officine (mise à jour du serveur nécessaire).'), findsOneWidget);
+    expect(find.byKey(const Key('pd_nouvelle')), findsOneWidget);
+    expect(t.widget<ButtonStyleButton>(find.byKey(const Key('pd_nouvelle'))).onPressed, isNull);
     expect(find.byKey(const Key('pd_reessayer')), findsNothing);
   });
 }

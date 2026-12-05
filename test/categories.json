@@ -329,6 +329,14 @@
     "test/prestigepointage/pointage_150_ergonomie_test.dart": "ergonomie",
     "test/performance/pointage_150_perf_test.dart": "performance",
     "test/reseau/pointage_150_reseau_test.dart": "reseau",
-    "test/pointage_150_garde_test.dart": "non_regression"
+    "test/pointage_150_garde_test.dart": "non_regression",
+    "test/prestigepointage/pointage_151_ecrans_test.dart": "ecrans",
+    "test/prestigepointage/pointage_employe_151_e2e_test.dart": "e2e",
+    "test/pointage_151_garde_test.dart": "non_regression",
+    "test/pointage_152_test.dart": "unitaires",
+    "test/prestigepointage/pointage_152_ecrans_test.dart": "ecrans",
+    "test/pointage_152_garde_test.dart": "non_regression",
+    "test/vente_paysage_581_ergonomie_test.dart": "ergonomie",
+    "test/garde_581_test.dart": "non_regression"
   }
 }

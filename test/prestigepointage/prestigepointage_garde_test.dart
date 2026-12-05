@@ -33,10 +33,13 @@ void main() {
   // 1.4.3 (code 9) : empreintes et copie des employés de l'ancienne borne effacées au premier lancement.
   // 1.5.0 (code 10, avec Prestige Mobile 5.8.0) : appareil autorisé à pointer (X-Appareil) et demandes RH (plan du
   // serveur du 03/12, point 21).
-  test('version propre de Prestige Pointage : 1.5.0 (code 10)', () {
+  // 1.5.1 (code 11, Prestige Mobile inchangée) : « Nouvelle demande » toujours visible, phrase claire si le serveur n'a
+  // pas les demandes RH ; envoi iPhone avec Xcode 27.
+  // 1.5.2 (code 12, Prestige Mobile inchangée) : mention « Badge pas encore imprimé » sous le code (demande 79).
+  test('version propre de Prestige Pointage : 1.5.2 (code 12)', () {
     final p = _lire('android/app/prestigepointage-version.properties');
-    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.0');
-    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '10');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.2');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '12');
   });
 
   test('Gradle : `mobile` par défaut (Prestige Mobile V3 depuis 5.0.0) ; `pointage` séparée', () {
