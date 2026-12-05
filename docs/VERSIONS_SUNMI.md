@@ -143,7 +143,9 @@ republié. Pour information : dernier commit construit avec l'ancien identifiant
 `com.dici.prestigepointage`, même dépôt, saveur Android `pointage`) a sa **propre** version, dans `android/app/prestigepointage-version.properties` (`nomVersion`,
 `codeVersion`) : **1.0.0+1** (voir `docs/prestigepointage/NOTE_VERSION_1.0.0.md`). Mêmes règles 2 et 3 que ci-dessous,
 appliquées à ce fichier ; elle ne change jamais la version de Prestige Mobile (`pubspec.yaml`). Version en préparation :
-**1.5.1+11** (« Nouvelle demande » toujours visible, phrase claire si le serveur n'a pas encore les demandes RH ;
+**1.5.2+12** (mention « Badge pas encore imprimé » sous le code d'un badge jamais imprimé sur le web, demande 79) ;
+seule la saveur `pointage` change (aucun code partagé modifié ; voir `docs/prestigepointage/NOTE_VERSION_1.5.2.md`) ;
+Prestige Mobile 5.8.0+60 ne change pas. Avant : **1.5.1+11** (« Nouvelle demande » toujours visible, phrase claire si le serveur n'a pas encore les demandes RH ;
 envoi iPhone : Xcode 27 dès que l'image GitHub l'a, sinon Xcode 26 avec avertissement) ; seule la saveur `pointage` change (aucun code partagé modifié ; voir
 `docs/prestigepointage/NOTE_VERSION_1.5.1.md`) ; Prestige Mobile 5.8.0+60 ne change pas. Avant : **1.5.0+10**
 (appareil autorisé à pointer et demandes RH, plan du serveur du 03/12, point 21 ; après 1.4.3+9 : empreintes de

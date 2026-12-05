@@ -32,6 +32,10 @@ dans le bouton, nouvelle demande). Voir `NOTE_VERSION_1.5.0.md`.
 RH ne sont pas encore activées sur le serveur de l'officine (mise à jour du serveur nécessaire). » ; autre erreur :
 bouton utilisable. iPhone : envoi TestFlight avec le plus récent Xcode stable 27 ou plus, repli 26 avec avertissement tant que l'image `macos-26` n'a pas Xcode 27. Voir `NOTE_VERSION_1.5.1.md`.
 
+**1.5.2 :** badge jamais imprimé sur le web (serveur : demande 79, `imprime` null) : sous le code, « Badge pas encore
+imprimé : la carte n'a pas encore été imprimée par l'administrateur. Ce code est valable dès maintenant. » ; le format
+affiché reste celui du serveur. Voir `NOTE_VERSION_1.5.2.md`.
+
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.
 - Elle s'installe **à côté** de Prestige Mobile sur le même terminal.

@@ -255,7 +255,15 @@ class BadgeAffiche {
 
   /// Le paramètre de l'officine demande le code PIN du badge au poste (`pinDemande`).
   final bool pinDemande;
-  const BadgeAffiche(this.contenu, this.duree, this.symbologie, {this.numero = '', this.pinDemande = false});
+
+  /// 1.5.2 (demande 79) : la carte n'a encore jamais été imprimée sur le web (`imprime` présent et null). Simple
+  /// mention à l'écran : ne change jamais le format (seul `format` décide). Voir [BadgeAffiche.pasEncoreImprimeDe].
+  final bool pasEncoreImprime;
+  const BadgeAffiche(this.contenu, this.duree, this.symbologie, {this.numero = '', this.pinDemande = false, this.pasEncoreImprime = false});
+
+  /// Demande 79 : vrai SEULEMENT si la clé `imprime` est présente et vaut null (badge jamais imprimé, servi en QR avec
+  /// un premier secret). Clé absente (serveur plus ancien), "QR", "CODE128" ou toute autre valeur : faux.
+  static bool pasEncoreImprimeDe(Map<String, dynamic> j) => j.containsKey('imprime') && j['imprime'] == null;
 
   @override
   String toString() => 'BadgeAffiche(***)';
@@ -884,7 +892,8 @@ class SessionEmploye extends ChangeNotifier {
 
   /// Route de la demande 77 : le badge de l'employé connecté, EXACTEMENT tel que le web l'imprime
   /// (RhBadgeService.pourImpression / BadgePdf) : `{success, badge, format: "QR"|"CODE_BARRES", contenu, numero,
-  /// expiration, pinDemande, pinDefini}`. QR : `PRESTIGE-BADGE|1|numéro|login|secret` (util.BadgeQr) tel quel ;
+  /// expiration, pinDemande, pinDefini}` ; demande 79 : `imprime` ("QR" | "CODE128" | null = jamais imprimé).
+  /// QR : `PRESTIGE-BADGE|1|numéro|login|secret` (util.BadgeQr) tel quel ;
   /// CODE_BARRES : le numéro seul (Code 128, comme BadgePdf).
   static const routeMonBadge = '/rh/moi/badge';
 
@@ -926,7 +935,7 @@ class SessionEmploye extends ChangeNotifier {
         IssueBadgeType.affiche,
         '',
         BadgeAffiche(contenu, const Duration(seconds: 60), barres ? 'CODE128' : 'QR',
-            numero: '${j['numero'] ?? ''}'.trim(), pinDemande: j['pinDemande'] == true));
+            numero: '${j['numero'] ?? ''}'.trim(), pinDemande: j['pinDemande'] == true, pasEncoreImprime: BadgeAffiche.pasEncoreImprimeDe(j)));
   }
 
   static String _hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';

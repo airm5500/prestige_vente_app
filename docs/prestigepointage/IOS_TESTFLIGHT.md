@@ -13,7 +13,7 @@ quatre secrets. Les étapes 1 à 3 se font **une fois** ; ensuite, chaque versio
 |---|---|
 | Identifiant de l'application (bundle ID) | **`com.dici.prestigepointage`** (le même que sur Android) |
 | Nom affiché sur l'iPhone | « Prestige Pointage » |
-| Version | celle d'Android : `android/app/prestigepointage-version.properties` (aujourd'hui **1.5.0**, code **10**) |
+| Version | celle d'Android : `android/app/prestigepointage-version.properties` (aujourd'hui **1.5.2**, code **12**) |
 | Compte | Apple Developer Program (le même que pour Prestige Pharmacien) |
 | Clé API App Store Connect | clé d'**équipe** avec l'accès **Admin** : la même que celle de Prestige Pharmacien convient |
 | iPhone des testeurs | iOS **15.5** ou plus récent, application **TestFlight** (gratuite, App Store) |

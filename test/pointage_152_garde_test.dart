@@ -1,0 +1,59 @@
+// NON-RÉGRESSION (garde-fous) — Prestige Pointage 1.5.2 (Prestige Mobile V3 inchangée, 5.8.0+60) :
+//  - versions 1.5.2+12 / 5.8.0+60 ; note de version ; demande d'envoi TestFlight (1re ligne = version, historique
+//    gardé, ligne datée du 2026-12-05) ;
+//  - badge : `format` reste la SEULE information qui décide de l'affichage (règle inchangée) ; `imprime` ne sert
+//    qu'à la mention, vraie seulement si la clé est présente et vaut null ;
+//  - mention exacte, sous le code, dans la branche du badge affiché (disparaît avec lui) ;
+//  - aucun journal dans les fichiers modifiés ; contenu du badge jamais affiché en clair ni écrit.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+String _lire(String p) => File(p).readAsStringSync();
+
+void main() {
+  test('versions : Prestige Pointage 1.5.2+12 ; Prestige Mobile V3 5.8.0+60 ; note ; demande TestFlight', () {
+    final p = _lire('android/app/prestigepointage-version.properties');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.2');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '12');
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.8.0+60');
+    expect(File('docs/prestigepointage/NOTE_VERSION_1.5.2.md').existsSync(), isTrue);
+    final demande = _lire('ios/DEMANDE_TESTFLIGHT_POINTAGE').split('\n');
+    expect(demande.first.trim(), '1.5.2+12');
+    final historique = demande.skip(1).join('\n');
+    expect(historique, contains('# 2026-12-05 : 1.5.2+12'));
+    expect(historique, contains('# 1.5.1+11'), reason: 'historique gardé');
+    expect(historique, contains('# 1.5.0+10'), reason: 'historique gardé');
+  });
+
+  test('badge : `format` seul décide de l\'affichage ; `imprime` seulement pour la mention (clé présente et null)', () {
+    final s = _lire('lib/prestigepointage/employe/session_employe.dart');
+    expect(s, contains("final barres = '\${j['format'] ?? 'QR'}'.toUpperCase() == 'CODE_BARRES';"));
+    expect(s, contains("barres ? 'CODE128' : 'QR'"));
+    expect(s, contains("static bool pasEncoreImprimeDe(Map<String, dynamic> j) => j.containsKey('imprime') && j['imprime'] == null;"));
+    expect(s, contains('pasEncoreImprime: BadgeAffiche.pasEncoreImprimeDe(j)'));
+    expect(RegExp(r"j\['imprime'\]").allMatches(s), hasLength(1), reason: '`imprime` lu à un seul endroit');
+    expect(s, contains("String toString() => 'BadgeAffiche(***)'"));
+  });
+
+  test('écran : mention exacte, sous le code, dans la branche du badge affiché', () {
+    final e = _lire('lib/prestigepointage/employe/badge_employe_screen.dart');
+    expect(e, contains("'Badge pas encore imprimé : la carte n\\'a pas encore été imprimée par l\\'administrateur. Ce code est valable dès maintenant.'"));
+    final code = e.indexOf('child: _code(b, cote),');
+    final mention = e.indexOf("key: const Key('pe_badge_pas_imprime')");
+    expect(code, greaterThan(0));
+    expect(mention, greaterThan(code), reason: 'sous le code');
+    expect(mention, lessThan(e.indexOf("key: const Key('pe_badge_reste')")));
+    expect(e, contains('if (b.pasEncoreImprime) ...['));
+    expect(e, contains('Icons.info_outline'));
+  });
+
+  test('aucun journal dans les fichiers de 1.5.2', () {
+    for (final f in [
+      'lib/prestigepointage/employe/session_employe.dart',
+      'lib/prestigepointage/employe/badge_employe_screen.dart',
+    ]) {
+      expect(_lire(f), isNot(contains(RegExp(r'\b(debugPrint|print|developer\.log)\('))), reason: f);
+    }
+  });
+}
