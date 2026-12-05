@@ -67,6 +67,7 @@ String statutCourt(StatutVenteHL s) => switch (s) {
       StatutVenteHL.ressaisie => 'ressaisie',
       StatutVenteHL.aVerifier => 'anomalie',
       StatutVenteHL.traitee => 'traitée',
+      StatutVenteHL.nonEnregistree => 'non enregistrée',
     };
 
 String _coupe(String s, int n) => s.length <= n ? s : s.substring(0, n);

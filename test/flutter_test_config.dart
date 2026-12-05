@@ -3,9 +3,11 @@
 // ne se quittent pas. Chaque test part d'un appareil déjà nommé (en mémoire seulement), sauf ceux qui testent
 // l'étape : ils repartent d'une instance neuve (NomAppareil.reinitialiser, AppE2E.preparer(nomAppareil: null)).
 // 4.8.0 : pas d'empreinte de l'appareil par défaut (aucun échange v1/appareil/nom).
+// 5.9.0 : aucune officine connue (synchronisations des terminaux) au départ de chaque test.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/serveur/nom_appareil.dart';
 import 'package:prestige_vente_app/serveur/nom_appareil_serveur.dart';
 import 'package:prestige_vente_app/ventes/core/gs1_vente.dart';
@@ -21,6 +23,9 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     // 4.9.0 : lecture GS1 à la vente inactive au départ (réglage relu à la connexion) ; aucun lot en attente.
     Gs1Vente.reinitialiser();
     LotScanneEnAttente.vider();
+    // 5.9.0 : synchronisations des terminaux : aucune officine connue au départ, pas d'empreinte (canal natif absent).
+    SynchroOfficine.reinitialiser();
+    SynchroOfficine.instance.empreinte = () async => null;
   });
   await testMain();
 }

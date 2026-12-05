@@ -1895,6 +1895,124 @@ Réponse attendue : branche, commit, migration.
 
 Côté application : aucun changement obligatoire, `format` reste suivi tel quel. `imprime` n'est pas encore lu.
 
+### Demande 80 — Synchronisations des terminaux : réponses de l'équipe mobile (P2, transmission du serveur du 05/12)
+
+Branche lue : `PRES-/synchros-terminaux-4a2cfa` (`2db306f2`, lots 1 à 4 : `37050bfa1`, `2693cb9bf`, `40ab56eea`,
+`c7472c62`, migration `V8.2.9__synchronisation_terminal.sql`). Notes lues : `docs/notices/SYNCHRONISATIONS_TERMINAUX.md`
+et `docs/notices/SYNCHRONISATIONS_TERMINAUX_EQUIPE_MOBILE.md`. Code relu : `MobileCapacitesRessource`,
+`filter/SynchronisationTerminalFilter`, `rest/service/mobile/SynchroTerminalRegles`, `SynchroTerminalService`,
+`MobileSynchronisationRessource`, `SynchroTerminauxRessource`, test `src/test/e2e/synchro/test-synchro-terminaux-annonce.js`.
+Prise en compte côté application : Prestige Mobile V3 **5.9.0+62** (`docs/NOTE_VERSION_5.9.0.md`, code
+`lib/horsligne/synchro_officine.dart`). Prestige Pointage reste 1.5.2+12 (voir question 1).
+
+#### Réponses aux 4 questions (§ 6 de la note du serveur)
+
+**1. Liste réelle de la file hors ligne.** Trois files persistantes dans Prestige Mobile (SQLite, envoi après
+confirmation de l'utilisateur, une opération à la fois, dans l'ordre de saisie), avec les **mêmes routes** que les
+écrans en ligne :
+
+| File | Opération | Écritures envoyées depuis la file | Clé anti-doublon |
+|---|---|---|---|
+| Ventes hors ligne (H2) | vente comptant (prévente ou encaissée en espèces) | `POST v1/vente/add/vno` (création), `POST v1/vente/add/item` (articles suivants), `POST v1/vente/net/vno`, puis `POST v1/vente/cloturer/vno` (espèces) ou `PUT v1/vente/terminerprevente/{id}` | `X-Client-Ref: HL2-<id local>` sur la création ; panier relu avant chaque ajout |
+| | vente assurance / carnet | `POST v1/vente/add/assurance`, `POST v1/vente/add/item`, `POST v1/vente/net/assurance`, `PUT v1/vente/terminerprevente/{id}` | idem |
+| Opérations de stock (H3) | réception BL (lots) | `POST v1/commande/add-lot` (+ `POST v1/commande/bon/items/checked-quantities`, information de pointage) | `X-Client-Ref: <HL3-…>-L<n>` par lot (depuis la 4.3.0) |
+| | pointage BL / contrôle de commande | `POST v1/commande/bon/items/checked-quantities` / `POST v1/commande/item/checked-quantities` | valeur posée (renvoi sans risque) |
+| | dates de péremption (fiche article) | `POST v1/fichearticle/add-lot` | relecture `GET v1/lot/listlot` |
+| | saisie de périmés | `POST v1/gestionperime/add` | relecture `GET v1/gestionperime/saisie-encours` |
+| | retour fournisseur | `POST v1/retourfournisseur/new` puis `POST v1/retourfournisseur/add-item` | `X-Client-Ref: <HL3-…>` (création), `<HL3-…>-L<n>` par ligne (depuis la 4.3.0) ; repère `[HL:…]` dans le commentaire |
+| | emplacements | `POST v1/fichearticle/produit/update-lite-info` | valeur posée |
+| Pointages RH par badge (terminal) | pointage | `POST v1/rh/pointages` | `id` du pointage dans le corps (demande 31) |
+
+Ne sont **jamais** mis en file (en ligne seulement) : annulation de vente, ajustements, ordonnance et mesures du
+client, réserve, PharmaML, paiement mobile money, ticket monnaie, inventaire (autre application). L'utilisateur
+pense « ventes et retours » : ce sont bien les ventes et, dans les opérations de stock, les retours fournisseurs (avec
+les réceptions, péremptions, périmés et emplacements).
+
+Autres reprises automatiques, hors de ces files (pas des opérations de vente ni de stock, sans `X-Officine` en
+5.9.0) : centre de support (`POST v1/support/events`, 50 événements / 7 jours au plus), empreintes partagées
+(`POST` / `DELETE v1/rh/employes/{id}/empreintes`, `X-Client-Ref`), photo de contrôle d'un pointage enregistré
+(`POST v1/rh/pointages/{id}/photo`), apprentissages des ordonnances (`POST v1/app-vente/ordonnances/corrections`).
+Prestige Pointage (téléphone de l'employé) garde au plus **un** pointage (`POST v1/rh/moi/pointages`,
+`X-Client-Ref`), renvoyé pendant 30 minutes puis abandonné ; le serveur le date à la réception : non concerné.
+
+**2. L'officine de saisie était-elle gardée ?** Non avant la 5.9.0 : ni identifiant ni adresse du serveur avec les
+éléments (la file partait vers le serveur configuré au moment de l'envoi). **Depuis la 5.9.0** : `officine.id` et
+`officine.nom` lus à la connexion sont gardés avec chaque opération **au moment de la mise en file** (et la dernière
+officine connue est gardée sur l'appareil avec l'adresse du serveur, pour une saisie hors ligne après un redémarrage).
+Opérations mises en file par une version précédente, ou sous un serveur sans `synchronisation` : aucune officine,
+jamais devinée → envoyées comme avant, sans `X-Officine` ni `X-Saisie-Le`.
+
+**3. Une opération refusée `AUTRE_OFFICINE` peut-elle rester des jours sans bloquer les suivantes ?** Oui. Seules une
+panne réseau, une session expirée et le refus 423 (heure du serveur fausse) arrêtent un envoi ; un refus n'arrête
+jamais la file (il devenait une anomalie, la suivante partait). En 5.9.0, `AUTRE_OFFICINE` n'est pas une anomalie :
+l'opération reste en attente, sans limite de durée (la purge ne touche que les opérations terminées), avec le
+`msgAppli` affiché ; elle n'est plus envoyée à ce serveur. Une opération dont l'officine est connue et différente de
+celle du serveur connecté n'est même pas proposée à l'envoi (pas d'appel, pas de ligne au journal du serveur). Elle
+repart (après la confirmation habituelle) dès que le téléphone se connecte à l'officine dont l'identifiant est le sien.
+
+**4. L'heure de saisie est-elle gardée ?** Oui, depuis toujours : vente = fin de la saisie (prévente ou encaissement
+hors ligne) ; opération de stock = création de l'opération (les lignes ajoutées ensuite à la même opération en
+gardent l'heure, donc la plus ancienne) ; pointage = heure de lecture du badge (à la minute). Gardée en heure locale du
+téléphone, envoyée en UTC : `X-Saisie-Le: 2026-12-05T08:15:30Z`.
+
+#### Ce que la 5.9.0 envoie (seulement si `capacites.synchronisation == true` et `synchronisationVersion >= 1`)
+
+- Chaque **écriture** d'une opération de la file mise en file avec une officine : `X-Officine` (id de l'officine de
+  saisie), `X-Saisie-Le` (ISO UTC à la seconde), `X-Officine-Nom` (encodé URL, si connu), `X-Appareil` (SHA-256
+  hexadécimal de `v1/appareil/nom`, si le téléphone le fournit), `X-Poste` et `X-Client-Ref` comme avant. Jamais sur une
+  lecture (`GET`), jamais sur une opération faite en ligne.
+- 409 `AUTRE_OFFICINE` : gardée, `msgAppli` affiché, pas de relance vers ce serveur, file non bloquée.
+- 409 `TROP_ANCIENNE` : sortie de la file, liste « Non enregistrées — à reprendre à la main » (type, référence, heure
+  de saisie, officine, motif ; jamais de client).
+- 423 `horlogeBloquee` : inchangé.
+- À chaque connexion (juste après la mise à jour de la copie du catalogue) et au retour du serveur :
+  `POST v1/app-vente/synchronisation/etat` avec `X-Officine` (officine
+  connectée, comme le dit la note), `X-Appareil`, `X-Poste` ; corps `{enAttente, plusAncienne, parType}` (`0` compris ;
+  types `VENTE`, `RECEPTION_BL`, `RETOUR_FRS`, `POINTAGE`, `AUTRE`) ; 400 / 404 ignorés.
+- Serveur sans `synchronisation` : aucun changement, aucun nouvel en-tête, aucune annonce.
+
+#### Écarts entre la note et le code du serveur (à corriger ou à confirmer)
+
+1. **`memeOfficine` de l'annonce.** La note (§ 4) demande `X-Officine` = officine **où le téléphone vient de se
+   connecter** ; `MobileSynchronisationRessource.etat` compare cet en-tête à l'officine du serveur (`memeOfficine =
+   locale.equals(officine)`), et `SynchroTerminauxRessource` (l. 130) en tire `autreOfficine`. Avec la valeur demandée
+   par la note, `memeOfficine` est **toujours vrai** (ou null) : il ne peut pas dire que « la file contient des
+   opérations d'une autre officine ». Le test `test-synchro-terminaux-annonce.js` (l. 61-62) envoie au contraire
+   l'officine **de la file**. La 5.9.0 suit la note (officine connectée). **Demande 80.1** : ajouter au corps un champ
+   facultatif `autreOfficine` (nombre d'opérations en attente saisies dans une autre officine, connu du téléphone) et
+   calculer `memeOfficine` / la colonne « autre officine » à partir de lui ; ou bien changer la note pour dire quelle
+   officine envoyer quand la file en contient plusieurs. La 5.9.0 l'enverra dès que la route le lit (aujourd'hui elle
+   ignorerait le champ).
+2. **Portée du filtre.** La note parle « des opérations envoyées depuis la file » de la liste § 1.2 ; le filtre agit
+   sur **toute écriture** (`POST`, `PUT`, `DELETE`, `PATCH`) qui porte `X-Officine` ou `X-Saisie-Le`, sauf
+   `v1/app-vente/synchronisation/`. C'est ce qu'il faut (toutes les écritures d'une vente sont protégées : `add/item`,
+   `net/vno`, `terminerprevente`, `cloturer/vno`), mais le journal compte **une ligne par écriture** (4 à 5 pour une
+   vente), et seules la création (`X-Client-Ref`) et les lignes de `add-lot` / `add-item` peuvent être « déjà reçues ».
+   À confirmer (sinon : une ligne par opération, regroupée par `X-Client-Ref` de la création).
+3. **Types d'opération.** `SynchroTerminalRegles.typeOperation` range `v1/fichearticle/…` (péremptions,
+   emplacements) et `v1/gestionperime/…` (périmés) dans `AUTRE`, et les pointages BL / contrôles de commande
+   (`v1/commande/…/checked-quantities`) dans `RECEPTION_BL`. La 5.9.0 annonce les mêmes clés que le classement du
+   serveur (`AUTRE`, `RECEPTION_BL`) pour que l'annonce et le journal concordent. **Demande 80.2** (facultative) :
+   types `PEREMPTION`, `PERIME`, `EMPLACEMENT` (journal et annonce) ; la 5.9.x suivra.
+4. **Identifiant de l'officine.** Note : « 32 caractères hexadécimaux » ; code : `[A-Za-z0-9-]{1,40}`, comparé en
+   minuscules (`REPLACE(UUID(), '-', '')` à la migration). Sans conséquence : le téléphone accepte la forme du code et
+   compare sans tenir compte de la casse. `officine.nom` peut être `null` (`MobileCapacitesRessource` l. 69) : géré.
+5. **`X-Saisie-Le`.** Le code accepte aussi une heure ISO **sans** décalage (lue à l'heure du serveur), non citée par
+   la note ; la 5.9.0 envoie toujours l'UTC avec `Z`. Une heure illisible désactive le contrôle d'âge sans refus :
+   à garder ainsi.
+6. **Âge maximal et pointages.** `KEY_SYNCHRO_AGE_MAX_HEURES` s'applique aussi à `POST v1/rh/pointages` (type
+   `POINTAGE`) : réglé sous 72 h, il refuserait un pointage que la règle propre du pointage (72 h) accepte. La 5.9.0
+   envoie `X-Saisie-Le` = heure de lecture du badge. À confirmer (ou exclure `POINTAGE` du contrôle d'âge).
+
+#### Côté application
+
+Prestige Mobile V3 5.9.0+62 (voir ci-dessus). Tests : `synchro_terminaux_590` (règles, en-têtes, ancien serveur,
+file du stock), `synchro_terminaux_590_integration` (vrais clients HTTP contre un faux serveur qui applique les règles
+du filtre : même officine, autre officine, `AUTRE_OFFICINE` sans blocage, `TROP_ANCIENNE` sur vente et pointage,
+ancien serveur, annonce), `synchro_terminaux_590_ecrans`, `garde_590`.
+
+Réponse attendue : demandes 80.1 et 80.2 (branche, commit), confirmation des points 2 et 6.
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes
@@ -1935,5 +2053,6 @@ Côté application : aucun changement obligatoire, `format` reste suivi tel quel
 | 77 | `GET v1/rh/moi/badge` : contenu du badge de l'employé connecté, identique au web (QR `PRESTIGE-BADGE|1|…` ou code-barres du numéro), sans nouveau secret, jamais tracé ; option : code temporaire à usage unique | Prestige Pointage | P2 |
 | 78 | Pointage du téléphone : `motif` facultatif (« Sortie momentanée ») gardé dans `t_pointage.motif` par `POST v1/rh/moi/pointages` et rendu par `GET v1/rh/moi/pointages` ; sens et calcul des heures inchangés | Prestige Pointage | P3 (facultatif) |
 | 79 | Badge du téléphone (`GET v1/rh/moi/badge`) : `format` = format de la DERNIÈRE impression sur le web (nouvelle colonne `t_rh_badge.code_impression`), QR par défaut pour un badge jamais imprimé (premier secret tiré comme à la 1re impression QR) ; champ `imprime` ; aujourd'hui le format est deviné d'après la présence du secret | Prestige Pointage | P2 |
+| 80 | Synchronisations des terminaux (réponses de l'équipe mobile : liste réelle de la file, officine et heure de saisie gardées depuis Mobile 5.9.0) : 80.1 champ `autreOfficine` dans `POST v1/app-vente/synchronisation/etat` (`memeOfficine` toujours vrai avec l'`X-Officine` demandé par la note) ; 80.2 types `PEREMPTION` / `PERIME` / `EMPLACEMENT` (facultatif) ; à confirmer : une ligne de journal par écriture, âge maximal appliqué aux pointages | Mobile | P2 / P3 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.

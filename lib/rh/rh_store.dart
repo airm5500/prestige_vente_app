@@ -59,7 +59,7 @@ class MemoryRhStore implements RhStore {
 }
 
 bool _purgeable(PointageBadge p, DateTime avant) =>
-    p.lu.isBefore(avant) && p.statut.termine && (p.statut != StatutPointageBadge.refuse || p.traitee);
+    p.lu.isBefore(avant) && p.statut.termine && ((p.statut != StatutPointageBadge.refuse && p.statut != StatutPointageBadge.nonEnregistre) || p.traitee);
 
 class SqfliteRhStore implements RhStore {
   final SqfliteLocalStore local;

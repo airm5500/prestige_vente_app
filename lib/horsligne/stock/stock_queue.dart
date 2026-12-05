@@ -6,6 +6,10 @@
 // décocher les opérations déjà ressaisies sur le serveur (statut « ressaisie », gardées dans
 // l'historique). Une opération à la fois, dans l'ordre de saisie ; un refus du serveur donne une
 // ANOMALIE (motif conservé dans le rapport d'anomalies) ; une panne interrompt l'envoi sans rien perdre.
+// 5.9.0 (synchronisations des terminaux, lib/horsligne/synchro_officine.dart) : l'opération garde l'officine connue à
+// sa création ; serveur compatible : envoyée avec X-Officine / X-Saisie-Le… ; opération d'une autre officine : gardée,
+// pas envoyée à ce serveur, sans bloquer les suivantes ; 409 AUTRE_OFFICINE : gardée (plus renvoyée à ce serveur) ;
+// 409 TROP_ANCIENNE : sortie de la file, « non enregistrée, à reprendre à la main ».
 import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
@@ -13,6 +17,7 @@ import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_models.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_sender.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_store.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/support/support_centre.dart';
 
 /// Bilan d'un envoi.
@@ -35,7 +40,7 @@ class StockEnvoiResultat {
       ].join(' · ');
 }
 
-class StockQueue extends ChangeNotifier implements AnomalieSource {
+class StockQueue extends ChangeNotifier implements AnomalieSource, SourceFileSynchro {
   final StockStore store;
   final DateTime Function() _clock;
 
@@ -97,17 +102,33 @@ class StockQueue extends ChangeNotifier implements AnomalieSource {
     notifyListeners();
   }
 
-  /// Opération en attente (rien encore envoyé) de ce type et pour cet objet, à compléter.
-  StockOp? _open(StockOpType type, String refId) => _ops
-      .where((o) => o.type == type && o.refId == refId && o.pending && o.lines.every((l) => l.etat == StockLineEtat.pending))
+  /// Opération en attente (rien encore envoyé) de ce type et pour cet objet, à compléter. 5.9.0 : seulement si elle a
+  /// été créée pour la même officine (jamais une saisie d'une officine ajoutée à l'opération d'une autre).
+  StockOp? _open(StockOpType type, String refId, String? officineId) => _ops
+      .where((o) =>
+          o.type == type &&
+          o.refId == refId &&
+          o.pending &&
+          o.officineId == officineId &&
+          o.lines.every((l) => l.etat == StockLineEtat.pending))
       .lastOrNull;
 
   Future<StockOp> _openOrNew(StockOpType type, String refId, {String reference = '', String grossiste = '', Map<String, dynamic>? meta}) async {
     await load();
-    final existing = _open(type, refId);
+    final o = SynchroOfficine.instance.marqueMiseEnFile();
+    final existing = _open(type, refId, o?.id);
     if (existing != null) return existing;
     final at = _clock();
-    return StockOp(id: StockOp.newId(at), type: type, createdAt: at, refId: refId, reference: reference, grossiste: grossiste, meta: meta);
+    return StockOp(
+        id: StockOp.newId(at),
+        type: type,
+        createdAt: at,
+        refId: refId,
+        reference: reference,
+        grossiste: grossiste,
+        meta: meta,
+        officineId: o?.id,
+        officineNom: o?.nom);
   }
 
   String _lineKey(StockOp op) => '${op.id}-${op.lines.length + 1}-${_clock().microsecondsSinceEpoch.toRadixString(36)}';
@@ -248,7 +269,17 @@ class StockQueue extends ChangeNotifier implements AnomalieSource {
     final marker = '[HL:${id.substring(id.length - 4)}${DateFormat('ddHHmm').format(at)}]';
     final c = comment.trim();
     final room = 50 - marker.length - 1;
-    final op = StockOp(id: id, type: StockOpType.retour, createdAt: at, refId: blId, reference: 'BL $blRef', grossiste: grossiste, meta: {
+    final o = SynchroOfficine.instance.marqueMiseEnFile();
+    final op = StockOp(
+        id: id,
+        type: StockOpType.retour,
+        createdAt: at,
+        refId: blId,
+        reference: 'BL $blRef',
+        grossiste: grossiste,
+        officineId: o?.id,
+        officineNom: o?.nom,
+        meta: {
       'blRef': blRef,
       'marker': marker,
       'comment': [if (c.isNotEmpty) c.length > room ? c.substring(0, room) : c, marker].join(' '),
@@ -345,7 +376,8 @@ class StockQueue extends ChangeNotifier implements AnomalieSource {
     try {
       await load();
       await marquerRessaisies(ressaisies.difference(selection));
-      final todo = _ops.where((o) => o.pending && selection.contains(o.id)).toList();
+      // 5.9.0 : opérations d'une autre officine gardées pour elle (jamais envoyées à ce serveur).
+      final todo = _ops.where((o) => o.pending && selection.contains(o.id) && envoyableIci(o)).toList();
       if (todo.isNotEmpty && srv == null) {
         interruption = 'Serveur non configuré.';
       } else {
@@ -357,7 +389,10 @@ class StockQueue extends ChangeNotifier implements AnomalieSource {
           notifyListeners();
           op.sentAt ??= _clock();
           try {
-            await sender.apply(op);
+            await SynchroOfficine.instance.depuisFile(_officineDe(op), op.createdAt, () => sender.apply(op));
+          } on StockRefusOfficine catch (e) {
+            await _refusOfficine(op, e.refus);
+            continue;
           } on StockStopException catch (e) {
             interruption = e.message;
             await _save(op);
@@ -400,6 +435,81 @@ class StockQueue extends ChangeNotifier implements AnomalieSource {
       restantes: pendingCount,
       interruption: interruption,
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5.9.0 : synchronisations des terminaux (SourceFileSynchro)
+  // ---------------------------------------------------------------------------
+
+  /// L'opération peut partir vers le serveur connecté (sinon : saisie dans une autre officine, gardée pour elle).
+  bool envoyableIci(StockOp op) => SynchroOfficine.instance.envoyable(op.officineId, refuseePar: op.refuseePar);
+
+  /// Opérations en attente saisies dans une AUTRE officine.
+  List<StockOp> get pendingAutreOfficine => _ops.where((o) => o.pending && !envoyableIci(o)).toList();
+
+  static OfficineSaisie? _officineDe(StockOp op) => op.officineId == null ? null : OfficineSaisie(id: op.officineId!, nom: op.officineNom ?? '');
+
+  /// Clé du type d'opération pour le serveur (SynchroTerminalRegles.typeOperation : même classement que ses routes).
+  static String typeSynchro(StockOpType t) => switch (t) {
+        StockOpType.reception || StockOpType.pointageBl || StockOpType.pointageCommande => 'RECEPTION_BL',
+        StockOpType.retour => 'RETOUR_FRS',
+        StockOpType.peremption || StockOpType.perime || StockOpType.emplacement => 'AUTRE',
+      };
+
+  /// Refus 409 (rien d'écrit) : AUTRE_OFFICINE → gardée, plus envoyée à ce serveur ; TROP_ANCIENNE → sortie de la file.
+  /// Journal : catégorie seulement (jamais le message du serveur).
+  Future<void> _refusOfficine(StockOp op, RefusSynchro r) async {
+    if (r.autreOfficine) {
+      op.refuseePar = SynchroOfficine.instance.identiteRefus ?? op.officineId;
+      op.avisOfficine = r.message;
+      journalStockOp(op, 'gardée : saisie dans une autre officine (HTTP 409 AUTRE_OFFICINE)', resultat: ResultatJournal.refus, source: SourceJournal.fileHL);
+    } else {
+      op.statut = StockOpStatut.nonEnregistree;
+      op.motif = r.message;
+      op.avisOfficine = null;
+      for (final l in op.toSend) {
+        if (l.etat == StockLineEtat.pending || l.etat == StockLineEtat.sending) l.etat = StockLineEtat.ignored;
+      }
+      journalStockOp(op, 'non enregistrée : trop ancienne (HTTP 409 TROP_ANCIENNE), à reprendre à la main',
+          resultat: ResultatJournal.refus, source: SourceJournal.fileHL);
+    }
+    await _save(op);
+  }
+
+  @override
+  Future<List<ElementFileSynchro>> elementsEnAttente() async {
+    await load();
+    return [
+      for (final o in _ops)
+        if (o.pending) (type: typeSynchro(o.type), saisieLe: o.createdAt, officineId: o.officineId),
+    ];
+  }
+
+  @override
+  List<OperationNonEnregistree> get nonEnregistrees => [
+        for (final o in _ops)
+          if (o.statut == StockOpStatut.nonEnregistree)
+            OperationNonEnregistree(
+              id: 'stock:${o.id}',
+              type: o.type.label,
+              reference: o.titre.isEmpty ? o.type.label : o.titre,
+              saisieLe: o.createdAt,
+              officine: o.officineNom ?? '',
+              motif: o.motif ?? SynchroOfficine.messageTropAncienneParDefaut,
+              resume: '${o.lines.where((l) => l.etat == StockLineEtat.ignored).length} ligne(s) non enregistrée(s)',
+            ),
+      ];
+
+  /// « Reprise à la main » : l'opération passe « ressaisie » (gardée dans l'historique).
+  @override
+  Future<void> marquerReprise(String id) async {
+    if (!id.startsWith('stock:')) return;
+    final op = byId(id.substring(6));
+    if (op == null || op.statut != StockOpStatut.nonEnregistree) return;
+    op.statut = StockOpStatut.ressaisie;
+    op.motif = 'Non enregistrée (trop ancienne) : reprise à la main.';
+    await _save(op);
+    journalStockOp(op, 'reprise à la main (non enregistrée)');
   }
 
   static String _motif(List<StockOpLine> rejected) {

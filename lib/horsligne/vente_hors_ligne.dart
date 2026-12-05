@@ -16,7 +16,8 @@ enum TypeVenteHL { comptant, assurance, carnet }
 enum FinVenteHL { prevente, especes }
 
 /// [ressaisie] : décochée à la confirmation d'envoi (déjà ressaisie sur le serveur) : jamais envoyée.
-enum StatutVenteHL { enAttente, envoiEnCours, envoyee, aVerifier, traitee, ressaisie }
+/// [nonEnregistree] (5.9.0) : sortie de la file par le serveur (409 TROP_ANCIENNE, rien d'écrit) : à reprendre à la main.
+enum StatutVenteHL { enAttente, envoiEnCours, envoyee, aVerifier, traitee, ressaisie, nonEnregistree }
 
 extension TypeVenteHLInfo on TypeVenteHL {
   String get label => switch (this) {
@@ -34,6 +35,7 @@ extension StatutVenteHLInfo on StatutVenteHL {
         StatutVenteHL.aVerifier => 'Anomalie à vérifier',
         StatutVenteHL.traitee => 'Traitée',
         StatutVenteHL.ressaisie => 'Non envoyée — ressaisie sur le serveur',
+        StatutVenteHL.nonEnregistree => 'Non enregistrée — à reprendre à la main',
       };
 
   /// Libellé court (pastille).
@@ -44,6 +46,7 @@ extension StatutVenteHLInfo on StatutVenteHL {
         StatutVenteHL.aVerifier => 'Anomalie',
         StatutVenteHL.traitee => 'Traitée',
         StatutVenteHL.ressaisie => 'Ressaisie',
+        StatutVenteHL.nonEnregistree => 'Non enregistrée',
       };
 }
 
@@ -197,6 +200,15 @@ class VenteHorsLigne {
   final String userId;
   final String userName;
 
+  /// 5.9.0 (synchronisations des terminaux) : officine du serveur connu AU MOMENT de la mise en file (null : serveur
+  /// ancien ou inconnu, ou vente d'une version précédente → envoyée comme avant, sans X-Officine).
+  final String? officineId;
+  final String? officineNom;
+
+  /// Officine qui a refusé la vente (409 AUTRE_OFFICINE) : plus envoyée à ce serveur ; message du serveur.
+  final String? refuseePar;
+  final String? avisOfficine;
+
   const VenteHorsLigne({
     required this.id,
     required this.numero,
@@ -224,6 +236,10 @@ class VenteHorsLigne {
     this.envoyeeAt,
     this.userId = '',
     this.userName = '',
+    this.officineId,
+    this.officineNom,
+    this.refuseePar,
+    this.avisOfficine,
   });
 
   String get numeroLabel => numeroHL(numero);
@@ -250,6 +266,10 @@ class VenteHorsLigne {
     int? tentatives,
     DateTime? updatedAt,
     Object? envoyeeAt = _unset,
+    Object? officineId = _unset,
+    Object? officineNom = _unset,
+    Object? refuseePar = _unset,
+    Object? avisOfficine = _unset,
   }) =>
       VenteHorsLigne(
         id: id,
@@ -278,6 +298,10 @@ class VenteHorsLigne {
         envoyeeAt: identical(envoyeeAt, _unset) ? this.envoyeeAt : envoyeeAt as DateTime?,
         userId: userId,
         userName: userName,
+        officineId: identical(officineId, _unset) ? this.officineId : officineId as String?,
+        officineNom: identical(officineNom, _unset) ? this.officineNom : officineNom as String?,
+        refuseePar: identical(refuseePar, _unset) ? this.refuseePar : refuseePar as String?,
+        avisOfficine: identical(avisOfficine, _unset) ? this.avisOfficine : avisOfficine as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -307,6 +331,10 @@ class VenteHorsLigne {
         'envoyeeAt': envoyeeAt?.toIso8601String(),
         'userId': userId,
         'userName': userName,
+        if (officineId != null) 'officineId': officineId,
+        if (officineNom != null) 'officineNom': officineNom,
+        if (refuseePar != null) 'refuseePar': refuseePar,
+        if (avisOfficine != null) 'avisOfficine': avisOfficine,
       };
 
   static VenteHorsLigne fromJson(Map<String, dynamic> j) {
@@ -346,6 +374,10 @@ class VenteHorsLigne {
       envoyeeAt: DateTime.tryParse('${j['envoyeeAt']}'),
       userId: '${j['userId'] ?? ''}',
       userName: '${j['userName'] ?? ''}',
+      officineId: _strOrNull(j['officineId']),
+      officineNom: _strOrNull(j['officineNom']),
+      refuseePar: _strOrNull(j['refuseePar']),
+      avisOfficine: _strOrNull(j['avisOfficine']),
     );
   }
 }

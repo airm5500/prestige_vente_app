@@ -1,12 +1,19 @@
-// ios/Flutter/Mobile.xcconfig — identité iOS de la saveur `mobile` (Prestige Mobile, saveur par défaut de pubspec.yaml)
-// et des configurations sans saveur (Debug, Release, Profile du schéma Runner). Valeurs du gabarit d'origine,
-// inchangées : Prestige Mobile n'est pas publiée sur iOS.
-PRESTIGE_BUNDLE_ID = com.example.prestigeVenteApp
-PRESTIGE_DISPLAY_NAME = Prestige Vente App
-PRESTIGE_APPICON = AppIcon
-// Textes des autorisations iOS (Info.plist) : ceux du gabarit d'origine. (Pas de « // » dans une valeur.)
-PRESTIGE_TEXTE_RESEAU_LOCAL = Prestige Mobile se connecte au serveur Prestige de votre officine, sur le réseau local (Wi-Fi).
-PRESTIGE_TEXTE_CAMERA = L'appareil photo sert à scanner les codes DataMatrix et à photographier les ordonnances.
-PRESTIGE_TEXTE_PHOTOS = Choisir la photo d'une ordonnance.
-PRESTIGE_TEXTE_POSITION = La position du téléphone est vérifiée par l'officine lors du pointage de présence.
-PRESTIGE_TEXTE_MEDIAS = Choisir un document (ordonnance) à importer.
+// ios/Flutter/Mobile.xcconfig — identité iOS de Prestige Mobile V3 (saveur `mobile`, lib/main.dart, saveur par défaut
+// de pubspec.yaml), incluse par Debug-mobile, Release-mobile et Profile-mobile (schéma Xcode `mobile`) ET par les
+// configurations sans saveur (Debug, Release, Profile du schéma Runner) : toutes construisent Prestige Mobile V3.
+// Mode d'emploi TestFlight : docs/IOS_TESTFLIGHT_MOBILE.md.
+//
+// Identifiant (bundle ID) dans App Store Connect : le même que l'applicationId Android. Pour le changer : ici, ou dans
+// GitHub (variable IOS_BUNDLE_ID_MOBILE du dépôt, reprise par .github/workflows/testflight-mobile.yml).
+PRESTIGE_BUNDLE_ID = com.dici.prestigemobile.v3
+// Nom affiché sous l'icône : celui du lanceur Android (android:label de src/main/AndroidManifest.xml, nomAppli).
+PRESTIGE_DISPLAY_NAME = Prestige Mobile V3
+// Icône : Assets.xcassets/AppIconMobile (dessin de assets/icon/icon_v3.png, celui du lanceur Android, sur fond blanc
+// plein cadre, sans transparence).
+PRESTIGE_APPICON = AppIconMobile
+// Textes des autorisations iOS (Info.plist). (Pas de « // » dans une valeur : ce serait lu comme un commentaire.)
+PRESTIGE_TEXTE_RESEAU_LOCAL = Prestige Mobile se connecte au serveur Prestige de votre officine, sur le réseau local (Wi-Fi), pour les ventes, le stock et les réceptions.
+PRESTIGE_TEXTE_CAMERA = L'appareil photo sert à scanner les codes-barres et DataMatrix des boîtes, et à photographier les ordonnances.
+PRESTIGE_TEXTE_PHOTOS = Prestige Mobile n'ouvre vos photos que pour importer la photo d'une ordonnance que vous choisissez.
+PRESTIGE_TEXTE_POSITION = La position du téléphone n'est lue que si l'officine l'exige pour vérifier un pointage de présence.
+PRESTIGE_TEXTE_MEDIAS = Prestige Mobile n'accède à vos fichiers que pour importer un document (ordonnance) que vous choisissez.

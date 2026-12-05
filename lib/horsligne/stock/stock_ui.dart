@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
+import 'package:prestige_vente_app/horsligne/non_enregistrees_screen.dart';
 import 'package:prestige_vente_app/horsligne/attente_ui.dart';
 import 'package:prestige_vente_app/horsligne/horsligne.dart';
 import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
@@ -50,7 +51,7 @@ Color _statutColor(StockOpStatut s) => switch (s) {
       StockOpStatut.enAttente => const Color(0xFFB45309),
       StockOpStatut.envoyee => Pal.green,
       StockOpStatut.ressaisie => Pal.muted,
-      StockOpStatut.anomalie => const Color(0xFFDC2626),
+      StockOpStatut.anomalie || StockOpStatut.nonEnregistree => const Color(0xFFDC2626),
     };
 
 String _ligneEtat(StockLineEtat e) => switch (e) {
@@ -103,10 +104,16 @@ class StockOpCard extends StatelessWidget {
               decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
               child: Text(op.statut.label, key: Key('statut_${op.id}'), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c)),
             ),
-            if (op.motif != null && op.statut == StockOpStatut.anomalie)
+            if (op.motif != null && (op.statut == StockOpStatut.anomalie || op.statut == StockOpStatut.nonEnregistree))
               Padding(
                 padding: const EdgeInsets.only(top: 3),
                 child: Text(op.motif!, style: const TextStyle(fontSize: 12, color: Color(0xFF7F1D1D))),
+              ),
+            // 5.9.0 : opération gardée pour l'officine où elle a été saisie (synchronisations des terminaux).
+            if (op.pending && op.avisOfficine != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(op.avisOfficine!, key: Key('avis_officine_${op.id}'), style: const TextStyle(fontSize: 12, color: Color(0xFFB45309))),
               ),
           ]),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 12, 10),
@@ -187,6 +194,11 @@ class _StockOperationsScreenState extends State<StockOperationsScreen> {
             if (q.error != null) InfoBanner.error(q.error!),
             const InfoBanner('Les saisies faites hors ligne sont gardées sur cet appareil (même après redémarrage). '
                 'Elles ne partent qu\'après votre confirmation, une opération à la fois.'),
+            // 5.9.0 : opérations saisies dans une autre officine (gardées pour elle) ; non enregistrées (trop anciennes).
+            if (q.pendingAutreOfficine.isNotEmpty)
+              Text('${q.pendingAutreOfficine.length} opération(s) saisie(s) dans une autre officine : gardée(s), envoyée(s) à la connexion à cette officine.',
+                  key: const Key('stock_autre_officine'), style: const TextStyle(fontSize: 13, color: Color(0xFFB45309))),
+            const BandeauSynchroOfficine(),
             LinkCard(
               icon: Icons.report_problem_outlined,
               title: 'Anomalies de synchronisation',
@@ -253,7 +265,8 @@ class _StockEnvoiScreenState extends State<StockEnvoiScreen> {
 
   Future<void> _envoyer0() async {
     setState(() {});
-    final pending = _stock.queue.pending;
+    // 5.9.0 : ni les opérations saisies dans une autre officine (gardées pour elle, jamais « ressaisies » ici).
+    final pending = _stock.queue.pending.where(_stock.queue.envoyableIci).toList();
     final selection = {for (final o in pending) if (!_decochees.contains(o.id)) o.id};
     final ressaisies = {for (final o in pending) if (_decochees.contains(o.id)) o.id};
     if (ressaisies.isNotEmpty) {
@@ -281,7 +294,7 @@ class _StockEnvoiScreenState extends State<StockEnvoiScreen> {
     return ListenableBuilder(
       listenable: q,
       builder: (context, _) {
-        final pending = q.pending;
+        final pending = q.pending.where(q.envoyableIci).toList();
         final r = _resultat;
         final nb = pending.where((o) => !_decochees.contains(o.id)).length;
         return RubriquePage(

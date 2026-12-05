@@ -11,6 +11,7 @@ import 'package:prestige_vente_app/horsligne/attente_ui.dart';
 import 'package:prestige_vente_app/horsligne/horsligne.dart';
 import 'package:prestige_vente_app/horsligne/journal/journal_screen.dart';
 import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
+import 'package:prestige_vente_app/horsligne/non_enregistrees_screen.dart';
 import 'package:prestige_vente_app/horsligne/rapports_hl_screen.dart';
 import 'package:prestige_vente_app/horsligne/server_monitor.dart';
 import 'package:prestige_vente_app/horsligne/vente_hors_ligne.dart';
@@ -41,7 +42,8 @@ Future<void> confirmerEnvoiVentes(BuildContext context, {HorsLigne? horsLigne, I
     await f.ensureLoaded();
     final ids = seulement?.toSet();
     // 4.5.1 : seulement les ventes du compte connecté (les autres partent sous la session de leur compte).
-    final ventes = f.ventes.where((v) => v.aFaire && f.duCompteCourant(v) && (ids == null || ids.contains(v.id))).toList();
+    // 5.9.0 : ni les ventes saisies dans une autre officine (gardées pour elle).
+    final ventes = f.ventes.where((v) => v.aFaire && f.duCompteCourant(v) && f.envoyableIci(v) && (ids == null || ids.contains(v.id))).toList();
     if (ventes.isEmpty || !context.mounted) {
       f.confirmationVue();
       return;
@@ -171,6 +173,7 @@ String _date(DateTime d) => DateFormat('dd/MM HH:mm').format(d);
       StatutVenteHL.aVerifier => (fg: const Color(0xFFB91C1C), bg: const Color(0xFFFDECEC), icon: Icons.report_problem_outlined),
       StatutVenteHL.traitee => (fg: const Color(0xFF3D4B60), bg: const Color(0xFFE6EBF2), icon: Icons.task_alt),
       StatutVenteHL.ressaisie => (fg: const Color(0xFF3D4B60), bg: const Color(0xFFE6EBF2), icon: Icons.do_not_disturb_on_outlined),
+      StatutVenteHL.nonEnregistree => (fg: const Color(0xFFB91C1C), bg: const Color(0xFFFDECEC), icon: Icons.edit_note),
     };
 
 String _finLabel(VenteHorsLigne v) => v.fin == FinVenteHL.especes ? 'encaissée en espèces (provisoire)' : 'prévente provisoire';
@@ -218,7 +221,7 @@ class _VentesHorsLigneScreenState extends State<VentesHorsLigneScreen> {
   /// À vérifier d'abord, puis à envoyer (ordre de saisie), puis envoyées / traitées (plus récentes d'abord).
   List<VenteHorsLigne> _ordre(List<VenteHorsLigne> all) {
     int rang(VenteHorsLigne v) => switch (v.statut) {
-          StatutVenteHL.aVerifier => 0,
+          StatutVenteHL.aVerifier || StatutVenteHL.nonEnregistree => 0,
           StatutVenteHL.envoiEnCours || StatutVenteHL.enAttente => 1,
           _ => 2,
         };
@@ -361,6 +364,14 @@ class _VentesHorsLigneScreenState extends State<VentesHorsLigneScreen> {
             child: Text('${f.enAttenteAutreCompte} vente(s) saisie(s) par un autre compte : envoyée(s) à sa prochaine connexion.',
                 key: const Key('ventes_hl_autre_compte'), style: const TextStyle(fontSize: 13, color: Color(0xFFB45309))),
           ),
+        // 5.9.0 : ventes saisies dans une autre officine (gardées, envoyées à la connexion à cette officine).
+        if (f.enAttenteAutreOfficine.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(_texteAutreOfficine(f.enAttenteAutreOfficine),
+                key: const Key('ventes_hl_autre_officine'), style: const TextStyle(fontSize: 13, color: Color(0xFFB45309))),
+          ),
+        const BandeauSynchroOfficine(),
         if (f.running) ...[
           const SizedBox(height: 8),
           Text('Envoi ${f.index}/${f.total}…', key: const Key('envoi_progression'), style: const TextStyle(fontSize: 13, color: Pal.navy)),
@@ -405,6 +416,14 @@ class _VentesHorsLigneScreenState extends State<VentesHorsLigneScreen> {
       ]),
     );
   }
+}
+
+/// « 2 vente(s) saisie(s) à « Pharmacie A » : gardée(s)… » ; message du serveur (msgAppli) s'il a refusé l'une d'elles.
+String _texteAutreOfficine(List<VenteHorsLigne> l) {
+  final noms = {for (final v in l) (v.officineNom ?? '').trim()}..remove('');
+  final ou = noms.length == 1 ? 'à « ${noms.first} »' : 'dans une autre officine';
+  final avis = l.map((v) => v.avisOfficine).whereType<String>().firstOrNull;
+  return '${l.length} vente(s) saisie(s) $ou : gardée(s), envoyée(s) à la connexion à cette officine.${avis == null ? '' : '\n$avis'}';
 }
 
 Widget _note(String text, {bool error = false}) => Container(

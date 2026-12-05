@@ -1,0 +1,455 @@
+# Prestige Mobile V3 sur iPhone : compilation iOS de contrôle et envoi vers TestFlight. Mode d'emploi :
+# docs/IOS_TESTFLIGHT_MOBILE.md. Même fonctionnement que testflight-pointage.yml (Prestige Pointage) : mêmes secrets,
+# même signature, même outil d'envoi.
+#
+# Saveur `mobile` (lib/main.dart) : schéma Xcode `mobile`, configuration Release-mobile, identifiant
+# ios/Flutter/Mobile.xcconfig (com.dici.prestigemobile.v3 ; variable de dépôt IOS_BUNDLE_ID_MOBILE pour le changer).
+# Version : pubspec.yaml (`version: X.Y.Z+N`) ; numéro de build TestFlight <N>.<numéro du run> (toujours différent,
+# comme Apple l'exige).
+#
+# Lancement de l'envoi : modification de ios/DEMANDE_TESTFLIGHT_MOBILE sur pres-/tender-thompson-ang0ls (1re ligne =
+# X.Y.Z+N de pubspec.yaml, ex. 5.8.1+61 ; les lignes suivantes gardent l'historique), ou GitHub › Actions ›
+# « TestFlight — Prestige Mobile V3 (iOS) » › Run workflow. Aucune étiquette (tag) n'est utilisée.
+# Rien n'est envoyé tant que les QUATRE secrets ne sont pas déposés (Settings › Secrets and variables › Actions) :
+# APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_PRIVATE_KEY (contenu du fichier .p8) et
+# APPLE_TEAM_ID ; une simple notice le dit. Variable facultative : TESTFLIGHT_GROUP (groupe de testeurs).
+#
+# Job « compilation-ios » (sans signature, sans secret) : prouve que Prestige Mobile V3 compile sous iOS à chaque
+# demande et à chaque modification de ios/**, lib/**, pubspec.yaml ou de ce workflow sur la branche.
+#
+# Signature : archive sans signature, signée à l'export par la signature dans le nuage d'Apple (xcodebuild
+# -allowProvisioningUpdates avec la clé API : aucun certificat ni profil à déposer, aucun certificat de développement
+# créé sur la machine). Envoi : asc (App Store Connect CLI, open source, licence MIT,
+# https://github.com/rorkai/App-Store-Connect-CLI), version ÉPINGLÉE et empreinte SHA-256 vérifiée.
+# Secrets : jamais écrits dans le dépôt ni affichés ; la clé .p8 est écrite dans le dossier temporaire du runner
+# (droits 600) puis supprimée, même en cas d'échec.
+name: TestFlight — Prestige Mobile V3 (iOS)
+
+on:
+  push:
+    branches:
+      - 'pres-/tender-thompson-ang0ls'
+    paths:
+      - 'ios/**'
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/testflight-mobile.yml'
+  workflow_dispatch:
+    inputs:
+      numero_build:
+        description: "Numéro de build (vide : <N de pubspec.yaml>.<numéro du run>, toujours unique)."
+        required: false
+        default: ''
+      groupe:
+        description: "Groupe de testeurs TestFlight (vide : variable TESTFLIGHT_GROUP, sinon aucun)."
+        required: false
+        default: ''
+      quoi_tester:
+        description: "Notes « Quoi tester » (vide : texte par défaut)."
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-mobile-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ASC_VERSION: '5.14.3'
+  ASC_SHA256_MACOS_ARM64: '8445a2110c4472e926bac69cf90ebcec91a28e4eb142b6d2c81fc4addb16aaae'
+  FICHIER_VERSION: pubspec.yaml
+  FICHIER_DEMANDE: ios/DEMANDE_TESTFLIGHT_MOBILE
+
+jobs:
+  # Envoi demandé ? Demande conforme à la version (pubspec.yaml) ? Secrets présents (un « if » de job ne peut pas les lire) ?
+  verifier:
+    runs-on: ubuntu-latest
+    outputs:
+      envoi: ${{ steps.demande.outputs.envoi }}
+      pret: ${{ steps.secrets.outputs.pret }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version de Prestige Mobile V3 (pubspec.yaml)
+        run: |
+          ligne=$(sed -n 's/^version: *//p' "$FICHIER_VERSION" | head -n 1 | tr -d '[:space:]')
+          if ! [[ "$ligne" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error title=Version::version de $FICHIER_VERSION illisible (« $ligne », attendu X.Y.Z+N)"; exit 1
+          fi
+          nom=${ligne%%+*}
+          code=${ligne##*+}
+          echo "VERSION=$nom+$code" >> "$GITHUB_ENV"
+          echo "Prestige Mobile V3 $nom+$code"
+
+      # Demande par fichier : envoi seulement si ios/DEMANDE_TESTFLIGHT_MOBILE est modifié par ce push ; sa 1re ligne
+      # doit être exactement X.Y.Z+N (version de pubspec.yaml). Bouton « Run workflow » : envoi.
+      - id: demande
+        env:
+          AVANT: ${{ github.event.before }}
+          EVENEMENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENEMENT" = "workflow_dispatch" ]; then
+            echo "envoi=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=TestFlight::envoi demandé depuis GitHub (Run workflow), Prestige Mobile V3 $VERSION."
+            exit 0
+          fi
+          if [ -n "$AVANT" ] && ! [[ "$AVANT" =~ ^0+$ ]] && git cat-file -e "$AVANT^{commit}" 2>/dev/null; then
+            modifies=$(git diff --name-only "$AVANT" "$GITHUB_SHA")
+          else
+            modifies=$(git show --name-only --pretty=format: "$GITHUB_SHA")
+          fi
+          if ! printf '%s\n' "$modifies" | grep -qx "$FICHIER_DEMANDE"; then
+            echo "envoi=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=TestFlight::$FICHIER_DEMANDE inchangé : compilation iOS de contrôle seulement."
+            exit 0
+          fi
+          demande=$(head -n 1 "$FICHIER_DEMANDE" | tr -d '[:space:]')
+          if [ "$demande" != "$VERSION" ]; then
+            echo "::error title=Demande TestFlight::$FICHIER_DEMANDE ($demande) ne correspond pas à $FICHIER_VERSION ($VERSION)"
+            exit 1
+          fi
+          echo "envoi=true" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Demande TestFlight::$demande = $FICHIER_VERSION"
+
+      - id: secrets
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ] && [ -n "$PRIVATE_KEY" ] && [ -n "$TEAM_ID" ]; then
+            echo "pret=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pret=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=TestFlight::Secrets App Store Connect absents : rien n'est envoyé (docs/IOS_TESTFLIGHT_MOBILE.md)."
+          fi
+
+  # Compilation iOS de Prestige Mobile V3, sans signature ni secret, puis contrôle du paquet produit.
+  compilation-ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Même Xcode que l'envoi : le plus récent Xcode STABLE 27 ou plus (SDK iOS 27, exigé par Apple pour les envois
+      # à partir d'avril 2027, avertissement ITMS-90725). Image macos-26 (arm64) : le libellé « xcode-27 » (macOS 27,
+      # Xcode 27.x) n'est servi par aucune machine pour ce dépôt (job annulé par GitHub le 04/12, « not acquired by
+      # Runner of type hosted ») ; dès que macos-26 contient un Xcode 27 stable, il est pris sans rien changer. Sans
+      # Xcode 27 : repli sur le plus récent 26 ou plus, avec un avertissement (accepté par Apple jusqu'en avril 2027).
+      - name: Xcode 27 ou plus récent
+        run: |
+          stables() { ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc' | grep -E "/Xcode_($1)[.0-9]*\.app$" | sort -V | tail -1; }
+          xcode=$(stables '2[7-9]|[3-9][0-9]')
+          if [ -z "$xcode" ]; then
+            xcode=$(stables '2[6-9]|[3-9][0-9]')
+            echo "Xcode présents :"; ls -d /Applications/Xcode*.app || true
+            if [ -z "$xcode" ]; then
+              echo "::error title=Xcode::aucun Xcode 26 ou plus stable sur cette machine."
+              exit 1
+            fi
+            echo "::warning title=Xcode 27::aucun Xcode 27 stable sur cette machine : repli sur $(basename "$xcode") (SDK iOS 26, refusé par Apple à partir d'avril 2027)."
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+          echo "::notice title=Xcode::$(xcodebuild -version | tr '\n' ' ')($(basename "$xcode"))"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.8'
+          channel: stable
+          cache: true
+
+      - name: Dépendances
+        run: flutter pub get
+
+      - name: Identifiant de l'application (variable IOS_BUNDLE_ID_MOBILE, sinon Mobile.xcconfig)
+        env:
+          IOS_BUNDLE_ID_MOBILE: ${{ vars.IOS_BUNDLE_ID_MOBILE }}
+        run: |
+          if [ -n "$IOS_BUNDLE_ID_MOBILE" ]; then
+            sed -i '' "s/^PRESTIGE_BUNDLE_ID *=.*/PRESTIGE_BUNDLE_ID = $IOS_BUNDLE_ID_MOBILE/" ios/Flutter/Mobile.xcconfig
+          fi
+          bundle=$(sed -n 's/^PRESTIGE_BUNDLE_ID *= *//p' ios/Flutter/Mobile.xcconfig | tr -d '[:space:]')
+          echo "Identifiant : $bundle"
+          echo "BUNDLE_ID=$bundle" >> "$GITHUB_ENV"
+
+      - name: Version de Prestige Mobile V3 (pubspec.yaml)
+        run: |
+          ligne=$(sed -n 's/^version: *//p' "$FICHIER_VERSION" | head -n 1 | tr -d '[:space:]')
+          if ! [[ "$ligne" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error title=Version::version de $FICHIER_VERSION illisible (« $ligne », attendu X.Y.Z+N)"; exit 1
+          fi
+          nom=${ligne%%+*}
+          code=${ligne##*+}
+          echo "NOM_VERSION=$nom" >> "$GITHUB_ENV"
+          echo "CODE_VERSION=$code" >> "$GITHUB_ENV"
+
+      - name: Build iOS de Prestige Mobile V3 (sans signature)
+        run: flutter build ios --release --no-codesign --flavor mobile -t lib/main.dart --build-name "$NOM_VERSION" --build-number "$CODE_VERSION"
+
+      - name: Contrôle du paquet (identifiant, version, nom, iOS minimal, autorisations)
+        shell: bash
+        run: |
+          plist=build/ios/iphoneos/Runner.app/Info.plist
+          lire() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
+          version="$(lire CFBundleShortVersionString)+$(lire CFBundleVersion)"
+          echo "Application : $version · $(lire CFBundleIdentifier) · « $(lire CFBundleDisplayName) » · iOS min : $(lire MinimumOSVersion)"
+          erreurs=0
+          [ "$version" = "$NOM_VERSION+$CODE_VERSION" ] || { echo "::error title=Version iOS::$version ≠ $FICHIER_VERSION ($NOM_VERSION+$CODE_VERSION)"; erreurs=1; }
+          [ "$(lire CFBundleIdentifier)" = "$BUNDLE_ID" ] || { echo "::error title=Bundle ID::$(lire CFBundleIdentifier) ≠ $BUNDLE_ID"; erreurs=1; }
+          [ "$(lire CFBundleDisplayName)" = "Prestige Mobile V3" ] || { echo "::error title=Nom affiché::$(lire CFBundleDisplayName) ≠ Prestige Mobile V3"; erreurs=1; }
+          [ "$(lire MinimumOSVersion)" = "15.5" ] || { echo "::error title=iOS minimal::$(lire MinimumOSVersion) ≠ 15.5"; erreurs=1; }
+          [ "$(lire ITSAppUsesNonExemptEncryption)" = "false" ] || { echo "::error title=Chiffrement::ITSAppUsesNonExemptEncryption doit valoir false"; erreurs=1; }
+          [ "$(lire NSAppTransportSecurity:NSAllowsLocalNetworking)" = "true" ] || { echo "::error title=ATS::NSAllowsLocalNetworking absent"; erreurs=1; }
+          if lire NSAppTransportSecurity:NSAllowsArbitraryLoads > /dev/null 2>&1; then echo "::error title=ATS::NSAllowsArbitraryLoads ne doit pas être présent"; erreurs=1; fi
+          for cle in NSCameraUsageDescription NSLocalNetworkUsageDescription NSPhotoLibraryUsageDescription NSLocationWhenInUseUsageDescription NSLocationAlwaysAndWhenInUseUsageDescription NSAppleMusicUsageDescription; do
+            texte=$(lire "$cle" 2>/dev/null || true)
+            if [ -z "$texte" ] || [[ "$texte" == *'$('* ]]; then echo "::error title=Info.plist::$cle absent ou non remplacé"; erreurs=1; else echo "$cle : $texte"; fi
+          done
+          [ -f build/ios/iphoneos/Runner.app/Assets.car ] || { echo "::error title=Icône::catalogue d'images absent"; erreurs=1; }
+          [ "$erreurs" = 0 ] || exit 1
+          echo "::notice title=Prestige Mobile V3 iOS::$version · $(lire CFBundleIdentifier) · iOS $(lire MinimumOSVersion) minimum · compilé sans signature"
+
+  testflight:
+    needs: [verifier, compilation-ios]
+    if: needs.verifier.outputs.envoi == 'true' && needs.verifier.outputs.pret == 'true'
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      # Valeurs brutes des secrets ; ASC_KEY_ID, ASC_ISSUER_ID et APPLE_TEAM_ID (nettoyées) sont posées par l'étape
+      # « Forme des secrets » pour les étapes suivantes.
+      SECRET_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      SECRET_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_BYPASS_KEYCHAIN: '1'
+      ASC_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      # Apple exige le SDK iOS 26 (Xcode 26 ou plus) pour tout envoi, et le SDK iOS 27 (Xcode 27) à partir d'avril 2027
+      # (ITMS-90725) : le plus récent Xcode STABLE 27 ou plus ; à défaut (image sans Xcode 27), le plus récent 26 ou plus
+      # avec un avertissement ; rien de plus ancien.
+      - name: Xcode 27 ou plus récent
+        run: |
+          stables() { ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc' | grep -E "/Xcode_($1)[.0-9]*\.app$" | sort -V | tail -1; }
+          xcode=$(stables '2[7-9]|[3-9][0-9]')
+          if [ -z "$xcode" ]; then
+            xcode=$(stables '2[6-9]|[3-9][0-9]')
+            echo "Xcode présents :"; ls -d /Applications/Xcode*.app || true
+            if [ -z "$xcode" ]; then
+              echo "::error title=Xcode::aucun Xcode 26 (ou plus) stable sur cette machine : Apple refuse les envois faits avec un SDK plus ancien."
+              exit 1
+            fi
+            echo "::warning title=Xcode 27::aucun Xcode 27 stable sur cette machine : envoi avec $(basename "$xcode") (SDK iOS 26, refusé par Apple à partir d'avril 2027)."
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          echo "::notice title=Xcode::$(xcodebuild -version | tr '\n' ' ')($(basename "$xcode"))"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.8'
+          channel: stable
+          cache: true
+
+      - name: Dépendances
+        run: flutter pub get
+
+      - name: Identifiant de l'application (variable IOS_BUNDLE_ID_MOBILE, sinon Mobile.xcconfig)
+        env:
+          IOS_BUNDLE_ID_MOBILE: ${{ vars.IOS_BUNDLE_ID_MOBILE }}
+        run: |
+          if [ -n "$IOS_BUNDLE_ID_MOBILE" ]; then
+            sed -i '' "s/^PRESTIGE_BUNDLE_ID *=.*/PRESTIGE_BUNDLE_ID = $IOS_BUNDLE_ID_MOBILE/" ios/Flutter/Mobile.xcconfig
+          fi
+          bundle=$(sed -n 's/^PRESTIGE_BUNDLE_ID *= *//p' ios/Flutter/Mobile.xcconfig | tr -d '[:space:]')
+          echo "Identifiant : $bundle"
+          echo "BUNDLE_ID=$bundle" >> "$GITHUB_ENV"
+
+      # Contrôle de FORME des secrets (sans jamais les afficher) et retrait des espaces / retours à la ligne collés
+      # par erreur autour des identifiants.
+      - name: Forme des secrets App Store Connect
+        env:
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          kid=$(printf '%s' "$SECRET_KEY_ID" | tr -d '[:space:]')
+          iss=$(printf '%s' "$SECRET_ISSUER_ID" | tr -d '[:space:]')
+          team=$(printf '%s' "$SECRET_TEAM_ID" | tr -d '[:space:]')
+          # Valeurs nettoyées masquées dans les journaux, comme les secrets d'origine.
+          for v in "$kid" "$iss" "$team"; do [ -n "$v" ] && echo "::add-mask::$v"; done
+          erreurs=0
+          if ! [[ "$kid" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error title=APP_STORE_CONNECT_KEY_ID::doit faire 10 caractères (lettres majuscules et chiffres), actuellement ${#kid}. N'est-ce pas l'Issuer ID ou le Team ID ?"; erreurs=1
+          fi
+          if ! [[ "$iss" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+            echo "::error title=APP_STORE_CONNECT_ISSUER_ID::doit avoir la forme xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (${#iss} caractères actuellement). N'est-ce pas le Key ID ou le Team ID ?"; erreurs=1
+          fi
+          if ! [[ "$team" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error title=APPLE_TEAM_ID::doit faire 10 caractères (lettres majuscules et chiffres), actuellement ${#team}."; erreurs=1
+          fi
+          if ! printf '%s' "$PRIVATE_KEY" | grep -q -- '-----BEGIN PRIVATE KEY-----' || ! printf '%s' "$PRIVATE_KEY" | grep -q -- '-----END PRIVATE KEY-----'; then
+            echo "::error title=APP_STORE_CONNECT_PRIVATE_KEY::doit contenir tout le fichier .p8, lignes -----BEGIN PRIVATE KEY----- et -----END PRIVATE KEY----- comprises."; erreurs=1
+          fi
+          if [ "$kid" = "$team" ]; then
+            echo "::error title=Secrets::APP_STORE_CONNECT_KEY_ID et APPLE_TEAM_ID sont identiques : le Key ID est celui de la clé (AuthKey_XXXX.p8), pas le Team ID."; erreurs=1
+          fi
+          [ "$erreurs" = 0 ] || exit 1
+          { echo "ASC_KEY_ID=$kid"; echo "ASC_ISSUER_ID=$iss"; echo "APPLE_TEAM_ID=$team"; } >> "$GITHUB_ENV"
+          echo "::notice title=Secrets::forme correcte (Key ID 10 car., Issuer ID au format UUID, Team ID 10 car., clé .p8 complète)."
+
+      - name: Clé API (fichier temporaire, droits 600)
+        env:
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          umask 077
+          dossier="$RUNNER_TEMP/cle_asc"
+          mkdir -p "$dossier"
+          # Retours chariot Windows retirés (clé collée depuis le Bloc-notes).
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$dossier/AuthKey_${ASC_KEY_ID}.p8"
+          # La clé doit être une clé privée EC P-256 lisible (sinon la signature des jetons est refusée par Apple).
+          if ! openssl pkey -in "$dossier/AuthKey_${ASC_KEY_ID}.p8" -noout 2>/dev/null; then
+            echo "::error title=APP_STORE_CONNECT_PRIVATE_KEY::le contenu n'est pas une clé privée lisible : recopiez tout le fichier .p8 sans le modifier."; exit 1
+          fi
+          if ! openssl pkey -in "$dossier/AuthKey_${ASC_KEY_ID}.p8" -text -noout 2>/dev/null | grep -q 'prime256v1\|P-256'; then
+            echo "::error title=APP_STORE_CONNECT_PRIVATE_KEY::ce n'est pas une clé App Store Connect (EC P-256 attendue)."; exit 1
+          fi
+          echo "::notice title=Clé .p8::clé privée EC P-256 lisible."
+          echo "ASC_PRIVATE_KEY_PATH=$dossier/AuthKey_${ASC_KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      # Version = X.Y.Z ; numéro de build unique pour TestFlight : <N>.<numéro du run> (ex. 61.3).
+      - name: Version et numéro de build
+        env:
+          NUMERO: ${{ inputs.numero_build }}
+        run: |
+          ligne=$(sed -n 's/^version: *//p' "$FICHIER_VERSION" | head -n 1 | tr -d '[:space:]')
+          if ! [[ "$ligne" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error title=Version::version de $FICHIER_VERSION illisible (« $ligne », attendu X.Y.Z+N)"; exit 1
+          fi
+          nom=${ligne%%+*}
+          code=${ligne##*+}
+          numero="${code}.${GITHUB_RUN_NUMBER}"
+          if [ -n "$NUMERO" ]; then
+            case "$NUMERO" in (*[!0-9.]*|.*|*.) echo "Numéro de build invalide : $NUMERO"; exit 1;; esac
+            numero=$NUMERO
+          fi
+          echo "NOM_VERSION=$nom" >> "$GITHUB_ENV"
+          echo "NUMERO_BUILD=$numero" >> "$GITHUB_ENV"
+          echo "Prestige Mobile V3 $nom ($numero)"
+
+      - name: Installation de asc (version épinglée, empreinte vérifiée)
+        run: |
+          fichier="asc_${ASC_VERSION}_macOS_arm64"
+          mkdir -p "$RUNNER_TEMP/outil_asc"
+          curl -fsSL -o "$RUNNER_TEMP/outil_asc/asc" "https://github.com/rorkai/App-Store-Connect-CLI/releases/download/${ASC_VERSION}/${fichier}"
+          # Empreinte épinglée ICI (relevée sur asc_5.14.3_checksums.txt) : un binaire remplacé est refusé.
+          echo "${ASC_SHA256_MACOS_ARM64}  $RUNNER_TEMP/outil_asc/asc" | shasum -a 256 -c -
+          chmod +x "$RUNNER_TEMP/outil_asc/asc"
+          echo "ASC=$RUNNER_TEMP/outil_asc/asc" >> "$GITHUB_ENV"
+
+      # Diagnostic avant la signature : la clé est-elle acceptée par Apple, et l'application existe-t-elle ?
+      # (un 401 d'Apple pendant l'archive ne dit pas lequel des réglages est faux). Aucun secret affiché.
+      - name: Vérification de la clé API et de l'application
+        run: |
+          if ! "$ASC" apps list --bundle-id "$BUNDLE_ID" --output json > "$RUNNER_TEMP/apps.json" 2> "$RUNNER_TEMP/asc_err.txt"; then
+            sed -E 's/[A-Za-z0-9+\/=_-]{40,}/<masqué>/g' "$RUNNER_TEMP/asc_err.txt" | head -20
+            # Contre-vérification indépendante d'asc : jeton ES256 fait ici (PyJWT), appel direct à l'API d'Apple.
+            # Seul le code HTTP est affiché.
+            python3 -m venv "$RUNNER_TEMP/venv_jwt" >/dev/null 2>&1 || true
+            "$RUNNER_TEMP/venv_jwt/bin/pip" install --quiet --disable-pip-version-check pyjwt cryptography >/dev/null 2>&1 || true
+            code=$("$RUNNER_TEMP/venv_jwt/bin/python" - <<'PY' 2>/dev/null || echo "erreur"
+          import os, time, urllib.request, urllib.error, jwt
+          cle = open(os.environ["ASC_PRIVATE_KEY_PATH"]).read()
+          maintenant = int(time.time())
+          jeton = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": maintenant, "exp": maintenant + 600,
+                              "aud": "appstoreconnect-v1"}, cle, algorithm="ES256",
+                             headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
+          requete = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?limit=1",
+                                           headers={"Authorization": "Bearer " + jeton})
+          try:
+              print(urllib.request.urlopen(requete, timeout=30).status)
+          except urllib.error.HTTPError as e:
+              print(e.code)
+          PY
+            )
+            echo "::notice title=Contre-vérification::appel direct à l'API App Store Connect : HTTP $code (200 = clé acceptée, 401 = identifiants refusés)."
+            # Diagnostic : la même clé est-elle acceptée comme clé INDIVIDUELLE (sans Issuer ID) ?
+            if ASC_KEY_TYPE=individual "$ASC" apps list --bundle-id "$BUNDLE_ID" --output json > /dev/null 2>&1; then
+              echo "::error title=Clé individuelle::Apple accepte cette clé comme clé INDIVIDUELLE (onglet « Individual Keys »). La signature automatique exige une clé d'ÉQUIPE : App Store Connect › Utilisateurs et accès › Intégrations › App Store Connect API › Team Keys › +, accès Admin, puis remplacez les trois secrets."
+              exit 1
+            fi
+            echo "::error title=Clé App Store Connect refusée::Apple refuse la clé. Vérifiez : 1) clé d'ÉQUIPE (Team Keys, pas « Individual ») ; 2) APP_STORE_CONNECT_KEY_ID = Key ID de cette clé (celui du nom AuthKey_XXXX.p8) ; 3) APP_STORE_CONNECT_ISSUER_ID = Issuer ID affiché au-dessus de la liste des clés ; 4) APP_STORE_CONNECT_PRIVATE_KEY = tout le fichier .p8, lignes BEGIN/END comprises ; 5) clé non révoquée."
+            exit 1
+          fi
+          nb=$(jq '[.data[]? | select(.attributes.bundleId == env.BUNDLE_ID)] | length' "$RUNNER_TEMP/apps.json")
+          if [ "$nb" = "0" ]; then
+            echo "::error title=Application introuvable::La clé est acceptée, mais aucune application « $BUNDLE_ID » dans App Store Connect (Apps › + › Nouvelle app, ou vérifiez l'identifiant)."
+            exit 1
+          fi
+          echo "::notice title=App Store Connect::Clé acceptée, application $BUNDLE_ID trouvée."
+
+      - name: Préparation Flutter (configuration Xcode de la saveur mobile, sans signature)
+        run: flutter build ios --release --config-only --no-codesign --flavor mobile -t lib/main.dart --build-name "$NOM_VERSION" --build-number "$NUMERO_BUILD"
+
+      # Archive SANS signature (comme Prestige Pointage depuis 1.5.2) : signer l'archive créerait un certificat
+      # « Apple Development » neuf sur chaque machine GitHub (machine jetable), jusqu'à la limite du compte (« Your
+      # account has reached the maximum number of certificates »). L'export ci-dessous signe l'application pour la
+      # distribution par la signature dans le nuage d'Apple (certificat géré par Apple, rien de créé sur la machine).
+      - name: Archive (sans signature locale ; signée à l'export par Apple)
+        run: |
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme mobile -configuration Release-mobile \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Runner.xcarchive" archive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Export de l'IPA (App Store Connect)
+        run: |
+          opts="$RUNNER_TEMP/ExportOptions.plist"
+          plutil -create xml1 "$opts"
+          plutil -insert method -string app-store-connect "$opts"
+          plutil -insert destination -string export "$opts"
+          plutil -insert signingStyle -string automatic "$opts"
+          plutil -insert teamID -string "$APPLE_TEAM_ID" "$opts"
+          plutil -insert uploadSymbols -bool YES "$opts"
+          set -o pipefail
+          if ! xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/ipa" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_PRIVATE_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/export.log"; then
+            if grep -q "maximum number of certificates" "$RUNNER_TEMP/export.log"; then
+              echo "::error title=Certificats Apple::Le compte a atteint le nombre maximal de certificats : révoquez les anciens certificats « Apple Development » créés par les machines GitHub (developer.apple.com › Certificates, Identifiers & Profiles › Certificates)."
+            fi
+            if grep -q "Cloud signing permission error" "$RUNNER_TEMP/export.log"; then
+              echo "::error title=Rôle de la clé API::Apple refuse la signature de distribution (« Cloud signing permission error ») : la clé n'a pas l'accès Admin. Créez une clé d'équipe avec l'accès « Admin » (App Store Connect › Utilisateurs et accès › Intégrations › Team Keys › +) et remplacez APP_STORE_CONNECT_KEY_ID et APP_STORE_CONNECT_PRIVATE_KEY."
+            fi
+            exit 1
+          fi
+          ipa=$(ls "$RUNNER_TEMP"/ipa/*.ipa | head -1)
+          echo "IPA=$ipa" >> "$GITHUB_ENV"
+
+      - name: Envoi vers TestFlight (« Quoi tester » en français)
+        env:
+          NOTES: ${{ inputs.quoi_tester }}
+        run: |
+          notes=${NOTES:-"Prestige Mobile V3 $NOM_VERSION ($NUMERO_BUILD) sur iPhone : connexion au serveur de l'officine, recherche produit, vente et prévente, scan des codes DataMatrix, ordonnances. Pas d'imprimante Sunmi ni de lecteur d'empreinte sur iPhone. Signalez tout écran mal affiché."}
+          "$ASC" builds upload --app "$BUNDLE_ID" --ipa "$IPA" \
+            --test-notes "$notes" --locale fr-FR --wait --output table
+
+      - name: Groupe de testeurs
+        if: inputs.groupe != '' || vars.TESTFLIGHT_GROUP != ''
+        env:
+          GROUPE: ${{ inputs.groupe || vars.TESTFLIGHT_GROUP }}
+        run: |
+          "$ASC" builds add-groups --app "$BUNDLE_ID" --build-number "$NUMERO_BUILD" --version "$NOM_VERSION" \
+            --platform IOS --group "$GROUPE" --output table
+
+      - name: Nettoyage de la clé API
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/cle_asc" "$RUNNER_TEMP/ExportOptions.plist" "$HOME/.asc" || true

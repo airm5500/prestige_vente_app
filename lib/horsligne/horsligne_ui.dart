@@ -100,7 +100,9 @@ class _HorsLigneScopeState extends State<HorsLigneScope> {
       // Historique au-delà de la durée de conservation (90 jours par défaut) : purge automatique.
       _bound.purgerHistorique().then((_) => _stock.queue.purger(JournalTerminal.instance.limiteConservation)).catchError((_) => 0);
       // Après la connexion : copie mise à jour si elle a plus de 12 h, puis toutes les 30 min.
-      _bound.sync.syncIfStale();
+      // 5.9.0 : puis identité de l'officine et état de la file annoncé au serveur (s'il le gère) ; les capacités lues
+      // par la copie servent aussi à l'annonce (aucune lecture en double).
+      _bound.sync.syncIfStale().then((_) => _bound.annoncerSynchro(), onError: (_) => _bound.annoncerSynchro());
       _bound.sync.startAuto(() => _bound.monitor.etat == EtatServeur.enLigne);
       // Ventes hors ligne restées en attente (appli fermée pendant l'envoi) : reprise.
       _bound.demarrerVentes();

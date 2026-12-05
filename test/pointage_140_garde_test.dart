@@ -17,11 +17,11 @@ const _kt = 'android/app/src/main/kotlin/com/dici/prestige_vente_app';
 void main() {
   // 1.4.1 : version suivante (1.4.1+7, pointage_141_garde) ; 1.4.2 (1.4.2+8, pointage_142_garde) ; Prestige Mobile
   // inchangée.
-  test('versions : Prestige Pointage 1.4.0+6 puis 1.4.1+7 puis 1.4.2+8 puis 1.4.3+9 puis 1.5.0+10 puis 1.5.1+11 puis 1.5.2+12, Prestige Mobile V3 5.7.1+59 puis 5.8.0+60 puis 5.8.1+61', () {
+  test('versions : Prestige Pointage 1.4.0+6 puis 1.4.1+7 puis 1.4.2+8 puis 1.4.3+9 puis 1.5.0+10 puis 1.5.1+11 puis 1.5.2+12, Prestige Mobile V3 5.7.1+59 puis 5.8.0+60 puis 5.8.1+61 puis 5.9.0+62', () {
     final p = _lire('android/app/prestigepointage-version.properties');
     expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.2');
     expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '12');
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.8.1+61');
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.9.0+62');
   });
 
   test('pont natif « prestige/ecran » : FLAG_SECURE posé et retiré, luminosité, type de réseau ; enregistré par MainActivity', () {

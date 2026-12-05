@@ -95,7 +95,8 @@ extension StockOpTypeInfo on StockOpType {
 }
 
 /// En attente / envoyée / non envoyée car ressaisie sur le serveur / anomalie (refus du serveur).
-enum StockOpStatut { enAttente, envoyee, ressaisie, anomalie }
+/// 5.9.0 : [nonEnregistree] = sortie de la file par le serveur (409 TROP_ANCIENNE, rien d'écrit), à reprendre à la main.
+enum StockOpStatut { enAttente, envoyee, ressaisie, anomalie, nonEnregistree }
 
 extension StockOpStatutInfo on StockOpStatut {
   String get label => switch (this) {
@@ -103,6 +104,7 @@ extension StockOpStatutInfo on StockOpStatut {
         StockOpStatut.envoyee => 'Envoyée',
         StockOpStatut.ressaisie => 'Non envoyée — ressaisie sur le serveur',
         StockOpStatut.anomalie => 'Anomalie',
+        StockOpStatut.nonEnregistree => 'Non enregistrée — à reprendre à la main',
       };
 }
 
@@ -157,6 +159,15 @@ class StockOp {
   String? motif;
   DateTime? sentAt;
 
+  /// 5.9.0 (synchronisations des terminaux) : officine du serveur connu à la création de l'opération (null : serveur
+  /// ancien ou inconnu, ou opération d'une version précédente → envoyée comme avant, sans X-Officine).
+  final String? officineId;
+  final String? officineNom;
+
+  /// Officine qui a refusé l'opération (409 AUTRE_OFFICINE) : plus envoyée à ce serveur ; message du serveur.
+  String? refuseePar;
+  String? avisOfficine;
+
   StockOp({
     required this.id,
     required this.type,
@@ -170,6 +181,10 @@ class StockOp {
     this.statut = StockOpStatut.enAttente,
     this.motif,
     this.sentAt,
+    this.officineId,
+    this.officineNom,
+    this.refuseePar,
+    this.avisOfficine,
   })  : updatedAt = updatedAt ?? createdAt,
         meta = meta ?? {},
         lines = lines ?? [];
@@ -201,6 +216,10 @@ class StockOp {
         'statut': statut.name,
         'motif': motif,
         'sentAt': sentAt?.toIso8601String(),
+        if (officineId != null) 'officineId': officineId,
+        if (officineNom != null) 'officineNom': officineNom,
+        if (refuseePar != null) 'refuseePar': refuseePar,
+        if (avisOfficine != null) 'avisOfficine': avisOfficine,
       };
 
   factory StockOp.fromJson(Map<String, dynamic> j) => StockOp(
@@ -216,7 +235,13 @@ class StockOp {
         statut: StockOpStatut.values.firstWhere((e) => e.name == j['statut'], orElse: () => StockOpStatut.enAttente),
         motif: j['motif'] as String?,
         sentAt: DateTime.tryParse('${j['sentAt'] ?? ''}'),
+        officineId: _texte(j['officineId']),
+        officineNom: _texte(j['officineNom']),
+        refuseePar: _texte(j['refuseePar']),
+        avisOfficine: _texte(j['avisOfficine']),
       );
+
+  static String? _texte(Object? v) => v == null || '$v'.isEmpty ? null : '$v';
 
   String encode() => jsonEncode(toJson());
   static StockOp decode(String s) => StockOp.fromJson(Map<String, dynamic>.from(jsonDecode(s) as Map));

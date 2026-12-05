@@ -18,6 +18,10 @@
 //   plafond, caisse fermée) : la vente passe « à vérifier » avec un motif clair. Rien n'est supprimé.
 // - 5.5.0 : heure du serveur fausse (HTTP 423 horlogeBloquee) : envoi arrêté avec le message du serveur, vente
 //   gardée en attente (jamais « à vérifier ») ; au déblocage, la confirmation d'envoi est de nouveau proposée.
+// - 5.9.0 (synchronisations des terminaux, lib/horsligne/synchro_officine.dart) : la vente garde l'officine connue à sa
+//   mise en file ; serveur compatible : envoyée avec X-Officine / X-Saisie-Le… (toutes ses écritures) ; vente d'une
+//   autre officine : gardée, pas proposée à ce serveur, sans bloquer les suivantes ; 409 AUTRE_OFFICINE : gardée
+//   (plus renvoyée à ce serveur) ; 409 TROP_ANCIENNE : sortie de la file, « non enregistrée, à reprendre à la main ».
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -25,6 +29,7 @@ import 'package:prestige_vente_app/api/models/assurance_sale_summary.dart';
 import 'package:prestige_vente_app/api/models/sale.dart';
 import 'package:prestige_vente_app/horsligne/client_ref.dart';
 import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/horsligne/vente_hors_ligne.dart';
 import 'package:prestige_vente_app/support/support_centre.dart';
 import 'package:prestige_vente_app/utils/constants.dart';
@@ -43,9 +48,16 @@ class _Panne implements Exception {
   const _Panne(this.message, {this.horloge = false});
 }
 
+/// 5.9.0 : refus 409 AUTRE_OFFICINE / TROP_ANCIENNE (rien n'a été écrit) : traité par [FileVentesHL.envoyer], la
+/// vente suivante part quand même.
+class _RefusOfficine implements Exception {
+  final RefusSynchro refus;
+  const _RefusOfficine(this.refus);
+}
+
 enum _Issue { envoyee, verifier }
 
-class FileVentesHL extends ChangeNotifier {
+class FileVentesHL extends ChangeNotifier implements SourceFileSynchro {
   final VentesHLStore store;
 
   /// Accès serveur (DioVenteGateway dans l'appli, faux serveur dans les tests).
@@ -102,6 +114,15 @@ class FileVentesHL extends ChangeNotifier {
 
   /// Ventes en attente saisies par un AUTRE compte : envoyées à la prochaine connexion de ce compte.
   int get enAttenteAutreCompte => _ventes.where((v) => v.aFaire && !duCompteCourant(v)).length;
+
+  /// 5.9.0 : la vente peut partir vers le serveur connecté (sinon : saisie dans une autre officine, gardée pour elle).
+  bool envoyableIci(VenteHorsLigne v) => SynchroOfficine.instance.envoyable(v.officineId, refuseePar: v.refuseePar);
+
+  /// Ventes en attente saisies dans une AUTRE officine : gardées, envoyées à la connexion à cette officine.
+  List<VenteHorsLigne> get enAttenteAutreOfficine => _ventes.where((v) => v.aFaire && !envoyableIci(v)).toList();
+
+  /// Ventes sorties de la file par le serveur (TROP_ANCIENNE), à reprendre à la main.
+  int get nonEnregistreesCount => _ventes.where((v) => v.statut == StatutVenteHL.nonEnregistree).length;
   int get aVerifier => _ventes.where((v) => v.statut == StatutVenteHL.aVerifier).length;
 
   VenteHorsLigne? byId(String id) => _ventes.where((v) => v.id == id).firstOrNull;
@@ -135,8 +156,11 @@ class FileVentesHL extends ChangeNotifier {
   DateTime get now => _clock();
 
   /// Enregistre une vente saisie hors ligne (écriture immédiate sur l'appareil).
-  Future<VenteHorsLigne> ajouter(VenteHorsLigne v) async {
+  Future<VenteHorsLigne> ajouter(VenteHorsLigne v0) async {
     await ensureLoaded();
+    // 5.9.0 : officine connue au moment de la mise en file (aucune : serveur ancien ou inconnu, envoi comme avant).
+    final o = v0.officineId == null ? SynchroOfficine.instance.marqueMiseEnFile() : null;
+    final v = o == null ? v0 : v0.copyWith(officineId: o.id, officineNom: o.nom);
     await store.put(v);
     _replace(v);
     _notify();
@@ -277,7 +301,7 @@ class FileVentesHL extends ChangeNotifier {
   Future<void> demanderConfirmation() async {
     if (gateway == null) return;
     await ensureLoaded();
-    if (enAttente - enAttenteAutreCompte == 0 || _running || _confirmation) return;
+    if (!_ventes.any((v) => v.aFaire && duCompteCourant(v) && envoyableIci(v)) || _running || _confirmation) return;
     _confirmation = true;
     _notify();
   }
@@ -314,16 +338,21 @@ class FileVentesHL extends ChangeNotifier {
       do {
         _again = false;
         final sel = _selection;
-        final todo = _ventes.where((v) => v.aFaire && duCompteCourant(v) && (sel == null || sel.contains(v.id))).map((v) => v.id).toList();
+        final todo = _ventes
+            .where((v) => v.aFaire && duCompteCourant(v) && envoyableIci(v) && (sel == null || sel.contains(v.id)))
+            .map((v) => v.id)
+            .toList();
         _total = todo.length;
         _index = 0;
         for (final id in todo) {
           final v = byId(id);
-          if (v == null || !v.aFaire || !duCompteCourant(v)) continue;
+          if (v == null || !v.aFaire || !duCompteCourant(v) || !envoyableIci(v)) continue;
           _index++;
           _notify();
           try {
-            await _envoyerUne(gw, v);
+            await SynchroOfficine.instance.depuisFile(_officineDe(v), v.createdAt, () => _envoyerUne(gw, v));
+          } on _RefusOfficine catch (e) {
+            await _refusOfficine(byId(id) ?? v, e.refus);
           } on _Panne catch (e) {
             journalVenteHL(byId(id) ?? v, 'Envoi interrompu',
                 resultat: e.horloge ? ResultatJournal.refus : ResultatJournal.echecReseau,
@@ -347,6 +376,61 @@ class FileVentesHL extends ChangeNotifier {
     }
   }
 
+  static OfficineSaisie? _officineDe(VenteHorsLigne v) =>
+      v.officineId == null ? null : OfficineSaisie(id: v.officineId!, nom: v.officineNom ?? '');
+
+  /// 5.9.0 : refus 409 (rien d'écrit sur le serveur). AUTRE_OFFICINE : vente gardée en attente, plus envoyée à ce
+  /// serveur. TROP_ANCIENNE : sortie de la file (« non enregistrée, à reprendre à la main »). Journal : catégorie
+  /// seulement (jamais le client ni le message du serveur).
+  Future<void> _refusOfficine(VenteHorsLigne v, RefusSynchro r) async {
+    if (r.autreOfficine) {
+      await _save(v.copyWith(
+          statut: v.venteId == null ? StatutVenteHL.enAttente : StatutVenteHL.envoiEnCours,
+          refuseePar: SynchroOfficine.instance.identiteRefus ?? v.officineId,
+          avisOfficine: r.message));
+      journalVenteHL(v, 'Gardée : saisie dans une autre officine (HTTP 409 AUTRE_OFFICINE)',
+          resultat: ResultatJournal.refus, source: SourceJournal.fileHL);
+    } else {
+      await _save(v.copyWith(statut: StatutVenteHL.nonEnregistree, motif: r.message, avisOfficine: null));
+      journalVenteHL(v, 'Non enregistrée : trop ancienne (HTTP 409 TROP_ANCIENNE), à reprendre à la main',
+          resultat: ResultatJournal.refus, source: SourceJournal.fileHL);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5.9.0 : synchronisations des terminaux (SourceFileSynchro)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<List<ElementFileSynchro>> elementsEnAttente() async {
+    await ensureLoaded();
+    return [
+      for (final v in _ventes)
+        if (v.aFaire) (type: 'VENTE', saisieLe: v.createdAt, officineId: v.officineId),
+    ];
+  }
+
+  @override
+  List<OperationNonEnregistree> get nonEnregistrees => [
+        for (final v in _ventes)
+          if (v.statut == StatutVenteHL.nonEnregistree)
+            OperationNonEnregistree(
+              id: 'vente:${v.id}',
+              type: 'Vente ${v.type.label.toLowerCase()}',
+              reference: v.numeroLabel,
+              saisieLe: v.createdAt,
+              officine: v.officineNom ?? '',
+              motif: v.motif ?? SynchroOfficine.messageTropAncienneParDefaut,
+              resume: '${v.lignes.length} article(s) · ${_f(v.netEstime)} F',
+            ),
+      ];
+
+  @override
+  Future<void> marquerReprise(String id) async {
+    if (!id.startsWith('vente:')) return;
+    await marquerTraitee(id.substring(6));
+  }
+
   static String _f(int v) => Constants.formatNumber(v);
   static String _clean(String m) => m.replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
@@ -355,6 +439,8 @@ class FileVentesHL extends ChangeNotifier {
   /// en attente à la même étape et repart après le déblocage avec la même clé X-Client-Ref (aucun doublon).
   static String _motifRefus(VenteRefused<dynamic> r, {String? produit}) {
     if (r.horlogeBloquee) throw _Panne(_clean(r.message), horloge: true);
+    // 5.9.0 : refus des synchronisations (rien d'écrit) : ni anomalie ni arrêt de la file.
+    if (r.code == codeAutreOfficine || r.code == codeTropAncienne) throw _RefusOfficine(RefusSynchro(r.code!, _clean(r.message)));
     if (r.caisseFermee) return 'Caisse fermée : ouvrez la caisse puis « Renvoyer ».';
     final m = _clean(r.message);
     return produit == null ? 'Refusé par le serveur : $m' : 'Refusé par le serveur ($produit) : $m';
