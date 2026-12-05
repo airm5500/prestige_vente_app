@@ -91,8 +91,9 @@ deux jobs.
 2. **testflight** (seulement si un envoi est demandé et que les secrets existent) : Xcode 27 ou plus (repli 26 avec avertissement),
    contrôle de la forme des secrets et de la clé `.p8`, vérification de la clé et de l'application auprès d'Apple,
    `flutter build ios --config-only --flavor pointage`, archive `-scheme pointage -configuration Release-pointage`
-   signée automatiquement (`-allowProvisioningUpdates` avec la clé API : aucun certificat ni profil à gérer), export
-   de l'IPA, envoi avec les notes « Quoi tester » en français, groupe de testeurs si `TESTFLIGHT_GROUP` existe, puis
+   **sans signature** (depuis 1.5.2 : la signature de l'archive créait un certificat « Apple Development » neuf sur
+   chaque machine GitHub, jusqu'à la limite du compte), puis export de l'IPA signé par la signature dans le nuage
+   d'Apple (`-allowProvisioningUpdates` avec la clé API : aucun certificat ni profil à gérer), envoi avec les notes « Quoi tester » en français, groupe de testeurs si `TESTFLIGHT_GROUP` existe, puis
    suppression de la clé.
 
 Numéro de build : `<codeVersion>.<numéro de l'envoi>` (par exemple `10.3`), toujours différent comme l'exige Apple ;

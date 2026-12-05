@@ -48,6 +48,16 @@ void main() {
     expect(e, contains('Icons.info_outline'));
   });
 
+  test('TestFlight : archive sans signature (aucun certificat créé sur la machine), signée à l\'export par Apple', () {
+    final w = _lire('.github/workflows/testflight-pointage.yml');
+    final a = w.substring(w.indexOf('      - name: Archive'), w.indexOf('      - name: Export de l\'IPA'));
+    expect(a, contains('CODE_SIGNING_ALLOWED=NO'));
+    expect(a, isNot(contains('-allowProvisioningUpdates')), reason: 'plus de certificat Apple Development par machine');
+    final e = w.substring(w.indexOf('      - name: Export de l\'IPA'), w.indexOf('      - name: Envoi vers TestFlight'));
+    expect(e, contains('-allowProvisioningUpdates'));
+    expect(e, contains('plutil -insert signingStyle -string automatic'));
+  });
+
   test('aucun journal dans les fichiers de 1.5.2', () {
     for (final f in [
       'lib/prestigepointage/employe/session_employe.dart',

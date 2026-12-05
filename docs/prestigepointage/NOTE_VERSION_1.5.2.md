@@ -39,6 +39,15 @@ Relu sur `origin/plan0312` (`62ff0ba1`) :
 - Impression ultérieure en QR : `pourImpression` garde le secret existant (`secretConserve`) : la carte imprimée
   porte le même QR que le téléphone.
 
+## iPhone (TestFlight)
+
+Le premier envoi de 1.5.2 (run 47465277355) a échoué à l'archive : « Your account has reached the maximum number of
+certificates ». La signature automatique de l'archive créait un certificat « Apple Development » neuf sur chaque
+machine GitHub (machine jetable). L'archive est désormais faite **sans signature** ; l'export de l'IPA la signe pour
+la distribution par la signature dans le nuage d'Apple (aucun certificat créé sur la machine). Les anciens
+certificats de développement restent sur le compte Apple (à révoquer à la main si besoin, rien n'est révoqué par le
+workflow).
+
 ## Tests
 
 Nouveaux : `pointage_152` (unitaires : `imprime` null / absent / "QR" / "CODE128" / autres valeurs, `format` seul
