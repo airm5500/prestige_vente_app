@@ -1881,6 +1881,20 @@ donc elle n'affiche rien de plus. Elle ignore `imprime` tant qu'il n'est pas ren
 
 Réponse attendue : branche, commit, migration.
 
+**Réponse reçue le 04/12, vérifiée le 05/12** dans `plan/03122026` (`62ff0ba1`, migration
+`V8.2.4__rh_badge_code_impression.sql`, pas encore dans `integration/recette-2026-10-29`). Conforme :
+
+- `RhBadgeService.pourImpression` écrit `code_impression` (`QR` / `CODE128`) à chaque impression.
+- `badgeDuTelephone` sert `CODE_BARRES` seulement si la dernière impression était en code-barres, sinon `QR`.
+- Badge sans secret : `premierSecret` écrit seulement si aucun secret n'existe, puis relit avec `FOR UPDATE`. Deux
+  appels simultanés donnent donc le même contenu. La route tourne dans la transaction de l'EJB `@Stateless`.
+- Secret existant jamais modifié. Secret illisible : « Badge à réimprimer par l'administrateur. ».
+- Champ `imprime` (`"QR"`, `"CODE128"` ou `null`).
+- Reprise des badges qui ont un secret et au moins une impression, marqués `QR`.
+- Badge remplacé (« Nouveau » ou fiche de l'employé) : nouvelle ligne, donc servi en QR avec un nouveau secret.
+
+Côté application : aucun changement obligatoire, `format` reste suivi tel quel. `imprime` n'est pas encore lu.
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes
