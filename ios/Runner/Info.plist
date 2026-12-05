@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <!-- Info.plist commun aux saveurs. Nom affiché, identifiant, icône et textes des autorisations : variables PRESTIGE_*
-     de ios/Flutter/Pointage.xcconfig (Prestige Pointage) et ios/Flutter/Mobile.xcconfig (saveur mobile).
-     Mode d'emploi TestFlight : docs/prestigepointage/IOS_TESTFLIGHT.md. -->
+     de ios/Flutter/Pointage.xcconfig (Prestige Pointage) et ios/Flutter/Mobile.xcconfig (Prestige Mobile V3, saveur
+     mobile). Modes d'emploi TestFlight : docs/prestigepointage/IOS_TESTFLIGHT.md, docs/IOS_TESTFLIGHT_MOBILE.md. -->
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>fr</string>
@@ -59,9 +59,10 @@
 	<!-- iOS 14 et plus : autorisation « réseau local » demandée au premier accès au serveur de l'officine. -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>$(PRESTIGE_TEXTE_RESEAU_LOCAL)</string>
-	<!-- Autorisations : Prestige Pointage ne demande que l'appareil photo (QR de l'officine). Les autres textes sont
-	     exigés par l'App Store parce que des modules communs de Prestige Mobile sont présents dans l'application
-	     (geolocator, image_picker, file_picker) ; Prestige Pointage ne les appelle pas, iOS ne les affiche donc pas. -->
+	<!-- Autorisations : Prestige Mobile V3 utilise l'appareil photo (DataMatrix, ordonnances), les photos et fichiers
+	     (import d'ordonnance) et la position (pointage, si l'officine l'exige). Prestige Pointage ne demande que
+	     l'appareil photo (QR de l'officine) ; les autres textes sont exigés par l'App Store parce que ces modules
+	     communs (geolocator, image_picker, file_picker) sont présents dans l'application, mais elle ne les appelle pas. -->
 	<key>NSCameraUsageDescription</key>
 	<string>$(PRESTIGE_TEXTE_CAMERA)</string>
 	<key>NSPhotoLibraryUsageDescription</key>

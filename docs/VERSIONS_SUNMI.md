@@ -77,6 +77,8 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 Version en préparation (pas encore publiée) : **5.8.1+61** (`pubspec.yaml`) : écran de vente (panier) sur un téléphone
 en paysage, sans débordement (zones qui défilent au-dessus du panier, total et boutons sur une ligne ; portrait et
 tablette inchangés) (voir `docs/NOTE_VERSION_5.8.1.md`).
+La même 5.8.1+61 est aussi envoyée sur iPhone (TestFlight, `com.dici.prestigemobile.v3`, voir
+`docs/IOS_TESTFLIGHT_MOBILE.md`) : changement iOS et CI seulement, APK et fiche Sunmi inchangés.
 
 Avant : **5.8.0+60** (`pubspec.yaml`) : contrôle d'une suggestion de réserve
 par pointage (plan du serveur du 03/12, point 2 : réel compté par produit, écart au rapport, stock jamais ajusté ;

@@ -141,7 +141,8 @@ code PIN quand l'officine l'exige, badge réimprimable (donc révocable) par l'a
   `Debug-pointage`, `Release-pointage`, `Profile-pointage` (et `-mobile`), comme Flutter l'exige pour `--flavor`.
   `pubspec.yaml` garde `default-flavor: mobile`.
 - Identité : `ios/Flutter/Pointage.xcconfig` (bundle ID, nom affiché, icône `AppIconPointage`, textes des
-  autorisations) ; saveur mobile : `ios/Flutter/Mobile.xcconfig` (valeurs du gabarit d'origine, inchangées).
+  autorisations) ; saveur mobile (Prestige Mobile V3) : `ios/Flutter/Mobile.xcconfig`, envoi TestFlight
+  `docs/IOS_TESTFLIGHT_MOBILE.md`.
 - iOS 15.5 minimum (google_mlkit_text_recognition) : projet Xcode et `ios/Podfile`.
 - Icône : `ios/Runner/Assets.xcassets/AppIconPointage.appiconset` (1024 × 1024, opaque), même dessin que
   `tool/icone_prestigepointage.dart` (fond vert sarcelle plein cadre ; iOS arrondit lui-même les coins).
