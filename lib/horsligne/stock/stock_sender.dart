@@ -24,10 +24,13 @@
 // (`code:"SERIE_DEJA_CONSOMMEE"`) → ligne refusée, jamais renvoyée (pas de boucle).
 // 4.3.0 : un refus de DROIT (HTTP 403 `{interdit:true, msg}`) n'est pas une session expirée : la ligne est refusée
 // avec le message du serveur (rapport d'anomalies), l'envoi continue.
+// 5.9.0 (synchronisations des terminaux) : 409 AUTRE_OFFICINE / TROP_ANCIENNE (rien d'écrit) → [StockRefusOfficine],
+// traité par la file pour l'opération entière (gardée, ou sortie de la file) ; les opérations suivantes partent.
 import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
 import 'package:prestige_vente_app/horsligne/client_ref.dart';
 import 'package:prestige_vente_app/horsligne/routes_app_vente.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/ventes/core/vente_result.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_models.dart';
 import 'package:prestige_vente_app/reception/reception_gateway.dart' show champsSerie, codeSerieDejaConsommee, messageBoiteDejaScannee;
@@ -69,6 +72,14 @@ class StockStopException implements Exception {
 /// restent en attente et repartent après le déblocage (même clé X-Client-Ref).
 class StockHorlogeBloquee extends StockStopException {
   const StockHorlogeBloquee(super.message);
+}
+
+/// 5.9.0 : envoi depuis la file refusé par les synchronisations des terminaux (409, rien d'écrit sur le serveur).
+class StockRefusOfficine implements Exception {
+  final RefusSynchro refus;
+  const StockRefusOfficine(this.refus);
+  @override
+  String toString() => refus.message;
 }
 
 /// Accès HTTP au serveur Prestige (remplaçable dans les tests).
@@ -116,6 +127,9 @@ class StockSender {
     // 5.5.0 : heure du serveur fausse : arrêt, opération gardée (jamais une ligne « refusée »).
     final horloge = horlogeBloqueeDe(r.status, r.body);
     if (horloge != null) throw StockHorlogeBloquee(horloge);
+    // 5.9.0 : autre officine / trop ancienne : rien d'écrit, l'opération entière est traitée par la file.
+    final synchro = SynchroOfficine.refusDe(r.status, r.body);
+    if (synchro != null) throw StockRefusOfficine(synchro);
     // Droit manquant (403 interdit:true) : refus de l'opération, pas de déconnexion.
     if (r.status == 403 && r.map['interdit'] == true) {
       // 4.6.0 (décision 12) : P_BL_MOBILE_SCANNER contrôlé par ce serveur (scan des BL masqué pour ce compte).
@@ -431,6 +445,10 @@ class StockSender {
       } on StockHorlogeBloquee {
         // 5.5.0 : refusée AVANT toute écriture (423) : la création n'a pas eu lieu, la ligne redevient « à envoyer »
         // (jamais « réponse perdue » au prochain envoi, qui renverra avec la même clé).
+        await _set(op, first, StockLineEtat.pending);
+        rethrow;
+      } on StockRefusOfficine {
+        // 5.9.0 : refusée AVANT toute écriture (409) : même conduite, le retour n'a pas été créé.
         await _set(op, first, StockLineEtat.pending);
         rethrow;
       } on StockStopException {

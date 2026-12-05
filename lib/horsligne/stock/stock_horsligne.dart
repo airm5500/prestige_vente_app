@@ -20,6 +20,7 @@ import 'package:prestige_vente_app/horsligne/local_store.dart';
 import 'package:prestige_vente_app/horsligne/server_monitor.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_models.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_queue.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_refs_sync.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_sender.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_store.dart';
@@ -63,6 +64,8 @@ class StockHorsLigne {
   /// Ajoute la copie « stock » à la synchro du catalogue (mêmes déclencheurs) et charge la file.
   void attach(HorsLigne hl) {
     if (!hl.sync.extensions.contains(refs)) hl.sync.extensions.add(refs);
+    // 5.9.0 : file du stock comptée dans l'annonce des synchronisations des terminaux.
+    SynchroOfficine.instance.inscrire(queue);
     if (identical(_attached, hl)) return;
     _attached = hl;
     queue.load();

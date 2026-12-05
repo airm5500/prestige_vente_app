@@ -18,6 +18,10 @@
 // la photo est envoyée (POST rh/pointages/{id}/photo) une fois le pointage enregistré ; photo non envoyée (réseau)
 // → réessayée au prochain envoi ; route absente (ancien serveur, 404 / 405) → plus d'essai pendant la session, la
 // photo reste sur le terminal comme avant. Jamais bloquant pour le pointage.
+// 5.9.0 (synchronisations des terminaux, lib/horsligne/synchro_officine.dart) : le pointage mis en file garde l'officine
+// connue ; serveur compatible : envoyé avec X-Officine / X-Saisie-Le (heure de lecture)… ; pointage d'une autre
+// officine : gardé, pas envoyé à ce serveur ; 409 AUTRE_OFFICINE : gardé ; 409 TROP_ANCIENNE : « non enregistré, à
+// reprendre à la main ». Les pointages faits en ligne n'ont aucun de ces en-têtes.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -30,6 +34,7 @@ import 'package:prestige_vente_app/rh/badge_qr.dart';
 import 'package:prestige_vente_app/horsligne/local_store.dart';
 import 'package:prestige_vente_app/horsligne/server_monitor.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_models.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/rh/identification.dart';
 import 'package:prestige_vente_app/rh/mobile_api.dart';
 import 'package:prestige_vente_app/rh/photo_controle.dart';
@@ -158,7 +163,7 @@ class BilanEnvoiRh {
       ].join(' · ');
 }
 
-class PointageRh extends ChangeNotifier implements AnomalieSourceListe, CatalogueExtension {
+class PointageRh extends ChangeNotifier implements AnomalieSourceListe, CatalogueExtension, SourceFileSynchro {
   final RhStore store;
   RhServeur? serveur;
   MobileApi? mobile;
@@ -225,6 +230,7 @@ class PointageRh extends ChangeNotifier implements AnomalieSourceListe, Catalogu
   /// les autres appareils n'envoient aucune requête RH de plus.
   void attach(HorsLigne hl) {
     if (!sourcesAnomaliesCommunes.contains(this)) sourcesAnomaliesCommunes.add(this);
+    SynchroOfficine.instance.inscrire(this);
     if (identical(_attache, hl)) return;
     _attache?.monitor.removeListener(_onMonitor);
     _attache = hl;
@@ -577,7 +583,11 @@ class PointageRh extends ChangeNotifier implements AnomalieSourceListe, Catalogu
   List<PointageBadge> get file => List.unmodifiable(_file);
   bool get envoiEnCours => _envoiEnCours;
   int get enAttente => _file.where((p) => p.statut == StatutPointageBadge.enAttente).length;
-  List<PointageBadge> get aEnvoyer => _file.where((p) => p.statut == StatutPointageBadge.enAttente).toList();
+
+  /// 5.9.0 : pointages en attente qui peuvent partir vers le serveur connecté (les autres : saisis dans une autre
+  /// officine, gardés pour elle).
+  List<PointageBadge> get aEnvoyer =>
+      _file.where((p) => p.statut == StatutPointageBadge.enAttente && SynchroOfficine.instance.envoyable(p.officineId, refuseePar: p.refuseePar)).toList();
 
   Future<void> chargerFile() async {
     if (_fileChargee) return;
@@ -753,7 +763,9 @@ class PointageRh extends ChangeNotifier implements AnomalieSourceListe, Catalogu
   }
 
   Future<ResultatBadge> _mettreEnFile(PointageBadge p0, {String? message, bool horloge = false}) async {
-    final p = PointageBadge.fromJson({...p0.toJson(), 'horsLigne': true});
+    // 5.9.0 : officine connue au moment de la mise en file (aucune : serveur ancien ou inconnu, comme avant).
+    final o = p0.officineId == null ? SynchroOfficine.instance.marqueMiseEnFile() : null;
+    final p = PointageBadge.fromJson({...p0.toJson(), 'horsLigne': true, if (o != null) 'officineId': o.id, if (o != null) 'officineNom': o.nom});
     await _sauver(p);
     final cause = horloge ? 'heure du serveur fausse' : (message == null ? 'hors ligne' : 'session expirée');
     _noter(p, 'Pointage ${p.sens.majuscules} mis en file ($cause)', ResultatJournal.info,
@@ -838,7 +850,14 @@ class PointageRh extends ChangeNotifier implements AnomalieSourceListe, Catalogu
       for (final p in aEnvoyer) {
         if (choix != null && !choix.contains(p.id)) continue;
         try {
-          final r = await s.post('/rh/pointages', p.corps);
+          final o = p.officineId == null ? null : OfficineSaisie(id: p.officineId!, nom: p.officineNom ?? '');
+          final r = await SynchroOfficine.instance.depuisFile(o, p.lu, () => s.post('/rh/pointages', p.corps));
+          // 5.9.0 : autre officine (gardé) ou trop ancien (sorti de la file) ; rien d'écrit, les suivants partent.
+          final synchro = SynchroOfficine.refusDe(r.status, r.body);
+          if (synchro != null) {
+            await _refusOfficine(p, synchro);
+            continue;
+          }
           if (r.status == 401) {
             // Session expirée : arrêt, ce pointage et les suivants restent en attente (jamais marqués refusés).
             interrompu = session = true;
@@ -877,6 +896,61 @@ class PointageRh extends ChangeNotifier implements AnomalieSourceListe, Catalogu
     if (!interrompu) envoiPhotos = envoyerPhotos();
     return BilanEnvoiRh(
         envoyes: envoyes, dejaAppliques: deja, refuses: refus, interrompu: interrompu, sessionExpiree: session, panne: panne, horloge: horloge);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5.9.0 : synchronisations des terminaux (SourceFileSynchro)
+  // ---------------------------------------------------------------------------
+
+  /// Pointages en attente saisis dans une AUTRE officine.
+  int get enAttenteAutreOfficine => _file
+      .where((p) => p.statut == StatutPointageBadge.enAttente && !SynchroOfficine.instance.envoyable(p.officineId, refuseePar: p.refuseePar))
+      .length;
+
+  Future<void> _refusOfficine(PointageBadge p, RefusSynchro r) async {
+    if (r.autreOfficine) {
+      await _sauver(p.copie(message: r.message, refuseePar: SynchroOfficine.instance.identiteRefus ?? p.officineId));
+      _noter(p, 'Pointage ${p.sens.majuscules} gardé : saisi dans une autre officine (HTTP 409 AUTRE_OFFICINE)', ResultatJournal.refus,
+          source: SourceJournal.fileHL);
+    } else {
+      final x = p.copie(statut: StatutPointageBadge.nonEnregistre, message: r.message);
+      await _sauver(x);
+      _majEnvoiPhoto(x);
+      _noter(p, 'Pointage ${p.sens.majuscules} non enregistré : trop ancien (HTTP 409 TROP_ANCIENNE)', ResultatJournal.refus,
+          source: SourceJournal.fileHL);
+    }
+  }
+
+  @override
+  Future<List<ElementFileSynchro>> elementsEnAttente() async {
+    await chargerFile();
+    return [
+      for (final p in _file)
+        if (p.statut == StatutPointageBadge.enAttente) (type: 'POINTAGE', saisieLe: p.lu, officineId: p.officineId),
+    ];
+  }
+
+  @override
+  List<OperationNonEnregistree> get nonEnregistrees => [
+        for (final p in _file)
+          if (p.statut == StatutPointageBadge.nonEnregistre && !p.traitee)
+            OperationNonEnregistree(
+              id: 'rh:${p.id}',
+              type: 'Pointage ${p.sens.label.toLowerCase()} (badge)',
+              reference: '${p.employeNom} · ${p.jour} ${p.heure}',
+              saisieLe: p.lu,
+              officine: p.officineNom ?? '',
+              motif: p.message.isEmpty ? SynchroOfficine.messageTropAncienneParDefaut : p.message,
+            ),
+      ];
+
+  @override
+  Future<void> marquerReprise(String id) async {
+    if (!id.startsWith('rh:')) return;
+    final p = _file.where((x) => x.id == id.substring(3)).firstOrNull;
+    if (p == null || p.statut != StatutPointageBadge.nonEnregistre) return;
+    await _sauver(p.copie(traitee: true));
+    _noter(p, 'Pointage ${p.sens.majuscules} repris à la main (non enregistré)', ResultatJournal.info, source: SourceJournal.fileHL);
   }
 
   /// Purge de l'historique au-delà de la durée de conservation.

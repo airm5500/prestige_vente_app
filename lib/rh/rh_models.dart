@@ -396,7 +396,8 @@ SensPointage? dernierSensDuJour(Iterable<PointageJourRh> pointages, String emplo
 // Voie B : pointage par badge (enregistré en ligne ou mis en file hors ligne)
 // ---------------------------------------------------------------------------
 
-enum StatutPointageBadge { enAttente, envoye, dejaApplique, refuse, exclu }
+/// 5.9.0 : [nonEnregistre] = sorti de la file par le serveur (409 TROP_ANCIENNE, rien d'écrit), à reprendre à la main.
+enum StatutPointageBadge { enAttente, envoye, dejaApplique, refuse, exclu, nonEnregistre }
 
 extension StatutPointageBadgeInfo on StatutPointageBadge {
   String get label => switch (this) {
@@ -405,6 +406,7 @@ extension StatutPointageBadgeInfo on StatutPointageBadge {
         StatutPointageBadge.dejaApplique => 'Déjà enregistré',
         StatutPointageBadge.refuse => 'Refusé par le serveur',
         StatutPointageBadge.exclu => 'Non envoyé (décoché)',
+        StatutPointageBadge.nonEnregistre => 'Non enregistré — à reprendre à la main',
       };
   bool get termine => this != StatutPointageBadge.enAttente;
 }
@@ -433,6 +435,13 @@ class PointageBadge {
   /// `{photo: false, motif: "PERMISSION_REFUSEE"…}` ; null : pas de photo de contrôle (empreinte, ancien pointage).
   final Map<String, dynamic>? controle;
 
+  /// 5.9.0 (synchronisations des terminaux) : officine du serveur connu à la mise en file (null : serveur ancien ou
+  /// inconnu, ou pointage d'une version précédente → envoyé comme avant, sans X-Officine) ; [refuseePar] : officine
+  /// qui l'a refusé (409 AUTRE_OFFICINE), plus envoyé à ce serveur.
+  final String? officineId;
+  final String? officineNom;
+  final String? refuseePar;
+
   const PointageBadge({
     required this.id,
     required this.employeId,
@@ -445,6 +454,9 @@ class PointageBadge {
     this.traitee = false,
     this.horsLigne = false,
     this.controle,
+    this.officineId,
+    this.officineNom,
+    this.refuseePar,
   });
 
   String get jour => _jourFmt.format(lu);
@@ -462,7 +474,8 @@ class PointageBadge {
         if (controle != null) 'controle': controle,
       };
 
-  PointageBadge copie({StatutPointageBadge? statut, String? message, bool? traitee, SensPointage? sens}) => PointageBadge(
+  PointageBadge copie({StatutPointageBadge? statut, String? message, bool? traitee, SensPointage? sens, String? refuseePar}) =>
+      PointageBadge(
         id: id,
         employeId: employeId,
         employeNom: employeNom,
@@ -474,6 +487,9 @@ class PointageBadge {
         traitee: traitee ?? this.traitee,
         horsLigne: horsLigne,
         controle: controle,
+        officineId: officineId,
+        officineNom: officineNom,
+        refuseePar: refuseePar ?? this.refuseePar,
       );
 
   Map<String, dynamic> toJson() => {
@@ -488,6 +504,9 @@ class PointageBadge {
         'traitee': traitee,
         'horsLigne': horsLigne,
         if (controle != null) 'controle': controle,
+        if (officineId != null) 'officineId': officineId,
+        if (officineNom != null) 'officineNom': officineNom,
+        if (refuseePar != null) 'refuseePar': refuseePar,
       };
 
   factory PointageBadge.fromJson(Map<String, dynamic> j) => PointageBadge(
@@ -502,6 +521,9 @@ class PointageBadge {
         traitee: j['traitee'] == true,
         horsLigne: j['horsLigne'] == true,
         controle: j['controle'] is Map ? Map<String, dynamic>.from(j['controle'] as Map) : null,
+        officineId: _s(j['officineId']).isEmpty ? null : _s(j['officineId']),
+        officineNom: _s(j['officineNom']).isEmpty ? null : _s(j['officineNom']),
+        refuseePar: _s(j['refuseePar']).isEmpty ? null : _s(j['refuseePar']),
       );
 }
 

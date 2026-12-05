@@ -19,6 +19,7 @@ import 'package:prestige_vente_app/api/models/product.dart';
 import 'package:prestige_vente_app/api/models/sale.dart';
 import 'package:prestige_vente_app/api/models/tiers_payant_assurance.dart';
 import 'package:prestige_vente_app/horsligne/client_ref.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/horsligne/routes_app_vente.dart';
 import 'package:prestige_vente_app/serveur/adresse_serveur.dart';
 import 'package:prestige_vente_app/ventes/core/product_lookup.dart';
@@ -307,6 +308,9 @@ class DioVenteGateway implements VenteGateway, ClientRefGateway, ClientVenteGate
   static VenteResult<dynamic>? _refusSecurite(int? code, Object? body) {
     final interdit = refusDeDroit(code, body);
     if (interdit != null) return VenteRefused(interdit, code: VenteRefused.codeInterdit);
+    // 5.9.0 : envoi depuis la file refusé par les synchronisations (409 AUTRE_OFFICINE / TROP_ANCIENNE, rien d'écrit).
+    final synchro = SynchroOfficine.refusDe(code, body);
+    if (synchro != null) return VenteRefused(synchro.message, code: synchro.code);
     final change = sessionChangeeDe(code, body);
     if (change != null) return VenteFailed(change);
     // 5.5.0 : heure du serveur fausse (423 horlogeBloquee) : refus, rien n'a été exécuté (file : vente gardée).

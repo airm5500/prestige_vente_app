@@ -13,8 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 String _lire(String p) => File(p).readAsStringSync();
 
 void main() {
-  test('version 5.8.0+60 puis 5.8.1+61 (pubspec.yaml) ; notes de version', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.8.1+61');
+  test('version 5.8.0+60 puis 5.8.1+61 puis 5.9.0+62 (pubspec.yaml) ; notes de version', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.9.0+62');
     expect(File('docs/NOTE_VERSION_5.8.0.md').existsSync(), isTrue);
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.8.0+60**'));
   });

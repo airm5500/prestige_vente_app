@@ -458,7 +458,7 @@ class _FilePointagesRhScreenState extends State<FilePointagesRhScreen> {
   ({Color fg, Color bg}) _couleurs(StatutPointageBadge s) => switch (s) {
         StatutPointageBadge.enAttente => (fg: const Color(0xFF8A5300), bg: const Color(0xFFFFF1D6)),
         StatutPointageBadge.envoye || StatutPointageBadge.dejaApplique => (fg: const Color(0xFF0B6B45), bg: const Color(0xFFDCF5E7)),
-        StatutPointageBadge.refuse => (fg: const Color(0xFFB91C1C), bg: const Color(0xFFFDECEC)),
+        StatutPointageBadge.refuse || StatutPointageBadge.nonEnregistre => (fg: const Color(0xFFB91C1C), bg: const Color(0xFFFDECEC)),
         StatutPointageBadge.exclu => (fg: const Color(0xFF3D4B60), bg: const Color(0xFFE6EBF2)),
       };
 

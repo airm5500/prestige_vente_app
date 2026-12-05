@@ -1,5 +1,5 @@
 // NON-RÉGRESSION (garde-fous) — Prestige Mobile V3 5.8.1 (écran de vente sur un téléphone en paysage) :
-//  - version 5.8.1+61 et note de version ; Prestige Pointage inchangée (1.5.2+12) ;
+//  - version 5.8.1+61 (puis 5.9.0+62) et note de version ; Prestige Pointage inchangée (1.5.2+12) ;
 //  - vente : en paysage (hors tablette côte à côte) les zones au-dessus du panier défilent (NestedScrollView), le pied
 //    tient sur une ligne ; en portrait, la colonne d'avant est gardée telle quelle (zones puis panier étendu) ;
 //  - outil des captures des boutiques : l'écran de vente est capturé, plus aucun débordement toléré.
@@ -10,11 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 String _lire(String p) => File(p).readAsStringSync();
 
 void main() {
-  test('version 5.8.1+61 (pubspec.yaml) ; notes de version ; Prestige Pointage 1.5.2+12 inchangée', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.8.1+61');
+  test('version 5.8.1+61 puis 5.9.0+62 (pubspec.yaml) ; notes de version ; Prestige Pointage 1.5.2+12 inchangée', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.9.0+62');
     expect(File('docs/NOTE_VERSION_5.8.1.md').existsSync(), isTrue);
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.8.1+61**'));
-    expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.8.0+60**'));
     final p = _lire('android/app/prestigepointage-version.properties');
     expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.2');
     expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '12');

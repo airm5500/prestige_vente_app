@@ -1,4 +1,7 @@
-// NON-RÉGRESSION (garde-fous) — Prestige Mobile V3 sur iPhone (TestFlight), 5.8.1+61 (aucun changement de lib/) :
+// NON-RÉGRESSION (garde-fous) — Prestige Mobile V3 sur iPhone (TestFlight), 5.8.1+61 (aucun changement de lib/) ;
+// 5.9.0+62 : la demande ios/DEMANDE_TESTFLIGHT_MOBILE n'est pas modifiée (fiche App Store pas encore créée) : sa 1re
+// ligne reste la dernière version demandée (5.8.1+61), jamais plus récente que pubspec.yaml ; l'égalité avec
+// pubspec.yaml est vérifiée par le workflow au moment d'une demande (fichier modifié par le push) :
 //  - identité iOS de la saveur `mobile` (ios/Flutter/Mobile.xcconfig) : bundle com.dici.prestigemobile.v3 (= Android),
 //    nom du lanceur Android, icône AppIconMobile 1024 × 1024 SANS transparence, textes des autorisations remplis ;
 //  - workflow .github/workflows/testflight-mobile.yml : saveur mobile / lib/main.dart / schéma mobile / Release-mobile,
@@ -88,9 +91,15 @@ void main() {
     final c = w.substring(w.indexOf('  compilation-ios:'), w.indexOf('  testflight:'));
     expect(c, isNot(contains('secrets.')));
     expect(c, contains('flutter build ios --release --no-codesign --flavor mobile'));
-    // Demande : 1re ligne = version de pubspec.yaml.
+    // Demande : 1re ligne = une version déjà livrée (X.Y.Z+N, N au plus celui de pubspec.yaml) ; le workflow exige
+    // l'égalité avec pubspec.yaml quand la demande est modifiée (envoi), jamais sinon (compilation de contrôle).
     final d = File('ios/DEMANDE_TESTFLIGHT_MOBILE');
-    if (d.existsSync()) expect(d.readAsLinesSync().first.trim(), version);
+    if (d.existsSync()) {
+      final m = RegExp(r'^\d+\.\d+\.\d+\+(\d+)$').firstMatch(d.readAsLinesSync().first.trim());
+      expect(m, isNotNull);
+      expect(int.parse(m!.group(1)!), lessThanOrEqualTo(int.parse(version.split('+').last)));
+    }
+    expect(w, contains('if ! printf \'%s\\n\' "\$modifies" | grep -qx "\$FICHIER_DEMANDE"; then'));
   });
 
   test('workflow TestFlight de Prestige Mobile V3 : archive sans signature, export signé par Apple, secrets protégés', () {
@@ -119,8 +128,9 @@ void main() {
     expect(w, contains('permissions:\n  contents: read'));
   });
 
-  test('version : Prestige Mobile V3 5.8.1+61 (changement iOS / CI seulement) ; documentation', () {
-    expect(version, '5.8.1+61');
+  test('version : Prestige Mobile V3 5.8.1+61 (changement iOS / CI seulement) puis 5.9.0+62 ; documentation', () {
+    expect(version, '5.9.0+62');
+    expect(_lire('ios/DEMANDE_TESTFLIGHT_MOBILE').split('\n').first.trim(), '5.8.1+61', reason: 'demande non modifiée en 5.9.0');
     expect(File('docs/IOS_TESTFLIGHT_MOBILE.md').existsSync(), isTrue);
     expect(_lire('docs/IOS_TESTFLIGHT_MOBILE.md'), contains('com.dici.prestigemobile.v3'));
     expect(_lire('docs/NOTE_VERSION_5.8.1.md'), contains('iPhone'));

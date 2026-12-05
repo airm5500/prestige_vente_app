@@ -1,5 +1,6 @@
 // lib/horsligne/routes_app_vente.dart
 import 'package:prestige_vente_app/droits/droits_vente.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 // Routes des patchs serveur de l'appli de vente (H4 clé client, H5 catalogue différentiel, O4 corrections
 // d'ordonnances, O5 lecture avancée) et détection de leur préfixe.
 //
@@ -30,7 +31,19 @@ abstract final class RoutesAppVente {
   static String ordonnancesCorrections([String p = prefixe]) => '$p/ordonnances/corrections';
   static String lectureAvancee([String p = prefixe]) => '$p/ordonnances/lecture-avancee';
 
+  /// 5.9.0 : annonce de la file hors ligne (synchronisations des terminaux, `v1/app-vente/` seulement).
+  static String synchronisationEtat([String p = prefixe]) => '$p/synchronisation/etat';
+
   static final Map<String, String> _prefixes = {};
+
+  /// 5.9.0 : heure de la dernière réponse claire des capacités par serveur (200, ou 404 des deux préfixes).
+  static final Map<String, DateTime> _lues = {};
+
+  /// Les capacités de [serveur] ont été lues depuis moins de [age] (synchronisations : pas de lecture en double).
+  static bool luesRecemment(String serveur, Duration age) {
+    final l = _lues[serveur];
+    return l != null && DateTime.now().difference(l) < age;
+  }
 
   /// Préfixe détecté pour [serveur] (adresse) ; le préfixe actuel tant que rien n'a été détecté.
   static String prefixePour(String serveur) => _prefixes[serveur] ?? prefixe;
@@ -39,7 +52,10 @@ abstract final class RoutesAppVente {
   static bool connu(String serveur) => _prefixes.containsKey(serveur);
 
   /// Oublie tout (tests).
-  static void vider() => _prefixes.clear();
+  static void vider() {
+    _prefixes.clear();
+    _lues.clear();
+  }
 
   /// Capacités de [serveur] : nouveau chemin, puis l'ancien si le nouveau répond 404. Retient le préfixe trouvé.
   /// `prefixe` : celui de la réponse 200, null sinon. Les exceptions (réseau) de [lire] remontent.
@@ -50,13 +66,24 @@ abstract final class RoutesAppVente {
       // 4.6.0 : serveur qui annonce le contrôle de P_BL_MOBILE_SCANNER (demandé au serveur, TRANSMISSION § 2) : le
       // scan des BL est masqué d'emblée pour un compte sans ce droit (sinon seulement après un premier refus).
       if ((a.body as Map)['droitScannerBl'] == true) DroitsVente.instance.controleConstate(DroitsVente.scannerBlDroit);
+      // 5.9.0 : identité de l'officine (synchronisations des terminaux) ; ancien serveur : aucune.
+      SynchroOfficine.instance.noterCapacites(serveur, a.body);
+      _lues[serveur] = DateTime.now();
       return (status: a.status, body: a.body, prefixe: prefixe);
     }
     if (a.status != 404) return (status: a.status, body: a.body, prefixe: null);
     final b = await lire(capacites(ancienPrefixe));
     if (b.status == 200 && b.body is Map) {
       _prefixes[serveur] = ancienPrefixe;
+      // Premières versions des patchs : jamais les synchronisations (ancien serveur).
+      SynchroOfficine.instance.noterCapacites(serveur, const {});
+      _lues[serveur] = DateTime.now();
       return (status: b.status, body: b.body, prefixe: ancienPrefixe);
+    }
+    // Aucune route de capacités (serveur d'avant les patchs) : ancien serveur.
+    if (b.status == 404) {
+      SynchroOfficine.instance.noterCapacites(serveur, const {});
+      _lues[serveur] = DateTime.now();
     }
     return (status: b.status, body: b.body, prefixe: null);
   }

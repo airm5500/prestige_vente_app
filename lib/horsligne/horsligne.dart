@@ -18,6 +18,7 @@ import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
 import 'package:prestige_vente_app/horsligne/local_store.dart';
 import 'package:prestige_vente_app/horsligne/routes_app_vente.dart';
 import 'package:prestige_vente_app/horsligne/server_monitor.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/horsligne/vente_hors_ligne.dart';
 import 'package:prestige_vente_app/horsligne/ventes_sync.dart';
 import 'package:prestige_vente_app/images/produit_images.dart';
@@ -56,6 +57,53 @@ class HorsLigne {
     monitor.addListener(_onMonitor);
     _horlogeBloquee = HorlogeServeur.instance.bloquee;
     HorlogeServeur.instance.addListener(_onHorloge);
+    _brancherSynchro();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5.9.0 : synchronisations des terminaux (lib/horsligne/synchro_officine.dart)
+  // ---------------------------------------------------------------------------
+
+  SynchroOfficine? _synchro;
+  String? _officineVue;
+
+  /// File des ventes inscrite ; connexion à l'officine d'opérations gardées → confirmation proposée de nouveau.
+  void _brancherSynchro() {
+    final so = SynchroOfficine.instance;
+    so.inscrire(ventes);
+    if (identical(_synchro, so)) return;
+    _synchro?.removeListener(_onSynchro);
+    _synchro = so;
+    _officineVue = so.courante?.id;
+    so.addListener(_onSynchro);
+  }
+
+  void _onSynchro() {
+    final id = _synchro?.courante?.id;
+    if (id == _officineVue) return;
+    _officineVue = id;
+    // Connecté à une (autre) officine : les ventes gardées pour elle redeviennent envoyables (avec confirmation).
+    if (id != null && monitor.etat == EtatServeur.enLigne) ventes.demanderConfirmation();
+  }
+
+  /// À chaque connexion : capacités relues si personne ne les a lues depuis 10 min (identité de l'officine ; ancien
+  /// serveur : rien), puis état de la file annoncé (POST v1/app-vente/synchronisation/etat, 0 compris). Au retour du
+  /// serveur ([relire] faux) : annonce seulement si l'officine est déjà connue (aucune lecture de plus). Jamais
+  /// d'exception ; 400 / 404 / réseau : silencieux. true : annonce prise par le serveur.
+  Future<bool> annoncerSynchro({bool relire = true}) async {
+    _brancherSynchro();
+    if (_api == null) return false;
+    try {
+      await SynchroOfficine.instance.charger();
+      if (relire && !RoutesAppVente.luesRecemment(_baseUrl, const Duration(minutes: 10))) await _capacites();
+      return await SynchroOfficine.instance.annoncer((corps, entetes) async {
+        final x = await _dioSync.post(RoutesAppVente.synchronisationEtat(),
+            data: corps, options: Options(headers: entetes, validateStatus: (_) => true));
+        return (status: x.statusCode ?? 0, body: x.data);
+      });
+    } catch (_) {
+      return false;
+    }
   }
 
   bool _horlogeBloquee;
@@ -89,6 +137,8 @@ class HorsLigne {
       SupportCentre.instance.renvoyer();
       // O4 : apprentissages des ordonnances en attente envoyés sans confirmation (ni stock ni caisse).
       PartageO4.instance.synchroniser();
+      // 5.9.0 : état de la file annoncé (officine déjà connue seulement : aucune lecture de plus).
+      annoncerSynchro(relire: false);
     }
   }
 
@@ -237,6 +287,11 @@ class HorsLigne {
     // H5 : mise à jour différentielle du catalogue si le serveur l'annonce (GET /app-vente/capacites, repli /mobile/).
     sync.capacites ??= _capacites;
     sync.serveur ??= () => _baseUrl;
+    // 5.9.0 : adresse du serveur courant pour les synchronisations (officine retenue par adresse) ; file chargée.
+    final so = SynchroOfficine.instance;
+    so.serveur ??= () => _baseUrl;
+    so.charger();
+    _brancherSynchro();
     // B2 : images des produits (API existante du serveur, même session ; hors ligne : cache seulement).
     final images = ProduitImages.instance;
     images.api ??= DioProduitImagesApi(() => _baseUrl);
