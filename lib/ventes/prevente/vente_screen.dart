@@ -529,6 +529,7 @@ class _VenteViewState extends State<_VenteView> with PresentationAware {
     final n = c.items.length;
     final compact = style == ListPresentation.compact;
     final split = venteSplit(context); // tablette paysage : recherche à gauche, panier à droite
+    final paysage = !split && venteTelephonePaysage(context);
     final String subtitle;
     final hl = c.panierHorsLigne;
     if (hl != null) {
@@ -551,7 +552,7 @@ class _VenteViewState extends State<_VenteView> with PresentationAware {
       padding: compact || split ? EdgeInsets.zero : null,
     );
     final total = c.hasCart ? c.summary.montantNet : 0;
-    final cart = Column(children: [
+    final zones = <Widget>[
       // Clavier ouvert : bandeaux « Envoi… » / « enregistré ✓ » masqués (place pour le panier) ;
       // les alertes (hors ligne, panier non relu, net non calculé) restent affichées.
       _StatusBanner(controller: c, onTerminerHorsLigne: _paying ? null : _terminerHorsLigne, discret: clavierOuvert(context)),
@@ -568,20 +569,28 @@ class _VenteViewState extends State<_VenteView> with PresentationAware {
       // 4.14.0 : remise de la vente (en ligne, vente créée, compte autorisé) ; masquée clavier ouvert.
       if ((c.remiseDisponible || c.remiseId != null) && !clavierOuvert(context))
         RemiseVenteZone(hote: c, enabled: !_paying),
-      Expanded(
-        child: VenteCart(
-          onDone: _focusSearch,
-          style: style,
-          stockOf: _stockOf,
-          emptyAction: OutlinedButton.icon(
-            style: outlineButton.copyWith(minimumSize: const WidgetStatePropertyAll(Size(0, 48))),
-            onPressed: _paying ? null : _openList,
-            icon: const Icon(Icons.receipt_long_outlined),
-            label: const Text('Préventes à encaisser'),
-          ),
-        ),
+    ];
+    final panier = VenteCart(
+      onDone: _focusSearch,
+      style: style,
+      stockOf: _stockOf,
+      emptyAction: OutlinedButton.icon(
+        style: outlineButton.copyWith(minimumSize: const WidgetStatePropertyAll(Size(0, 48))),
+        onPressed: _paying ? null : _openList,
+        icon: const Icon(Icons.receipt_long_outlined),
+        label: const Text('Préventes à encaisser'),
       ),
-    ]);
+    );
+    // 5.8.1 : téléphone en PAYSAGE (hors tablette côte à côte) : l'en-tête et le pied (« Total à payer », Prévente,
+    // Encaisser) prennent presque toute la hauteur ; bandeaux, client et remise défilent au-dessus du panier
+    // (défilement coordonné : glisser le panier fait d'abord défiler les zones, sans débordement). Portrait inchangé.
+    final cart = paysage
+        ? NestedScrollView(
+            key: const ValueKey('vente-defilement-paysage'),
+            headerSliverBuilder: (_, __) => [SliverToBoxAdapter(child: Column(mainAxisSize: MainAxisSize.min, children: zones))],
+            body: panier,
+          )
+        : Column(children: [...zones, Expanded(child: panier)]);
     return PopScope(
       canPop: !c.busy && (!c.hasCart || c.finished),
       onPopInvokedWithResult: (didPop, _) {
@@ -604,13 +613,17 @@ class _VenteViewState extends State<_VenteView> with PresentationAware {
           ),
           PresentationMenuButton(value: style, onChanged: _setStyle, color: col),
         ],
-        steps: StepsBar(active: c.hasCart ? 1 : 0, steps: [
+        // 5.8.1 : téléphone en paysage : ni étapes, ni tuiles, ni chiffres (articles et boîtes dans le pied, comme
+        // clavier ouvert) : la hauteur reste au panier ; même arborescence (la recherche n'est pas recréée).
+        steps: paysage ? null : StepsBar(active: c.hasCart ? 1 : 0, steps: [
           (title: 'Panier', detail: n == 0 ? 'scanner' : '$n article${n > 1 ? 's' : ''}', onTap: null),
           (title: 'Vérifier', detail: 'total, lignes', onTap: null),
           (title: 'Encaisser', detail: 'paiement', onTap: null),
         ]),
         header: [
-          if (style == ListPresentation.dashboard)
+          if (style == ListPresentation.dashboard && paysage)
+            const SizedBox.shrink()
+          else if (style == ListPresentation.dashboard)
             Row(children: [
               Expanded(child: KpiTile('$n', n > 1 ? 'articles' : 'article')),
               const SizedBox(width: 8),
@@ -621,7 +634,10 @@ class _VenteViewState extends State<_VenteView> with PresentationAware {
           if (!split) search,
         ],
         compactHeader: [
-          LightFigures([
+          if (paysage)
+            const SizedBox.shrink()
+          else
+            LightFigures([
             ('$n', n > 1 ? 'articles' : 'article', Pal.navy),
             ('${_boxes(c)}', 'boîtes', Pal.blue),
             ('${Constants.formatNumber(total)} F', 'total', Pal.green),
@@ -786,80 +802,107 @@ class _VenteViewState extends State<_VenteView> with PresentationAware {
             ? '${Constants.formatNumber(s.montantNet)} F'
             : (c.busy ? 'Calcul…' : '—');
     final compact = style == ListPresentation.compact;
-    final label = compact ? 'Total · ${_boxes(c)} boîte${_boxes(c) > 1 ? 's' : ''}' : 'Total à payer';
+    final paysage = venteTelephonePaysage(context);
+    final b = _boxes(c);
+    final n = c.items.length;
+    // 5.8.1 : téléphone en paysage (tuiles et chiffres masqués) : articles et boîtes à côté du total.
+    final label = paysage
+        ? '${compact ? 'Total' : 'Total à payer'} · $n article${n > 1 ? 's' : ''} · $b boîte${b > 1 ? 's' : ''}'
+        : compact
+            ? 'Total · $b boîte${b > 1 ? 's' : ''}'
+            : 'Total à payer';
     final remise = c.hasCart && c.netUpToDate && s.montant != s.montantNet;
+    final libelles = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      paysage
+          ? Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Pal.muted))
+          : Text(label, style: const TextStyle(fontSize: 13, color: Pal.muted)),
+      if (remise)
+        Text('Brut ${Constants.formatNumber(s.montant)} F · remise ${Constants.formatNumber(s.montant - s.montantNet)} F',
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Pal.muted)),
+    ]);
+    final net = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: paysage ? Alignment.centerLeft : Alignment.center,
+      child: Text(netText, key: const ValueKey('vente-net'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Pal.ink)),
+    );
+    final prevente = Tooltip(
+      message: 'Enregistrer en prévente',
+      child: OutlinedButton.icon(
+        key: const ValueKey('vente-enregistrer-prevente'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 50),
+          foregroundColor: Pal.navy,
+          side: BorderSide(color: enabled ? Pal.navy : Pal.line, width: 1.5),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        onPressed: enabled ? _savePrevente : null,
+        icon: const Icon(Icons.bookmark_add_outlined, size: 20),
+        label: const FittedBox(fit: BoxFit.scaleDown, child: Text('PRÉVENTE')),
+      ),
+    );
+    final encaisser = ElevatedButton.icon(
+      key: const ValueKey('vente-encaisser'),
+      style: (style == ListPresentation.guided ? amberButton : navyButton).copyWith(
+        minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+      ),
+      onPressed: enabled ? _encaisser : null,
+      icon: const Icon(Icons.point_of_sale, size: 20),
+      label: const FittedBox(fit: BoxFit.scaleDown, child: Text('ENCAISSER')),
+    );
+    final motif = reason != null && !c.busy
+        ? Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(reason, style: TextStyle(fontSize: 12, color: Colors.red.shade700)),
+            ),
+          )
+        : null;
     return Material(
       elevation: 8,
       color: Colors.white,
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(label, style: const TextStyle(fontSize: 13, color: Pal.muted)),
-                  if (remise)
-                    Text('Brut ${Constants.formatNumber(s.montant)} F · remise ${Constants.formatNumber(s.montant - s.montantNet)} F',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Pal.muted)),
-                ]),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(netText, key: const ValueKey('vente-net'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Pal.ink)),
-                ),
-              ),
-            ]),
-            if (reason != null && !c.busy)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(reason, style: TextStyle(fontSize: 12, color: Colors.red.shade700)),
-                ),
-              ),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(
-                child: Tooltip(
-                  message: 'Enregistrer en prévente',
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('vente-enregistrer-prevente'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 50),
-                      foregroundColor: Pal.navy,
-                      side: BorderSide(color: enabled ? Pal.navy : Pal.line, width: 1.5),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: paysage ? const EdgeInsets.fromLTRB(12, 6, 12, 6) : const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          child: paysage
+              // 5.8.1 : téléphone en paysage : total, Prévente et Encaisser sur UNE ligne (la hauteur reste au panier).
+              ? Column(mainAxisSize: MainAxisSize.min, children: [
+                  Row(children: [
+                    Expanded(
+                      flex: 4,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [libelles, net]),
                     ),
-                    onPressed: enabled ? _savePrevente : null,
-                    icon: const Icon(Icons.bookmark_add_outlined, size: 20),
-                    label: const FittedBox(fit: BoxFit.scaleDown, child: Text('PRÉVENTE')),
-                  ),
-                ),
-              ),
-              if (_peutEncaisser) ...[
-              const SizedBox(width: 8),
-              Expanded(
-                child: ElevatedButton.icon(
-                  key: const ValueKey('vente-encaisser'),
-                  style: (style == ListPresentation.guided ? amberButton : navyButton).copyWith(
-                    minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
-                    padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
-                  ),
-                  onPressed: enabled ? _encaisser : null,
-                  icon: const Icon(Icons.point_of_sale, size: 20),
-                  label: const FittedBox(fit: BoxFit.scaleDown, child: Text('ENCAISSER')),
-                ),
-              ),
-              ],
-            ]),
-            if (!_peutEncaisser) _encaissementReserve(),
-          ]),
+                    const SizedBox(width: 8),
+                    Expanded(flex: 3, child: prevente),
+                    if (_peutEncaisser) ...[
+                      const SizedBox(width: 8),
+                      Expanded(flex: 3, child: encaisser),
+                    ],
+                  ]),
+                  if (motif != null) motif,
+                  if (!_peutEncaisser) _encaissementReserve(),
+                ])
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Expanded(child: libelles),
+                    const SizedBox(width: 8),
+                    Flexible(child: net),
+                  ]),
+                  if (motif != null) motif,
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(child: prevente),
+                    if (_peutEncaisser) ...[
+                      const SizedBox(width: 8),
+                      Expanded(child: encaisser),
+                    ],
+                  ]),
+                  if (!_peutEncaisser) _encaissementReserve(),
+                ]),
         ),
       ),
     );

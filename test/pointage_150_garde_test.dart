@@ -13,11 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 String _lire(String p) => File(p).readAsStringSync();
 
 void main() {
-  test('versions : Prestige Pointage 1.5.0+10 puis 1.5.1+11 puis 1.5.2+12 ; Prestige Mobile V3 5.8.0+60 ; note de version', () {
+  test('versions : Prestige Pointage 1.5.0+10 puis 1.5.1+11 puis 1.5.2+12 ; Prestige Mobile V3 5.8.0+60 puis 5.8.1+61 ; note de version', () {
     final p = _lire('android/app/prestigepointage-version.properties');
     expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.2');
     expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '12');
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.8.0+60');
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.8.1+61');
     expect(File('docs/prestigepointage/NOTE_VERSION_1.5.0.md').existsSync(), isTrue);
   });
 

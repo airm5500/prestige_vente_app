@@ -3,7 +3,8 @@
 // uniquement (officine « PHARMACIE DÉMO », employée fictive, produits génériques, QR de badge fictif évident
 // « PRESTIGE-BADGE|1|000123|demo|xxxx »). Mêmes 5 écrans en portrait et en paysage, sans bandeau « DEBUG », sans
 // barre d'état (aucune marge système).
-//   Prestige Mobile V3 : 1. accueil ; 2. encaissement d'une vente (mobile money) ; 3. recherche d'article ;
+//   Prestige Mobile V3 : 1. accueil ; 2. vente (panier, 5.8.1) et encaissement de cette vente (mobile money) ;
+//                        3. recherche d'article ;
 //                        4. contrôle d'une suggestion de réserve par pointage (5.8.0) ; 5. rapport de ce contrôle.
 //   Prestige Pointage  : 1. accueil (pointer mon retour) ; 2. badge QR ; 3. historique de mes pointages ; 4. mes demandes ;
 //                        5. nouvelle demande.
@@ -11,6 +12,8 @@
 // seulement) 1320 × 2868 et 2868 × 1320 (440 × 956 dp × 3).
 // Hors de la suite de la CI (ignoré sans CAPTURES). Pour régénérer :
 //   CAPTURES=/dossier flutter test test/outils/captures_boutique_test.dart --update-goldens
+// Options : APPLI=mobile ou APPLI=pointage (une seule application) ; ECRANS=vente (ou une liste : vente,encaissement ;
+// noms : accueil, vente, encaissement, recherche, reserve) : seulement ces écrans de Prestige Mobile V3.
 // → /dossier/prestige_mobile/play/{portrait,paysage}/*.png, /dossier/prestige_pointage/{play,appstore}/{portrait,paysage}/*.png
 // Les PNG produits ont un canal alpha (entièrement opaque) : les boutiques veulent du RVB sans transparence, les
 // convertir avant l'envoi (par exemple Image.open(f).convert('RGB').save(f) avec Python et Pillow).
@@ -42,6 +45,10 @@ import 'version_installee.dart';
 
 final _base = Platform.environment['CAPTURES'] ?? '/tmp/captures_boutique';
 final _actif = Platform.environment['CAPTURES'] != null;
+
+/// ECRANS=vente,encaissement : écrans de Prestige Mobile V3 à capturer (tous sans ECRANS).
+final _ecrans = {for (final e in (Platform.environment['ECRANS'] ?? '').split(',')) if (e.trim().isNotEmpty) e.trim()};
+bool _ecran(String nom) => _ecrans.isEmpty || _ecrans.contains(nom);
 
 const _qrFictif = 'PRESTIGE-BADGE|1|000123|demo|xxxx';
 
@@ -236,35 +243,36 @@ void _mobile(_Format f) {
     final app = await _appMobile(t, f);
     await _capture(t, appli, f, '1_accueil');
     await app.fermer(t);
-  }, skip: !_actif);
+  }, skip: !_actif || !_ecran('accueil'));
 
-  // L'écran de vente (panier) déborde en paysage sur un téléphone (26 px au bas de la colonne de
-  // lib/ventes/prevente/vente_screen.dart, sous la barre « Total à payer ») : il n'est pas capturé, ce débordement est
-  // toléré tant que la vente est à l'écran ; l'encaissement de la vente est capturé, sans aucun débordement admis.
-  testWidgets('Prestige Mobile — 2. encaissement — ${f.dossier}', (t) async {
+  // 2. Vente (panier) puis son encaissement. Depuis la 5.8.1, la vente tient en paysage sur un téléphone (zones qui
+  // défilent au-dessus du panier, pied sur une ligne) : aucun débordement n'est plus toléré.
+  testWidgets('Prestige Mobile — 2. vente et encaissement — ${f.dossier}', (t) async {
     final app = await _appMobile(t, f);
-    final avant = FlutterError.onError;
-    var venteALEcran = true;
-    FlutterError.onError = (d) {
-      if (venteALEcran && d.exceptionAsString().contains('overflowed')) return;
-      avant?.call(d);
-    };
     await app.ouvrirMenu(t, ListPresentation.dashboard, 'prevente');
     await _ajouter(t, app, 0, '2');
     await _ajouter(t, app, 2, '1');
     await _ajouter(t, app, 4, '3');
     FocusManager.instance.primaryFocus?.unfocus();
     await app.attendre(t, const Duration(seconds: 1));
-    await t.tap(find.byKey(const ValueKey('vente-encaisser')));
-    expect(await app.attendreQue(t, find.byKey(const ValueKey('mode-10'))), isTrue);
-    await app.attendre(t, const Duration(seconds: 1));
-    venteALEcran = false;
-    await t.tap(find.byKey(const ValueKey('mode-10')));
-    await app.attendre(t, const Duration(seconds: 1));
-    FlutterError.onError = avant;
-    await _capture(t, appli, f, '2_encaissement');
+    if (_ecran('vente')) {
+      if (_paysage(f)) {
+        // Paysage : zones (client, remise) défilées jusqu'à la remise, en haut ; les lignes du panier dessous.
+        Scrollable.ensureVisible(t.element(find.byKey(const ValueKey('remise-vente-zone'))));
+        await app.attendre(t, const Duration(milliseconds: 400));
+      }
+      await _capture(t, appli, f, '2_vente');
+    }
+    if (_ecran('encaissement')) {
+      await t.tap(find.byKey(const ValueKey('vente-encaisser')));
+      expect(await app.attendreQue(t, find.byKey(const ValueKey('mode-10'))), isTrue);
+      await app.attendre(t, const Duration(seconds: 1));
+      await t.tap(find.byKey(const ValueKey('mode-10')));
+      await app.attendre(t, const Duration(seconds: 1));
+      await _capture(t, appli, f, '2_encaissement');
+    }
     await app.fermer(t);
-  }, skip: !_actif);
+  }, skip: !_actif || !(_ecran('vente') || _ecran('encaissement')));
 
   testWidgets('Prestige Mobile — 3. recherche d\'article — ${f.dossier}', (t) async {
     final app = await _appMobile(t, f);
@@ -275,7 +283,7 @@ void _mobile(_Format f) {
     await app.attendre(t, const Duration(seconds: 1));
     await _capture(t, appli, f, '3_recherche_article');
     await app.fermer(t);
-  }, skip: !_actif);
+  }, skip: !_actif || !_ecran('recherche'));
 
   testWidgets('Prestige Mobile — 4. contrôle de réserve par pointage et 5. rapport — ${f.dossier}', (t) async {
     _appliquer(t, f);
@@ -320,7 +328,7 @@ void _mobile(_Format f) {
     await _capture(t, appli, f, '5_rapport_controle');
     await t.pump(const Duration(seconds: 7));
     await t.pumpAndSettle();
-  }, skip: !_actif);
+  }, skip: !_actif || !_ecran('reserve'));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

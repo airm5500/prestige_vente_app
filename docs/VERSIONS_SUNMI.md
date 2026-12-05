@@ -74,7 +74,11 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.8.0+60** (`pubspec.yaml`) : contrôle d'une suggestion de réserve
+Version en préparation (pas encore publiée) : **5.8.1+61** (`pubspec.yaml`) : écran de vente (panier) sur un téléphone
+en paysage, sans débordement (zones qui défilent au-dessus du panier, total et boutons sur une ligne ; portrait et
+tablette inchangés) (voir `docs/NOTE_VERSION_5.8.1.md`).
+
+Avant : **5.8.0+60** (`pubspec.yaml`) : contrôle d'une suggestion de réserve
 par pointage (plan du serveur du 03/12, point 2 : réel compté par produit, écart au rapport, stock jamais ajusté ;
 ancien contrôle gardé sur un serveur sans la route) et code partagé avec Prestige Pointage 1.5.0+10 (`X-Appareil`
 sur `v1/rh/moi*`, « Mon pointage » : message du serveur tant que le téléphone n'est pas autorisé) (voir
@@ -145,7 +149,7 @@ republié. Pour information : dernier commit construit avec l'ancien identifiant
 appliquées à ce fichier ; elle ne change jamais la version de Prestige Mobile (`pubspec.yaml`). Version en préparation :
 **1.5.2+12** (mention « Badge pas encore imprimé » sous le code d'un badge jamais imprimé sur le web, demande 79) ;
 seule la saveur `pointage` change (aucun code partagé modifié ; voir `docs/prestigepointage/NOTE_VERSION_1.5.2.md`) ;
-Prestige Mobile 5.8.0+60 ne change pas. Avant : **1.5.1+11** (« Nouvelle demande » toujours visible, phrase claire si le serveur n'a pas encore les demandes RH ;
+Prestige Mobile 5.8.0+60 ne change pas ; Prestige Mobile 5.8.1+61 (vente en paysage) ne la change pas. Avant : **1.5.1+11** (« Nouvelle demande » toujours visible, phrase claire si le serveur n'a pas encore les demandes RH ;
 envoi iPhone : Xcode 27 dès que l'image GitHub l'a, sinon Xcode 26 avec avertissement) ; seule la saveur `pointage` change (aucun code partagé modifié ; voir
 `docs/prestigepointage/NOTE_VERSION_1.5.1.md`) ; Prestige Mobile 5.8.0+60 ne change pas. Avant : **1.5.0+10**
 (appareil autorisé à pointer et demandes RH, plan du serveur du 03/12, point 21 ; après 1.4.3+9 : empreintes de
