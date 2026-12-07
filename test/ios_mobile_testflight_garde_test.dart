@@ -135,7 +135,7 @@ void main() {
     expect(_lire('docs/IOS_TESTFLIGHT_MOBILE.md'), contains('com.dici.prestigemobile.v3'));
     expect(_lire('docs/NOTE_VERSION_5.8.1.md'), contains('iPhone'));
     // Prestige Pointage : demande et workflow inchangés.
-    expect(_lire('ios/DEMANDE_TESTFLIGHT_POINTAGE').split('\n').first.trim(), '1.5.2+12');
+    expect(_lire('ios/DEMANDE_TESTFLIGHT_POINTAGE').split('\n').first.trim(), anyOf('1.5.2+12', '1.5.3+13'), reason: '1.5.3 : demande d\'envoi dans un commit séparé');
     expect(_lire('.github/workflows/testflight-pointage.yml'), contains('-scheme pointage -configuration Release-pointage'));
   });
 }

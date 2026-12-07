@@ -14,15 +14,15 @@ import 'package:flutter_test/flutter_test.dart';
 String _lire(String p) => File(p).readAsStringSync();
 
 void main() {
-  test('version 5.9.0+62 (pubspec.yaml) ; note ; Prestige Pointage 1.5.2+12 ; demandes TestFlight inchangées', () {
+  test('version 5.9.0+62 (pubspec.yaml) ; note ; Prestige Pointage 1.5.2+12 puis 1.5.3+13 ; demande TestFlight Mobile inchangée', () {
     expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.9.0+62');
     expect(File('docs/NOTE_VERSION_5.9.0.md').existsSync(), isTrue);
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.9.0+62**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.8.1+61**'));
     final p = _lire('android/app/prestigepointage-version.properties');
-    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.2');
-    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '12');
-    expect(_lire('ios/DEMANDE_TESTFLIGHT_POINTAGE').split('\n').first.trim(), '1.5.2+12');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.3');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '13');
+    expect(_lire('ios/DEMANDE_TESTFLIGHT_POINTAGE').split('\n').first.trim(), anyOf('1.5.2+12', '1.5.3+13'), reason: '1.5.3 : demande d\'envoi dans un commit séparé');
     expect(_lire('ios/DEMANDE_TESTFLIGHT_MOBILE').split('\n').first.trim(), '5.8.1+61');
   });
 

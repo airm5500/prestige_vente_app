@@ -53,8 +53,9 @@ Dépôt **`airm5500/prestige_vente_app`** › **Settings** › **Secrets and var
 
 Facultatif, onglet **Variables** du même écran :
 
-- `TESTFLIGHT_GROUP` : nom d'un groupe de testeurs TestFlight à qui donner chaque build (sinon : testeurs internes
-  seulement, qui reçoivent quand même chaque build) ;
+- `TESTFLIGHT_GROUP` : nom exact d'un groupe de testeurs TestFlight à qui donner chaque build (sinon : testeurs
+  internes seulement, qui reçoivent quand même chaque build) ; on peut aussi donner le groupe dans le fichier de
+  demande (ligne `groupe: <nom>`, voir « Testeurs externes et lien public ») ;
 - `IOS_BUNDLE_ID_POINTAGE` : seulement si l'identifiant devait être différent de `com.dici.prestigepointage`.
 
 Tant que les quatre secrets n'existent pas, rien n'est envoyé : le workflow affiche seulement la notice « Secrets App
@@ -93,8 +94,10 @@ deux jobs.
    `flutter build ios --config-only --flavor pointage`, archive `-scheme pointage -configuration Release-pointage`
    **sans signature** (depuis 1.5.2 : la signature de l'archive créait un certificat « Apple Development » neuf sur
    chaque machine GitHub, jusqu'à la limite du compte), puis export de l'IPA signé par la signature dans le nuage
-   d'Apple (`-allowProvisioningUpdates` avec la clé API : aucun certificat ni profil à gérer), envoi avec les notes « Quoi tester » en français, groupe de testeurs si `TESTFLIGHT_GROUP` existe, puis
-   suppression de la clé.
+   d'Apple (`-allowProvisioningUpdates` avec la clé API : aucun certificat ni profil à gérer), envoi avec les notes « Quoi tester » en français, puis, si un groupe est
+   donné : ajout du build au groupe et, pour un groupe **externe**, soumission à la vérification bêta d'Apple (voir
+   « Testeurs externes et lien public ») ; sans groupe : notice « testeurs internes seulement » ; enfin suppression de
+   la clé.
 
 Numéro de build : `<codeVersion>.<numéro de l'envoi>` (par exemple `10.3`), toujours différent comme l'exige Apple ;
 version affichée : `nomVersion` (par exemple `1.5.0`). Compter 20 à 40 minutes : construction, signature, envoi, puis
@@ -112,7 +115,53 @@ clé n'a pas l'accès Admin).
   **+**. La première build d'une version passe un court examen bêta d'Apple : renseigner « Informations de test »
   (contact, et expliquer que l'application se connecte au serveur Prestige de l'officine sur son réseau local).
 
-Sur l'iPhone : installer **TestFlight**, ouvrir l'invitation › **Accepter** › **Installer**. Au premier accès au
+### Testeurs externes et lien public
+
+Un build n'apparaît dans le **lien public** (et chez les testeurs externes) qu'une fois **ajouté au groupe externe ET
+approuvé par la vérification bêta d'Apple** (Beta App Review). Tant qu'aucun build du groupe n'est approuvé, le lien
+affiche « Testers cannot join public link until this group has an approved build ». Le workflow fait les deux, à
+condition de connaître le nom du groupe.
+
+Une fois, dans App Store Connect (Prestige Pointage › **TestFlight**) :
+
+1. **Testeurs externes** › **+** : créer le groupe (par exemple « DICI »), ajouter les testeurs et/ou activer le
+   **lien public** ;
+2. **Informations de test** (Test Information, menu de gauche) : **description bêta** (Beta App Description),
+   **e-mail de commentaires** (Feedback Email), **coordonnées** pour la vérification (prénom, nom, téléphone, e-mail),
+   et, si l'application exige une connexion, un **compte de démonstration** ; dans les notes pour la vérification,
+   expliquer que l'application se connecte au serveur Prestige de l'officine sur son réseau local. Enregistrer.
+
+Puis donner le **nom exact** du groupe au workflow, au choix (priorité dans cet ordre) :
+
+1. champ **groupe** de **Run workflow** ;
+2. ligne facultative `groupe: <nom>` dans `ios/DEMANDE_TESTFLIGHT_POINTAGE` (par exemple `groupe: DICI`, en 2e ligne,
+   sous la version ; la 1re ligne reste la version) ;
+3. variable de dépôt `TESTFLIGHT_GROUP` (Settings › Secrets and variables › Actions › Variables).
+
+Nom accepté : lettres, chiffres, espaces et tirets, 1 à 64 caractères (il n'est jamais interpolé dans une commande :
+lu par `.github/scripts/testflight_groupe.py` et envoyé seulement à l'API d'Apple).
+
+Étape « Groupe de testeurs et vérification bêta (lien public) » du job testflight, après le traitement du build :
+appels directs à l'API App Store Connect (jeton ES256 signé depuis la clé `.p8`, PyJWT et cryptography en versions
+épinglées ; ni la clé ni le jeton ne sont affichés) : recherche du groupe, ajout du build, puis pour un groupe externe
+`POST /v1/betaAppReviewSubmissions`. Messages possibles :
+
+- « soumis, en attente de vérification par Apple » : rien à faire, le build arrive dans le lien public à
+  l'approbation (souvent moins de 24 h ; les builds suivants d'une même version sont en général approuvés plus vite) ;
+- « déjà soumis : … » (en attente, en cours, approuvé ou refusé) : le job reste vert ;
+- « Informations de test manquantes » (erreur) : remplir les champs listés dans **TestFlight** › **Informations de
+  test**, puis relancer l'envoi ;
+- « Groupe introuvable » (erreur, avec la liste des groupes existants) : corriger le nom ;
+- aucun groupe donné : notice « build disponible pour les testeurs internes seulement ; définissez la variable de
+  dépôt TESTFLIGHT_GROUP (nom exact du groupe externe) pour le lien public » (ou la ligne `groupe:`), job vert.
+
+Note : `asc` 5.14.3 sait aussi soumettre (`asc builds add-groups … --submit --confirm`), mais s'arrête sans rien
+envoyer quand il ne peut pas prouver que le build est prêt, sans dire pourquoi ; l'appel direct permet des messages
+précis (déjà soumis, informations de test manquantes, groupe introuvable).
+
+### Sur l'iPhone
+
+Installer **TestFlight**, ouvrir l'invitation (ou le lien public) › **Accepter** › **Installer**. Au premier accès au
 serveur, iOS demande l'autorisation **« réseau local »** : répondre **Autoriser** (sinon le serveur de l'officine est
 injoignable ; à rétablir dans Réglages › Confidentialité et sécurité › Réseau local).
 
@@ -144,8 +193,10 @@ code PIN quand l'officine l'exige, badge réimprimable (donc révocable) par l'a
   autorisations) ; saveur mobile (Prestige Mobile V3) : `ios/Flutter/Mobile.xcconfig`, envoi TestFlight
   `docs/IOS_TESTFLIGHT_MOBILE.md`.
 - iOS 15.5 minimum (google_mlkit_text_recognition) : projet Xcode et `ios/Podfile`.
-- Icône : `ios/Runner/Assets.xcassets/AppIconPointage.appiconset` (1024 × 1024, opaque), même dessin que
-  `tool/icone_prestigepointage.dart` (fond vert sarcelle plein cadre ; iOS arrondit lui-même les coins).
+- Icône (1.5.3, style de Prestige Mobile V3) : `ios/Runner/Assets.xcassets/AppIconPointage.appiconset` (1024 × 1024,
+  RGB sans alpha), dessin de `assets/icon/icon_pointage.png` (boule vert sarcelle en relief, horloge blanche, pastille
+  ambre cochée) à 86 % sur fond blanc plein cadre, comme `AppIconMobile` ; iOS arrondit lui-même les coins. Générée,
+  avec les icônes Android de `android/app/src/pointage/res`, par `python3 tool/icone_prestigepointage.py` (Pillow).
 - `ios/Runner/Info.plist` : nom et textes par variables `PRESTIGE_*` ; ATS `NSAllowsLocalNetworking` seulement ;
   `NSLocalNetworkUsageDescription` ; `ITSAppUsesNonExemptEncryption = false`. Prestige Pointage ne demande que
   l'appareil photo ; les textes de position, photos et médiathèque sont exigés par l'App Store pour des modules communs

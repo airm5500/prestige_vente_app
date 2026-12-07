@@ -11,7 +11,9 @@
 # « TestFlight — Prestige Pointage (iOS) » › Run workflow. Aucune étiquette (tag) n'est utilisée.
 # Rien n'est envoyé tant que les QUATRE secrets ne sont pas déposés (Settings › Secrets and variables › Actions) :
 # APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_PRIVATE_KEY (contenu du fichier .p8) et
-# APPLE_TEAM_ID ; une simple notice le dit. Variable facultative : TESTFLIGHT_GROUP (groupe de testeurs).
+# APPLE_TEAM_ID ; une simple notice le dit. Groupe de testeurs (facultatif) : champ « groupe » de Run workflow, ligne
+# « groupe: <nom> » du fichier de demande ou variable TESTFLIGHT_GROUP ; groupe externe : soumission à la vérification
+# bêta d'Apple (.github/scripts/testflight_groupe.py).
 #
 # Job « compilation-ios » (sans signature, sans secret) : prouve que Prestige Pointage compile sous iOS à chaque
 # demande et à chaque modification de ios/**, lib/prestigepointage/** ou de ce workflow sur la branche.
@@ -32,6 +34,7 @@ on:
       - 'ios/**'
       - 'lib/prestigepointage/**'
       - '.github/workflows/testflight-pointage.yml'
+      - '.github/scripts/testflight_groupe.py'
   workflow_dispatch:
     inputs:
       numero_build:
@@ -39,7 +42,7 @@ on:
         required: false
         default: ''
       groupe:
-        description: "Groupe de testeurs TestFlight (vide : variable TESTFLIGHT_GROUP, sinon aucun)."
+        description: "Groupe de testeurs TestFlight, nom exact (vide : ligne groupe: du fichier de demande, sinon variable TESTFLIGHT_GROUP, sinon aucun)."
         required: false
         default: ''
       quoi_tester:
@@ -348,7 +351,7 @@ jobs:
             # Contre-vérification indépendante d'asc : jeton ES256 fait ici (PyJWT), appel direct à l'API d'Apple.
             # Seul le code HTTP est affiché.
             python3 -m venv "$RUNNER_TEMP/venv_jwt" >/dev/null 2>&1 || true
-            "$RUNNER_TEMP/venv_jwt/bin/pip" install --quiet --disable-pip-version-check pyjwt cryptography >/dev/null 2>&1 || true
+            "$RUNNER_TEMP/venv_jwt/bin/pip" install --quiet --disable-pip-version-check 'PyJWT==2.10.1' 'cryptography==46.0.3' >/dev/null 2>&1 || true
             code=$("$RUNNER_TEMP/venv_jwt/bin/python" - <<'PY' 2>/dev/null || echo "erreur"
           import os, time, urllib.request, urllib.error, jwt
           cle = open(os.environ["ASC_PRIVATE_KEY_PATH"]).read()
@@ -428,13 +431,21 @@ jobs:
           "$ASC" builds upload --app "$BUNDLE_ID" --ipa "$IPA" \
             --test-notes "$notes" --locale fr-FR --wait --output table
 
-      - name: Groupe de testeurs
-        if: inputs.groupe != '' || vars.TESTFLIGHT_GROUP != ''
+      # Groupe de testeurs (priorité : champ « groupe » de Run workflow > ligne « groupe: <nom> » du fichier de demande
+      # > variable de dépôt TESTFLIGHT_GROUP ; nom validé par le script, jamais interpolé dans une commande) ; groupe
+      # EXTERNE : soumission du build à la vérification bêta d'Apple (betaAppReviewSubmissions), sans laquelle le build
+      # n'apparaît pas dans le lien public. Sans groupe : notice (testeurs internes seulement), job vert.
+      # Jeton ES256 signé dans le script depuis la clé .p8 (PyJWT, cryptography : versions épinglées) ; jamais affiché.
+      - name: Groupe de testeurs et vérification bêta (lien public)
         env:
-          GROUPE: ${{ inputs.groupe || vars.TESTFLIGHT_GROUP }}
+          GROUPE_SAISI: ${{ inputs.groupe }}
+          GROUPE_VARIABLE: ${{ vars.TESTFLIGHT_GROUP }}
         run: |
-          "$ASC" builds add-groups --app "$BUNDLE_ID" --build-number "$NUMERO_BUILD" --version "$NOM_VERSION" \
-            --platform IOS --group "$GROUPE" --output table
+          python3 -m venv "$RUNNER_TEMP/venv_groupe"
+          "$RUNNER_TEMP/venv_groupe/bin/pip" install --quiet --disable-pip-version-check --only-binary=:all: \
+            'PyJWT==2.10.1' 'cryptography==46.0.3' \
+            || echo "::warning title=PyJWT::installation impossible : seul le cas « aucun groupe » peut aboutir."
+          "$RUNNER_TEMP/venv_groupe/bin/python" .github/scripts/testflight_groupe.py
 
       - name: Nettoyage de la clé API
         if: always()

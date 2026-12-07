@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Fond de l'icône adaptative de Prestige Pointage -->
-    <color name="launcher_icon_background">#0F766E</color>
+    <!-- Fond de l'icône adaptative de Prestige Pointage (1.5.3) : blanc, comme l'icône iOS ; la boule vert sarcelle
+         en relief est dans l'avant-plan (cercle de sécurité de 66 dp). -->
+    <color name="launcher_icon_background">#FFFFFF</color>
 </resources>

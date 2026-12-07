@@ -36,6 +36,10 @@ bouton utilisable. iPhone : envoi TestFlight avec le plus récent Xcode stable 2
 imprimé : la carte n'a pas encore été imprimée par l'administrateur. Ce code est valable dès maintenant. » ; le format
 affiché reste celui du serveur. Voir `NOTE_VERSION_1.5.2.md`.
 
+**1.5.3 :** nouvelle icône dans le style de Prestige Mobile V3 (boule vert sarcelle brillante en relief, horloge
+blanche en relief, pastille ambre cochée en haut à droite) ; iPhone : le build envoyé est ajouté au groupe externe
+TestFlight et soumis à la vérification bêta d'Apple (lien public). Voir `NOTE_VERSION_1.5.3.md`.
+
 - Identifiant : `com.dici.prestigepointage`.
 - Nom affiché : « Prestige Pointage », avec sa propre icône.
 - Elle s'installe **à côté** de Prestige Mobile sur le même terminal.

@@ -42,8 +42,9 @@ l'App Store).
 
 Facultatif, dans GitHub (**Settings** › **Secrets and variables** › **Actions** › onglet **Variables**) :
 
-- `TESTFLIGHT_GROUP` : groupe de testeurs à qui donner chaque build (variable commune aux deux applications : le
-  groupe doit alors exister dans les deux fiches) ;
+- `TESTFLIGHT_GROUP` : nom exact du groupe de testeurs à qui donner chaque build (variable commune aux deux
+  applications : le groupe doit alors exister dans les deux fiches ; sinon, ligne `groupe: <nom>` dans le fichier de
+  demande, voir « Testeurs externes et lien public ») ;
 - `IOS_BUNDLE_ID_MOBILE` : seulement si l'identifiant devait être différent de `com.dici.prestigemobile.v3` (par
   exemple s'il était déjà pris).
 
@@ -73,7 +74,9 @@ Xcode stable 27 ou plus (repli sur 26 avec un avertissement, comme pour Prestige
    l'application auprès d'Apple, archive `-scheme mobile -configuration Release-mobile` **sans signature**, export de
    l'IPA signé par la signature dans le nuage d'Apple (`-allowProvisioningUpdates` avec la clé API : aucun certificat
    ni profil à gérer, aucun certificat créé sur la machine GitHub), envoi avec `asc` (version épinglée, empreinte
-   SHA-256 vérifiée) et les notes « Quoi tester » en français, groupe de testeurs si `TESTFLIGHT_GROUP` existe.
+   SHA-256 vérifiée) et les notes « Quoi tester » en français ; puis, si un groupe est donné, ajout du build au groupe et,
+   pour un groupe **externe**, soumission à la vérification bêta d'Apple ; sans groupe : notice « testeurs internes
+   seulement ».
 
 Numéro de build : `<N>.<numéro de l'envoi>` (par exemple `61.3`), toujours différent comme l'exige Apple ; version
 affichée : `X.Y.Z` (par exemple `5.8.1`). Compter 20 à 40 minutes jusqu'à « Prête à tester » dans App Store Connect ›
@@ -90,7 +93,28 @@ Comme pour Prestige Pointage : testeurs internes (membres de l'équipe App Store
 externes (par e-mail ou lien public, court examen bêta d'Apple à la première build : renseigner « Informations de
 test » et expliquer que l'application se connecte au serveur Prestige de l'officine sur son réseau local).
 
-Sur l'iPhone : installer **TestFlight**, accepter l'invitation, **Installer**. Au premier accès au serveur, iOS demande
+### Testeurs externes et lien public
+
+Même fonctionnement que Prestige Pointage (`docs/prestigepointage/IOS_TESTFLIGHT.md`, même section, même script
+`.github/scripts/testflight_groupe.py`) : un build n'apparaît dans le **lien public** qu'une fois **ajouté au groupe
+externe ET approuvé par la vérification bêta d'Apple**.
+
+Une fois, dans App Store Connect (Prestige Mobile V3 › **TestFlight**) : **Testeurs externes** › **+** (créer le
+groupe, ajouter les testeurs et/ou activer le lien public), puis **Informations de test** : description bêta, e-mail
+de commentaires, coordonnées (prénom, nom, téléphone, e-mail), compte de démonstration si l'application exige une
+connexion.
+
+Nom exact du groupe, par priorité : champ **groupe** de **Run workflow** ; ligne facultative `groupe: <nom>` dans
+`ios/DEMANDE_TESTFLIGHT_MOBILE` (sous la version) ; variable de dépôt `TESTFLIGHT_GROUP`. Nom accepté : lettres,
+chiffres, espaces et tirets, 1 à 64 caractères. L'étape « Groupe de testeurs et vérification bêta (lien public) »
+ajoute le build au groupe puis, pour un groupe externe, le soumet à la vérification bêta (`betaAppReviewSubmissions`)
+avec des messages clairs : soumis / déjà soumis (job vert), « Informations de test manquantes » ou « Groupe
+introuvable » (erreur) ; sans groupe : notice « testeurs internes seulement ; définissez la variable de dépôt
+TESTFLIGHT_GROUP (nom exact du groupe externe) pour le lien public », job vert.
+
+### Sur l'iPhone
+
+Installer **TestFlight**, accepter l'invitation (ou ouvrir le lien public), **Installer**. Au premier accès au serveur, iOS demande
 l'autorisation **« réseau local »** : répondre **Autoriser** (sinon le serveur de l'officine est injoignable).
 
 ## Ce qui change sur iPhone
