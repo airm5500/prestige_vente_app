@@ -179,6 +179,11 @@ void main() {
     expect(s, contains("'/betaAppReviewSubmissions'"));
     expect(s, contains("'/builds/%s/betaAppReviewSubmission'"));
     expect(s, contains('isInternalGroup'));
+    // Même nom pour un groupe interne et un groupe externe (« DICI », run 47911919151 : ajout refusé, HTTP 422
+    // « Cannot add internal group to a build ») : le groupe EXTERNE est choisi ; groupe interne seul : notice.
+    expect(s, contains("externes = [x for x in g if not x['attributes'].get('isInternalGroup')]"));
+    expect(s, contains('groupe = (externes or g)[0]'));
+    expect(s, contains("elif interne and e.code == 422 and 'internal' in e.texte().lower():"));
     for (final m in [
       'Groupe introuvable',
       'Informations de test manquantes',

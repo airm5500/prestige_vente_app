@@ -231,7 +231,14 @@ def main():
                    'Corrigez le nom (exactement comme dans App Store Connect › TestFlight) ou créez le groupe.'
                    % (nom, bundle, noms))
         return 1
-    groupe = g[0]
+    if len(g) > 1:
+        print('%d groupes portent ce nom : %s.' % (len(g), ', '.join(
+            '%s (%s)' % (x['attributes'].get('name'), 'interne' if x['attributes'].get('isInternalGroup') else 'externe')
+            for x in g)))
+    # Même nom pour un groupe interne et un groupe externe (cas réel du groupe « DICI ») : le groupe EXTERNE est
+    # choisi, c'est lui qui porte le lien public.
+    externes = [x for x in g if not x['attributes'].get('isInternalGroup')]
+    groupe = (externes or g)[0]
     interne = bool(groupe['attributes'].get('isInternalGroup'))
     lien = bool(groupe['attributes'].get('publicLinkEnabled'))
     print('Groupe trouvé : %s, %s%s.' % (groupe['attributes'].get('name'), 'interne' if interne else 'EXTERNE',
@@ -254,6 +261,13 @@ def main():
     except ErreurApi as e:
         if e.code == 409 and 'already' in e.texte().lower():
             print('Build déjà dans le groupe.')
+        elif interne and e.code == 422 and 'internal' in e.texte().lower():
+            # Groupe interne à distribution automatique : il reçoit déjà tous les builds (Apple refuse l'ajout).
+            annotation('notice', 'Groupe TestFlight', 'groupe INTERNE « %s » : il reçoit automatiquement chaque build '
+                       '(Apple refuse l\'ajout manuel) ; aucun groupe externe de ce nom, donc pas de lien public.'
+                       % groupe['attributes'].get('name'))
+            resume('TestFlight : %s (%s) — groupe interne « %s » (distribution automatique).' % (version, numero, nom))
+            return 0
         else:
             annotation('error', 'Ajout au groupe refusé', 'HTTP %s : %s' % (e.code, e.texte()))
             return 1

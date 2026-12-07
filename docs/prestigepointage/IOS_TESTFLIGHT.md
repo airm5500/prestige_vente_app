@@ -152,6 +152,9 @@ appels directs à l'API App Store Connect (jeton ES256 signé depuis la clé `.p
 - « Informations de test manquantes » (erreur) : remplir les champs listés dans **TestFlight** › **Informations de
   test**, puis relancer l'envoi ;
 - « Groupe introuvable » (erreur, avec la liste des groupes existants) : corriger le nom ;
+- un groupe interne et un groupe externe portent le même nom (cas de « DICI ») : le groupe **externe** est choisi
+  (c'est lui qui a le lien public) ; groupe interne seul : notice (un groupe interne reçoit automatiquement chaque
+  build, Apple refuse l'ajout manuel : « Cannot add internal group to a build ») ;
 - aucun groupe donné : notice « build disponible pour les testeurs internes seulement ; définissez la variable de
   dépôt TESTFLIGHT_GROUP (nom exact du groupe externe) pour le lien public » (ou la ligne `groupe:`), job vert.
 
