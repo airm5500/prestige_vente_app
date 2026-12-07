@@ -1,6 +1,7 @@
 1.5.3+13
 groupe: DICI
 # 2026-12-07 : 1.5.3+13 — nouvelle icône (style Prestige Mobile V3) ; ajout au groupe externe DICI et soumission à la vérification bêta d'Apple (lien public)
+# 2026-12-07 : nouvel envoi 1.5.3+13 (build 13.10 envoyé mais « DICI » pris pour le groupe interne du même nom : groupe externe choisi désormais)
 # 1.5.2+12
 # 2026-12-05 : 1.5.2+12 — mention « Badge pas encore imprimé » sous le code du badge (demande 79)
 # 2026-12-05 : nouvel envoi 1.5.2+12, archive sans signature (limite des certificats Apple atteinte au 1er envoi)
