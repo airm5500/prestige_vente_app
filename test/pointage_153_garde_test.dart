@@ -36,6 +36,18 @@ void main() {
     expect(_lire('ios/DEMANDE_TESTFLIGHT_MOBILE').split('\n').first.trim(), '5.8.1+61', reason: 'demande Mobile non modifiée');
   });
 
+  test('demande TestFlight : 1.5.3+13 en 1re ligne, groupe externe DICI, historique gardé', () {
+    final demande = _lire('ios/DEMANDE_TESTFLIGHT_POINTAGE').split('\n');
+    expect(demande.first.trim(), '1.5.3+13', reason: 'le workflow compare la 1re ligne à la version');
+    expect(demande[1].trim(), 'groupe: DICI', reason: 'ajout au groupe externe et soumission à la vérification bêta');
+    expect(RegExp(r'^groupe:\s*(.*)$', multiLine: true, caseSensitive: false).allMatches(demande.join('\n')), hasLength(1));
+    final historique = demande.skip(2).join('\n');
+    expect(historique, contains('# 2026-12-07 : 1.5.3+13'));
+    expect(historique, contains('# 1.5.2+12'));
+    expect(historique, contains('# 2026-12-05 : 1.5.2+12'));
+    expect(historique, contains('# 1.5.1+11'));
+  });
+
   test('icône iOS AppIconPointage : PNG 1024 × 1024 RGB sans alpha, opaque, fond blanc, boule sarcelle', () {
     const dossier = 'ios/Runner/Assets.xcassets/AppIconPointage.appiconset';
     expect(_lire('$dossier/Contents.json'), contains('"filename" : "Icon-Pointage-1024.png"'));
