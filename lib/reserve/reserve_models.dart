@@ -21,6 +21,14 @@ enum SensReserve {
   /// Lecture d'une catégorie serveur : comme le serveur (normaliserCategorie), tout ce qui n'est pas RESERVE est RAYON.
   static SensReserve depuisCategorie(Object? categorie) => txt(categorie).toUpperCase() == 'RESERVE' ? versReserve : versRayon;
 
+  /// 5.11.0 : sens ANNONCÉ par le serveur (`str_CATEGORIE` exactement RESERVE ou RAYON, casse et espaces ignorés) ;
+  /// null si la catégorie est absente ou inconnue (le libellé neutre « Traiter » est alors gardé).
+  static SensReserve? declare(Object? categorie) => switch (txt(categorie).trim().toUpperCase()) {
+        'RESERVE' => versReserve,
+        'RAYON' => versRayon,
+        _ => null,
+      };
+
   /// Sens affiché partout.
   String get fleche => this == versReserve ? 'Rayon → Réserve' : 'Réserve → Rayon';
 
@@ -191,6 +199,10 @@ class EnteteSuggestion {
   final String observationControle;
   final bool controlee;
 
+  /// 5.11.0 : sens lu tel quel dans `str_CATEGORIE` (null : absent ou inconnu) ; [sens] garde la lecture du serveur
+  /// (tout ce qui n'est pas RESERVE est RAYON) pour le mouvement, [sensDeclare] décide seulement des libellés.
+  final SensReserve? sensDeclare;
+
   const EnteteSuggestion({
     required this.id,
     required this.ref,
@@ -209,6 +221,7 @@ class EnteteSuggestion {
     this.dateControle = '',
     this.observationControle = '',
     this.controlee = false,
+    this.sensDeclare,
   });
 
   factory EnteteSuggestion.fromJson(Map<String, dynamic> j) => EnteteSuggestion(
@@ -230,6 +243,7 @@ class EnteteSuggestion {
         observationControle: txt(j['str_OBSERVATION_CONTROLE']),
         // Comme le serveur (bl_CONTROLEE = dt_CONTROLE non nul) ; une date seule suffit (champ absent).
         controlee: booleen(j['bl_CONTROLEE']) || txt(j['dt_CONTROLE']).isNotEmpty,
+        sensDeclare: SensReserve.declare(j['str_CATEGORIE']),
       );
 
   /// Encore à traiter (A_TRAITER ou EN_COURS).

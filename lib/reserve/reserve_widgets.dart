@@ -190,6 +190,147 @@ class _QuantiteDialogState extends State<_QuantiteDialog> {
       );
 }
 
+/// 5.11.0 : réponse de la fenêtre de collecte d'une ligne.
+sealed class SaisieCollecte {
+  const SaisieCollecte();
+}
+
+/// Quantité validée (Entrée du clavier, « Suivant » ou bouton « Valider »).
+class QuantiteCollectee extends SaisieCollecte {
+  final int quantite;
+  const QuantiteCollectee(this.quantite);
+}
+
+/// « Passer » : produit laissé de côté pour l'instant (quantité inchangée).
+class ProduitPasse extends SaisieCollecte {
+  const ProduitPasse();
+}
+
+/// Code scanné à la douchette dans le champ quantité : aller à ce produit.
+class CodeScanne extends SaisieCollecte {
+  final String code;
+  const CodeScanne(this.code);
+}
+
+/// 5.11.0 : collecte au terminal d'une ligne de suggestion : grand champ numérique (quantité proposée sélectionnée :
+/// Entrée la confirme, une frappe la remplace), « Produit 3 / 12 », emplacement d'où partent les boîtes, grands
+/// boutons « Passer » et « Valider ». Un CIP / EAN scanné à la douchette dans le champ amène sur ce produit.
+/// null : « Arrêter » (ou fenêtre fermée).
+Future<SaisieCollecte?> demanderQuantiteCollecte(
+  BuildContext context, {
+  required LigneSuggestion ligne,
+  required SensReserve sens,
+  required int rang,
+  required int total,
+  int? initiale,
+}) =>
+    showDialog<SaisieCollecte>(
+      context: context,
+      builder: (_) => _CollecteDialog(ligne: ligne, sens: sens, rang: rang, total: total, initiale: initiale),
+    );
+
+class _CollecteDialog extends StatefulWidget {
+  final LigneSuggestion ligne;
+  final SensReserve sens;
+  final int rang;
+  final int total;
+  final int? initiale;
+  const _CollecteDialog({required this.ligne, required this.sens, required this.rang, required this.total, this.initiale});
+
+  @override
+  State<_CollecteDialog> createState() => _CollecteDialogState();
+}
+
+class _CollecteDialogState extends State<_CollecteDialog> {
+  late final TextEditingController _c = TextEditingController(text: widget.initiale == null ? '' : '${widget.initiale}')
+    ..selection = TextSelection(baseOffset: 0, extentOffset: widget.initiale == null ? 0 : '${widget.initiale}'.length);
+  String? _erreur;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _valider() {
+    if (ressembleCode(_c.text)) {
+      Navigator.of(context).pop(CodeScanne(_c.text.trim()));
+      return;
+    }
+    final l = widget.ligne;
+    final e = validerQuantite(_c.text, disponible: l.disponible(widget.sens), sens: widget.sens);
+    if (e != null) {
+      setState(() => _erreur = e);
+      _c.selection = TextSelection(baseOffset: 0, extentOffset: _c.text.length);
+      return;
+    }
+    Navigator.of(context).pop(QuantiteCollectee(lireQuantite(_c.text)!));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.ligne;
+    final source = widget.sens == SensReserve.versRayon ? l.emplacementReserve : l.emplacementRayon;
+    final lieu = texteEmplacement(widget.sens == SensReserve.versRayon ? 'Réserve' : 'Rayon', source);
+    return AlertDialog(
+      key: const ValueKey('reserve-collecte'),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Produit ${widget.rang} / ${widget.total}',
+            key: const ValueKey('reserve-collecte-rang'), style: const TextStyle(fontSize: 13, color: Pal.muted, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 2),
+        Text(l.nom.isEmpty ? 'Produit' : l.nom, maxLines: 2, overflow: TextOverflow.ellipsis),
+      ]),
+      content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('CIP ${l.cip} · proposé ${l.qteProposee}', style: const TextStyle(color: Pal.muted, fontSize: 13)),
+        const SizedBox(height: 4),
+        Text('Stock ${widget.sens.source} disponible : ${l.disponible(widget.sens)}', style: const TextStyle(color: Pal.muted)),
+        if (lieu != null) ...[
+          const SizedBox(height: 4),
+          Text(lieu, style: const TextStyle(fontWeight: FontWeight.w700, color: Pal.ink)),
+        ],
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('reserve-quantite'),
+          controller: _c,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.next,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Pal.ink),
+          // Chiffres seulement à la main ; un code scanné (DataMatrix compris) peut contenir autre chose.
+          inputFormatters: [LengthLimitingTextInputFormatter(80)],
+          decoration: InputDecoration(labelText: 'Quantité (boîtes)', errorText: _erreur, errorMaxLines: 3, border: const OutlineInputBorder()),
+          onSubmitted: (_) => _valider(),
+          onEditingComplete: () {},
+        ),
+      ])),
+      // Trois actions séparées : sur un écran étroit (Sunmi 360 dp, texte agrandi), elles passent les unes sous les
+      // autres au lieu de déborder.
+      actionsOverflowAlignment: OverflowBarAlignment.end,
+      actionsOverflowButtonSpacing: 6,
+      actions: [
+        TextButton(
+            key: const ValueKey('reserve-collecte-arreter'),
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Arrêter')),
+        OutlinedButton(
+            key: const ValueKey('reserve-collecte-passer'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(64, 48)),
+            onPressed: () => Navigator.of(context).pop(const ProduitPasse()),
+            child: const Text('Passer')),
+        ElevatedButton(
+            key: const ValueKey('reserve-collecte-valider'),
+            style: navyButton.copyWith(minimumSize: const WidgetStatePropertyAll(Size(88, 48))),
+            onPressed: _valider,
+            child: const Text('Valider')),
+      ],
+    );
+  }
+}
+
 /// Bandeau d'aide rappelant le sens du mouvement.
 class BandeauSens extends StatelessWidget {
   final SensReserve sens;

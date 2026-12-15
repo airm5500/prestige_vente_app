@@ -3,11 +3,21 @@
 // suggestion » : ouverture (verrou de 20 min), quantités ligne par ligne (aucun stock ne bouge), puis « Traiter »
 // après confirmation explicite (le stock est réellement déplacé), compte rendu des lignes déplacées / refusées,
 // « Réessayer » des échecs, et libération du verrou en quittant l'écran.
+// 5.11.0 (retour du pharmacien du 15/12) : collecte au terminal. Après une quantité (Entrée du clavier ou de la
+// douchette, « Suivant », « Valider »), la fenêtre passe d'elle-même au produit suivant non saisi, amené à l'écran ;
+// un CIP / EAN scanné (dans la fenêtre ou dans « Aller au produit ») ouvre ce produit ; « Saisis n / total » au-dessus
+// du bouton. Le bouton « Traiter » devient « Valider la sortie » (Réserve → Rayon, catégorie RAYON) ou « Valider
+// l'entrée » (Rayon → Réserve, catégorie RESERVE), confirmation et compte rendu assortis ; « Traiter » si la catégorie
+// envoyée par le serveur est absente ou inconnue. Aucune quantité ni aucun code n'est journalisé.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/reserve/reserve_api.dart';
 import 'package:prestige_vente_app/reserve/reserve_models.dart';
+import 'package:prestige_vente_app/reserve/reserve_pointage.dart' show indexDuCodeCip;
 import 'package:prestige_vente_app/reserve/reserve_regles.dart';
 import 'package:prestige_vente_app/reserve/reserve_widgets.dart';
+import 'package:prestige_vente_app/serveur/choix_produit.dart';
 import 'package:prestige_vente_app/serveur/client_prestige.dart';
 import 'package:prestige_vente_app/serveur/erreur_vue.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
@@ -16,7 +26,10 @@ import 'package:prestige_vente_app/widgets/responsive.dart';
 class ReserveTraitementScreen extends StatefulWidget {
   final String suggestionId;
   final ReserveApi api;
-  const ReserveTraitementScreen({super.key, required this.suggestionId, required this.api});
+
+  /// 5.11.0 : scanner de l'appareil photo (« Aller au produit ») ; défaut : celui de l'application.
+  final ScanCode? scanner;
+  const ReserveTraitementScreen({super.key, required this.suggestionId, required this.api, this.scanner});
 
   @override
   State<ReserveTraitementScreen> createState() => _ReserveTraitementScreenState();
@@ -38,6 +51,17 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
   bool _verrouPris = false;
 
   ReserveApi get _api => widget.api;
+
+  /// 5.11.0 : lignes dont la quantité a été saisie sur cet écran (collecte au terminal ; mémoire de l'écran
+  /// seulement, rien n'est écrit sur l'appareil ; les quantités, elles, sont enregistrées dans Prestige).
+  final _saisies = <String>{};
+
+  /// Une collecte (suite de fenêtres de quantité) est en cours.
+  bool _collecte = false;
+
+  final _cartes = <String, GlobalKey>{};
+
+  GlobalKey _cle(String detailId) => _cartes.putIfAbsent(detailId, () => GlobalKey(debugLabel: 'reserve-ligne-$detailId'));
 
   @override
   void initState() {
@@ -84,30 +108,120 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
   }
 
   SensReserve get _sens => _s?.entete.sens ?? SensReserve.versRayon;
+
+  /// 5.11.0 : sens annoncé par le serveur, pour les libellés (null : « Traiter »).
+  SensReserve? get _sensDeclare => _s?.entete.sensDeclare ?? _compteRendu?.entete.sensDeclare;
   bool get _modifiable => _s?.modifiable == true && _compteRendu == null;
 
-  Future<void> _changerQuantite(LigneSuggestion l) async {
-    if (!_modifiable || !l.modifiable || _occupe) return;
-    final q = await demanderQuantite(
-      context,
-      produit: l.nom,
-      sens: _sens,
-      disponible: l.disponible(_sens),
-      initiale: l.qteATraiter > 0 ? l.qteATraiter : null,
-      aide: l.formule,
-    );
-    if (q == null || !mounted || q == l.qteRetenue) return;
+  Future<void> _changerQuantite(LigneSuggestion l) => _collecter(l);
+
+  void _dire(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 3)));
+  }
+
+  /// Amène la ligne à l'écran (liste entière construite : défilement direct).
+  Future<void> _montrer(String detailId) async {
+    final ctx = _cartes[detailId]?.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    await Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 150), alignment: 0.2);
+  }
+
+  /// 5.11.0 : collecte au terminal à partir de [depart] (null : premier produit non saisi). Chaque quantité validée
+  /// est enregistrée (aucun stock ne bouge), puis la fenêtre du produit suivant non saisi s'ouvre ; « Passer » va au
+  /// suivant sans rien changer ; un code scanné ouvre son produit ; « Arrêter », un refus ou une panne arrêtent.
+  Future<void> _collecter([LigneSuggestion? depart]) async {
+    if (!_modifiable || _occupe || _collecte) return;
+    var l = depart ?? prochaineACollecter(_s!.lignes, _saisies);
+    if (l == null) {
+      _dire(TextesValidation.collecteTerminee(_sensDeclare));
+      return;
+    }
+    setState(() => _collecte = true);
+    try {
+      while (mounted && l != null) {
+        final s = _s;
+        if (s == null || !_modifiable || !l.modifiable) return;
+        final ligne = l;
+        await _montrer(ligne.detailId);
+        if (!mounted) return;
+        final aCollecter = lignesACollecter(s.lignes);
+        final rang = aCollecter.indexWhere((x) => x.detailId == ligne.detailId) + 1;
+        final r = await demanderQuantiteCollecte(
+          context,
+          ligne: ligne,
+          sens: _sens,
+          rang: rang <= 0 ? 1 : rang,
+          total: aCollecter.length,
+          initiale: ligne.qteATraiter > 0 ? ligne.qteATraiter : null,
+        );
+        if (r == null || !mounted) return;
+        switch (r) {
+          case CodeScanne(:final code):
+            final i = indexDuCodeCip(code, [for (final x in aCollecter) x.cip]);
+            if (i == null) {
+              _dire(TextesValidation.horsSuggestion(code.length > 20 ? '${code.substring(0, 20)}…' : code));
+            } else {
+              l = aCollecter[i];
+            }
+            continue;
+          case ProduitPasse():
+            break;
+          case QuantiteCollectee(:final quantite):
+            if (!await _enregistrer(ligne, quantite)) return;
+        }
+        if (!mounted || _s == null) return;
+        l = prochaineACollecter(_s!.lignes, _saisies, apres: ligne.detailId);
+        if (l == null) _dire(TextesValidation.collecteTerminee(_sensDeclare));
+      }
+    } finally {
+      if (mounted) setState(() => _collecte = false);
+    }
+  }
+
+  /// Enregistre la quantité d'une ligne (PUT, aucun stock ne bouge) ; true si c'est fait (ou déjà la bonne).
+  Future<bool> _enregistrer(LigneSuggestion l, int q) async {
+    if (q == l.qteRetenue) {
+      setState(() => _saisies.add(l.detailId));
+      return true;
+    }
     setState(() => _occupe = true);
     try {
       final retenue = await _api.majQuantite(l.detailId, q);
-      if (!mounted) return;
+      if (!mounted) return false;
       final s = _s!;
-      setState(() => _s = s.avecLignes([for (final x in s.lignes) x.detailId == l.detailId ? x.avecQuantite(retenue) : x]));
+      setState(() {
+        _s = s.avecLignes([for (final x in s.lignes) x.detailId == l.detailId ? x.avecQuantite(retenue) : x]);
+        _saisies.add(l.detailId);
+      });
+      return true;
     } catch (e) {
       await _apresErreurEcriture(e);
+      return false;
     } finally {
       if (mounted) setState(() => _occupe = false);
     }
+  }
+
+  /// Code scanné à l'appareil photo (bouton de l'en-tête) : ouvre la saisie de ce produit.
+  void allerAuCode(String brut) {
+    final t = brut.trim();
+    if (t.isEmpty || _s == null || !_modifiable) return;
+    final a = lignesACollecter(_s!.lignes);
+    final i = indexDuCodeCip(t, [for (final x in a) x.cip]);
+    if (i == null) {
+      _dire(TextesValidation.horsSuggestion(t.length > 20 ? '${t.substring(0, 20)}…' : t));
+      return;
+    }
+    _collecter(a[i]);
+  }
+
+  Future<void> _scanner() async {
+    final code = await (widget.scanner ?? scannerCodeParDefaut)(context);
+    if (!mounted || code == null) return;
+    allerAuCode(code);
   }
 
   Future<void> _retirer(LigneSuggestion l) async {
@@ -152,11 +266,13 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
         return;
       }
       final depassent = lignesAuDelaDuStock(s.lignes, _sens);
+      final p = progressionCollecte(s.lignes, _saisies);
+      final sd = s.entete.sensDeclare;
       setState(() => _confirmation = true);
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Déplacer le stock ?'),
+          title: Text(TextesValidation.titreConfirmation(sd)),
           content: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             SensBadge(_sens),
@@ -164,6 +280,12 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
             Text('${r.boites} boîte(s) de ${r.lignes} produit(s) vont passer du stock ${_sens.source} au stock ${_sens.destination}.'),
             const SizedBox(height: 8),
             const Text('Le stock Prestige est modifié immédiatement. Préparez physiquement les boîtes.', style: TextStyle(fontWeight: FontWeight.w600)),
+            // 5.11.0 : collecte commencée mais incomplète : les produits non saisis partent avec la quantité proposée.
+            if (p.saisis > 0 && p.saisis < p.total) ...[
+              const SizedBox(height: 8),
+              Text(TextesValidation.nonSaisis(p.total - p.saisis),
+                  key: const ValueKey('reserve-confirmer-non-saisis'), style: const TextStyle(color: Color(0xFF8A5300))),
+            ],
             if (depassent.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text('${depassent.length} ligne(s) dépassent le stock ${_sens.source} actuel : Prestige les refusera.',
@@ -172,7 +294,11 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
           ])),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-            ElevatedButton(key: const ValueKey('reserve-confirmer-traiter'), style: amberButton, onPressed: () => Navigator.pop(ctx, true), child: const Text('Oui, déplacer')),
+            ElevatedButton(
+                key: const ValueKey('reserve-confirmer-traiter'),
+                style: amberButton,
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(TextesValidation.oui(sd))),
           ],
         ),
       );
@@ -221,7 +347,7 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
     } else if (s == null) {
       corps = const Center(child: CircularProgressIndicator());
     } else if (_compteRendu != null) {
-      corps = _VueCompteRendu(compteRendu: _compteRendu!);
+      corps = _VueCompteRendu(compteRendu: _compteRendu!, sensDeclare: _sensDeclare);
     } else {
       corps = _lignes(s);
     }
@@ -236,6 +362,13 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
                 ? null
                 : '${e.sens.fleche} · ${e.origine.libelle} · ${StatutSuggestion.libelle(_compteRendu?.entete.statut ?? e.statut)}',
             actions: [
+              // 5.11.0 : scanner un produit de la suggestion pour saisir sa quantité.
+              if (_compteRendu == null && _modifiable)
+                IconButton(
+                    key: const ValueKey('reserve-scanner'),
+                    tooltip: 'Scanner un produit',
+                    onPressed: _occupe || _collecte ? null : _scanner,
+                    icon: const Icon(Icons.qr_code_scanner, color: Colors.white)),
               if (_compteRendu == null)
                 IconButton(tooltip: 'Relire', onPressed: _chargement || _occupe ? null : _ouvrir, icon: const Icon(Icons.refresh, color: Colors.white)),
             ],
@@ -310,10 +443,13 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
       EtatLigne.modifiee => (const Color(0xFF1F4F8F), const Color(0xFFE3ECF7)),
       _ => (const Color(0xFF3D4B60), const Color(0xFFE6EBF2)),
     };
+    final saisie = _saisies.contains(l.detailId) && l.modifiable;
     return Padding(
+      key: _cle(l.detailId),
       padding: const EdgeInsets.only(bottom: 8),
       child: SoftCard(
         highlighted: false,
+        band: saisie ? Pal.green : null,
         padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
@@ -330,6 +466,7 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
               const SizedBox(height: 4),
               Wrap(spacing: 6, runSpacing: 4, children: [
                 StatusBadge(EtatLigne.libelle(l.etat), fg: fg, bg: bg),
+                if (saisie) const StatusBadge('Saisie', fg: Color(0xFF0B6B45), bg: Color(0xFFDCF5E7)),
                 if (l.etat == EtatLigne.echec && (l.codeEchec.isNotEmpty || l.motifLigne.isNotEmpty))
                   Text(l.motifLigne.isNotEmpty ? l.motifLigne : libelleCodeEchec(l.codeEchec, _sens),
                       style: const TextStyle(fontSize: 12, color: Color(0xFF9B1C1C))),
@@ -382,13 +519,42 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
       return const SizedBox.shrink();
     } else {
       final r = resumeTraitement(s.lignes);
-      bouton = ElevatedButton.icon(
+      final p = progressionCollecte(s.lignes, _saisies);
+      final valider = ElevatedButton.icon(
         key: const ValueKey('reserve-traiter'),
         style: amberButton,
-        onPressed: _occupe || r.lignes == 0 ? null : _traiter,
-        icon: const Icon(Icons.local_shipping_outlined),
-        label: Text(r.lignes == 0 ? 'Rien à déplacer' : 'Traiter : ${r.lignes} ligne(s), ${r.boites} boîte(s)'),
+        onPressed: _occupe || _collecte || r.lignes == 0 ? null : _traiter,
+        icon: Icon(_sensDeclare == null ? Icons.local_shipping_outlined : Icons.task_alt),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(r.lignes == 0 ? 'Rien à déplacer' : TextesValidation.bouton(_sensDeclare, r.lignes, r.boites)),
+        ),
       );
+      final fini = p.saisis >= p.total;
+      bouton = Row(children: [
+        // 5.11.0 : collecte au terminal : « 0 / 12 » (premier produit non saisi), à côté de la validation.
+        if (p.total > 0) ...[
+          Tooltip(
+            message: fini ? 'Quantités saisies' : (p.saisis == 0 ? 'Saisir les quantités' : 'Continuer la saisie'),
+            child: OutlinedButton.icon(
+              key: const ValueKey('reserve-collecte-commencer'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(96, 50),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                foregroundColor: fini ? Pal.green : Pal.navy,
+                side: BorderSide(color: fini ? Pal.green : Pal.navy, width: 1.5),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: _occupe || _collecte || fini ? null : () => _collecter(),
+              icon: Icon(fini ? Icons.check_circle : Icons.playlist_add_check),
+              label: Text(TextesValidation.compteur(p.saisis, p.total),
+                  key: const ValueKey('reserve-collecte-progression'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Expanded(child: valider),
+      ]);
     }
     return BottomBarWidth(
       child: SafeArea(
@@ -402,7 +568,8 @@ class _ReserveTraitementScreenState extends State<ReserveTraitementScreen> {
 /// Compte rendu du traitement : lignes déplacées et lignes refusées avec la raison.
 class _VueCompteRendu extends StatelessWidget {
   final CompteRendu compteRendu;
-  const _VueCompteRendu({required this.compteRendu});
+  final SensReserve? sensDeclare;
+  const _VueCompteRendu({required this.compteRendu, this.sensDeclare});
 
   @override
   Widget build(BuildContext context) {
@@ -415,7 +582,7 @@ class _VueCompteRendu extends StatelessWidget {
         SoftCard(
           band: c.totalEchoue > 0 ? const Color(0xFFB91C1C) : Pal.green,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(c.totalEchoue > 0 ? 'Traitement partiel' : 'Traitement terminé',
+            Text(TextesValidation.titreCompteRendu(sensDeclare, partiel: c.totalEchoue > 0),
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Pal.ink)),
             const SizedBox(height: 4),
             Text(syntheseCompteRendu(c), style: const TextStyle(color: Pal.muted)),

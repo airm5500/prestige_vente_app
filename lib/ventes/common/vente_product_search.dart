@@ -227,12 +227,32 @@ class VenteProductSearchState extends State<VenteProductSearch> {
     }
   }
 
+  /// 5.11.0 : la saisie du champ a changé depuis le départ de la recherche [q] (texte TAPÉ, pas un scan) : sa réponse
+  /// est périmée. Avant, le texte tapé pendant une recherche en cours était abandonné (« DOL » partait après la pause
+  /// de frappe, « DOLIPRANE 1000 » tapé ensuite n'était jamais cherché) et la liste de « DOL » (50 premiers produits
+  /// par ordre alphabétique) s'ouvrait : le produit voulu « n'y figurait pas ». Comme la recherche des autres menus
+  /// (PagedProductSearch), c'est toujours la DERNIÈRE saisie qui est cherchée et affichée.
+  bool _perimee(String q) => mounted && VenteInput.cleanQuery(_ctrl.text) != q;
+
+  /// Relance la recherche sur la saisie actuelle (après une réponse périmée), sauf si la frappe continue (le délai de
+  /// frappe la lancera) ou si le champ a été vidé.
+  void _relancerSaisie() {
+    if (!mounted || _quick || _popupOpen || (_debounce?.isActive ?? false)) return;
+    final t = VenteInput.cleanQuery(_ctrl.text);
+    if (t.isEmpty) return;
+    scheduleMicrotask(() {
+      if (mounted && !_searching && !_popupOpen && VenteInput.cleanQuery(_ctrl.text) == t) _submit(t, scan: false);
+    });
+  }
+
   Future<void> _search(String q, {required bool scan}) async {
     if (q.length < VenteInput.minQueryLength) {
       if (scan) _ctrl.clear();
       setState(() => _hint = 'Saisissez au moins ${VenteInput.minQueryLength} caractères');
       return;
     }
+    // Recherche lancée par la frappe (pas par la douchette / le scan rapide) : sa réponse peut être dépassée.
+    final tape = !scan;
     setState(() {
       _searching = true;
       _loading = true;
@@ -240,12 +260,13 @@ class VenteProductSearchState extends State<VenteProductSearch> {
     });
     try {
       if (widget.pageSearch != null) {
-        await _searchPaged(q, scan: scan || ProductLookup.looksLikeCode(q));
+        await _searchPaged(q, scan: scan || ProductLookup.looksLikeCode(q), tape: tape);
         return;
       }
       final r = await widget.search(q);
       if (!mounted) return;
       setState(() => _loading = false);
+      if (tape && _perimee(q)) return;
       switch (r) {
         case VenteOk(:final value):
           await _handleResults(q, value, scan: scan);
@@ -262,7 +283,11 @@ class VenteProductSearchState extends State<VenteProductSearch> {
           _loading = false;
         });
         requestFocus();
-        if (!_draining && _pendingScans.isNotEmpty) scheduleMicrotask(_drainScans);
+        if (!_draining && _pendingScans.isNotEmpty) {
+          scheduleMicrotask(_drainScans);
+        } else if (tape && _perimee(q)) {
+          _relancerSaisie();
+        }
       }
     }
   }
@@ -270,7 +295,7 @@ class VenteProductSearchState extends State<VenteProductSearch> {
   bool _visible(ProductSearchResult p) => widget.visible?.call(p) ?? true;
 
   /// Recherche avec le total du serveur : code → produit exact ; texte → liste par pages.
-  Future<void> _searchPaged(String q, {required bool scan}) async {
+  Future<void> _searchPaged(String q, {required bool scan, bool tape = false}) async {
     final search = widget.pageSearch!;
     if (scan) {
       // 4.9.0 : étiquette GS1, lecture de l'officine active : verdict du serveur (périmé, lot) avant le produit ; le
@@ -281,6 +306,10 @@ class VenteProductSearchState extends State<VenteProductSearch> {
       if (Gs1Vente.ressembleGs1(q)) {
         final v = await Gs1Vente.instance.verdict(q);
         if (!mounted) return;
+        if (tape && _perimee(q)) {
+          setState(() => _loading = false);
+          return;
+        }
         if (v is Gs1Refus) {
           setState(() => _loading = false);
           _ctrl.clear();
@@ -295,6 +324,7 @@ class VenteProductSearchState extends State<VenteProductSearch> {
       final r = await ProductLookup.byCode(code, search);
       if (!mounted) return;
       setState(() => _loading = false);
+      if (tape && _perimee(q)) return;
       if (r is! VenteOk<CodeLookup>) {
         _ctrl.clear();
         showVenteSnack(context, 'Recherche impossible : ${venteMessage(r.message)}', error: true, onRetry: () => _submit(q, scan: true));
@@ -324,6 +354,7 @@ class VenteProductSearchState extends State<VenteProductSearch> {
     final ok = await pager.loadMore();
     if (!mounted) return;
     setState(() => _loading = false);
+    if (tape && _perimee(q)) return;
     if (!ok) {
       showVenteSnack(context, 'Recherche impossible : ${venteMessage(pager.error)}', error: true, onRetry: () => _submit(q, scan: false));
       return;
@@ -461,6 +492,11 @@ class VenteProductSearchState extends State<VenteProductSearch> {
                 enabled: widget.enabled,
                 onChanged: _onChanged,
                 inputFormatters: VenteInput.queryFormatters,
+                // 5.11.0 : le texte part tel qu'il est tapé, comme au clavier du poste (ni correction automatique
+                // d'un nom de produit, ni apostrophe ou tiret typographique que le serveur ne retrouverait pas).
+                autocorrect: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 textInputAction: TextInputAction.search,
                 onSubmitted: (v) => _submit(v, scan: active),
                 decoration: InputDecoration(
@@ -544,6 +580,11 @@ class VenteProductSearchState extends State<VenteProductSearch> {
                 enabled: widget.enabled,
                 onChanged: _onChanged,
                 inputFormatters: VenteInput.queryFormatters,
+                // 5.11.0 : le texte part tel qu'il est tapé, comme au clavier du poste (ni correction automatique
+                // d'un nom de produit, ni apostrophe ou tiret typographique que le serveur ne retrouverait pas).
+                autocorrect: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 textInputAction: TextInputAction.search,
                 onSubmitted: (v) => _submit(v, scan: active),
                 style: const TextStyle(fontSize: 17),

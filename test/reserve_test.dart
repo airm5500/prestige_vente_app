@@ -384,17 +384,18 @@ void main() {
       expect(find.text('Rayon 2'), findsWidgets);
       expect(find.text('Réserve 10'), findsOneWidget);
       expect(find.textContaining('Dépasse le stock réserve actuel (3)'), findsOneWidget);
-      expect(find.text('Traiter : 2 ligne(s), 9 boîte(s)'), findsOneWidget);
+      // 5.11.0 : catégorie RAYON (Réserve → Rayon) : « Valider la sortie » au lieu de « Traiter ».
+      expect(find.text('Valider la sortie : 2 ligne(s), 9 boîte(s)'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('reserve-traiter')));
       await t.pumpAndSettle();
-      expect(find.text('Déplacer le stock ?'), findsOneWidget);
+      expect(find.text('Valider la sortie ?'), findsOneWidget);
       expect(find.textContaining('9 boîte(s) de 2 produit(s) vont passer du stock réserve au stock rayon'), findsOneWidget);
       expect(find.textContaining('Prestige les refusera'), findsOneWidget);
       expect(api.traitements, 0, reason: 'rien ne bouge avant la confirmation');
       await t.tap(find.byKey(const ValueKey('reserve-confirmer-traiter')));
       await t.pumpAndSettle();
       expect(api.traitements, 1);
-      expect(find.text('Traitement partiel'), findsOneWidget);
+      expect(find.text('Sortie validée en partie'), findsOneWidget);
       expect(find.text('Stock reserve insuffisant (3 disponibles)'), findsOneWidget);
       expect(find.text('Réessayer les échecs'), findsOneWidget);
       await t.tap(find.text('Terminer'));
@@ -456,7 +457,11 @@ void main() {
       await t.tap(find.text('Valider'));
       await t.pumpAndSettle();
       expect(api.quantites, {'1': 8});
-      expect(find.text('Traiter : 2 ligne(s), 12 boîte(s)'), findsOneWidget);
+      // 5.11.0 : la fenêtre du produit suivant s'ouvre d'elle-même ; « Arrêter » la ferme.
+      expect(find.text('Produit 2 / 2'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('reserve-collecte-arreter')));
+      await t.pumpAndSettle();
+      expect(find.text('Valider la sortie : 2 ligne(s), 12 boîte(s)'), findsOneWidget);
     });
 
     testWidgets('panier manuel : suggestion déjà en attente proposée, anti double appui sur Créer, puis traitement', (t) async {
