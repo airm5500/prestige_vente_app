@@ -33,6 +33,13 @@
 // Une réponse JSON de la route prouve aussi que le serveur a la demande 63 (droit P_REMISE_VENTE contrôlé, « 0 » =
 // sans remise) : noté dans DroitsVente (lib/ventes/common/remise_vente.dart).
 // Aucun texte de ticket, aucun nom de client ni de patient n'est écrit dans un journal.
+//
+// 5.10.0 — Ticket de PRÉVENTE assurance / carnet : le dessin du serveur (ConversionTicket.prevente, vérifié sur les
+// branches synchros, plan1412 et suivantes) ne garde que la part client (« NET À PAYER ») et la part de l'organisme :
+// la ligne « Total vente » de TicketPrevente est ignorée (retour du pharmacien du 15/12 : « on n'a pas le total de la
+// vente »). Tant que le serveur n'annonce pas `ticketPreventeTotal: true` dans GET v1/app-vente/capacites (demande 81,
+// point B), ce ticket est composé par le gabarit local, qui imprime « Total Brut », « Part Assurance » et
+// « PART CLIENT » (58 / 80 mm, Sunmi). Les autres tickets (prévente comptant, ventes, borne) ne changent pas.
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -119,6 +126,16 @@ class TicketServeur {
   static final Map<String, EtatRouteTicket> _etats = {};
   static final Map<String, DateTime> _absenteDepuis = {};
 
+  /// 5.10.0 : serveurs qui annoncent le total dans le ticket de prévente assurance / carnet (`ticketPreventeTotal`).
+  static final Map<String, bool> _preventeTotal = {};
+
+  /// 5.10.0 : capacités lues ([corps] : réponse de GET v1/app-vente/capacites ; autre chose : ancien serveur).
+  static void noterCapacites(String serveur, Object? corps) =>
+      _preventeTotal[serveur] = corps is Map && corps['ticketPreventeTotal'] == true;
+
+  /// 5.10.0 : le ticket de prévente assurance / carnet du serveur porte le total de la vente.
+  static bool preventeAvecTotal(String serveur) => _preventeTotal[serveur] ?? false;
+
   /// Horloge remplaçable dans les tests.
   @visibleForTesting
   static DateTime Function() maintenant = DateTime.now;
@@ -154,6 +171,7 @@ class TicketServeur {
   static void oublier() {
     _etats.clear();
     _absenteDepuis.clear();
+    _preventeTotal.clear();
     maintenant = DateTime.now;
   }
 

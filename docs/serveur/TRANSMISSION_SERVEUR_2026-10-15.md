@@ -2015,6 +2015,133 @@ Réponse attendue : demandes 80.1 et 80.2 (branche, commit), confirmation des po
 
 ---
 
+### Demande 81 — Pointage BL et contrôle réserve : quantités vendue et entrée par ligne ; total sur le ticket de prévente assurance (P2, retour du pharmacien du 15/12)
+
+Retour du pharmacien du 15/12/2026 (Prestige Mobile) :
+
+> « Pointage BL et contrôle réserve : ajoute qté entrée et qté vendue par ligne s'il y en a eu, de façon dynamique.
+> Exemple : je traite un produit, je dois saisir le stock du pointage qui est différent du théorique, j'aurai à côté
+> -5 en rouge et +3 en vert. - = vente et + = entrée, pour aider dans les indications. Et on lui applique le paramètre
+> du stock réel ou théorique. »
+>
+> « Ticket de prévente assurance : on n'a pas le total de la vente, on en a besoin sur le ticket. »
+
+Prise en compte côté application : Prestige Mobile V3 **5.10.0+63** (`docs/NOTE_VERSION_5.10.0.md`, code
+`lib/reception/mouvements_pointage.dart`). L'application est prête : rien ne change tant que le serveur n'annonce pas
+les capacités ci-dessous (aucune requête nouvelle, aucun indicateur).
+
+#### Ce qui existe sur le serveur (lu, branches `synchros` 2db306f2, `PRES-/inventaire-reserve-mouvement-1112` 20bb2c9, `PRES-/plan1412-point5-ticket-question` 29b4b65)
+
+Aucune route ne donne les quantités vendue et entrée d'un produit **depuis un instant précis** :
+
+- `GET v1/produit/monitoring` et `monitoring-complet` (`MvtArticleParams`) : période en **jours** (`LocalDate`),
+  pas de filtre par produit (paramètre `produitId` commenté) ;
+- `GET v1/fichearticle/historique/{id}` : période en jours ;
+- `GET v1/stock-movements` (« Point détaillé entrée/sortie ») et `GET v1/articlemvt/list` : écrans web, période en
+  jours, recherche par texte, une ligne par mouvement ou par article sans quantités ;
+- `GET v1/suivi-stock-vente/mouvement-vente` : ventes seulement, en jours.
+
+Toutes compteraient en plus l'entrée **du BL lui-même** et les ventes faites le même jour **avant** la référence du
+stock théorique : inutilisables pour cet usage.
+
+#### A. Route du pointage BL
+
+```
+GET v1/commande/bon/{blId}/mouvements?reference=THEORIQUE|MACHINE[&depuis=<ISO-8601>][&detailId=<lg_BON_LIVRAISON_DETAIL>]
+```
+
+Capacité : `"mouvementsPointageBl": true` dans la réponse de `GET v1/reception/parametres` (déjà lue par l'application
+à l'ouverture du pointage, demande 75 ; aucune requête de plus).
+
+Réponse (HTTP 200) :
+
+```json
+{
+  "success": true,
+  "reference": "THEORIQUE",
+  "jusqua": "2026-12-15T10:42:07Z",
+  "lignes": [
+    {
+      "lg_BON_LIVRAISON_DETAIL": "6f0c…",
+      "lg_FAMILLE_ID": "0b1d…",
+      "depuis": "2026-12-15T07:58:12Z",
+      "qteVendue": 5,
+      "qteEntree": 3
+    }
+  ]
+}
+```
+
+- Une ligne par ligne du BL (toutes, ou la seule `detailId`), même à 0 / 0. `qteVendue` et `qteEntree` : entiers
+  **positifs ou nuls** (l'application affiche « -5 » en rouge et « +3 » en vert, et rien quand la valeur est 0).
+- `depuis` / `jusqua` : bornes réellement appliquées (heure du serveur, ISO 8601 avec fuseau) ; pour le contrôle et le
+  support, l'application ne les affiche pas.
+- Refus : `{success:false, msg}` (BL inconnu…) ; 401 sans session. Aucun droit nouveau : mêmes droits que
+  `GET v1/commande/bon/items/{id}` (lecture du pointage).
+
+**Sémantique de la période — lien avec le paramètre `KEY_BL_COMPARAISON_STOCK` (Théorique / Machine)** : la période
+explique l'écart entre le stock de référence affiché par le pointage et ce que l'utilisateur compte maintenant.
+
+- `reference=THEORIQUE` (stock théorique = `Stock_Init` + reçu + UG) : `Stock_Init` est figé à la création de la ligne
+  du BL (`TBonLivraisonDetail.intINITSTOCK`, `dtCREATED`, `OrderServiceImpl` ligne ~262). Période **par ligne** : de
+  `dtCREATED` de la ligne du BL à maintenant. **L'entrée de ce BL est exclue** (elle est déjà dans le théorique). Le
+  paramètre `depuis` est ignoré.
+- `reference=MACHINE` (stock actuel `lg_FAMILLE_QTE_STOCK`, relu avec les lignes) : période de `depuis` (heure où
+  l'application a relu les lignes, UTC) à maintenant ; `depuis` absent ou dans le futur : maintenant (0 / 0).
+  L'entrée de ce BL est comptée si elle a lieu dans la période (validation du BL pendant le pointage).
+- L'application envoie la référence du paramètre **en vigueur** : celui du serveur quand `controleBlCentralise` est
+  vrai (demande 75), sinon le réglage du terminal. Le stock de référence et l'écart du rapport ne changent pas.
+
+**Ce qui est compté** (stock de l'emplacement de l'utilisateur, comme `lg_FAMILLE_QTE_STOCK`) :
+
+- `qteVendue` : quantités sorties par des ventes **clôturées** (comptant, assurance, carnet, dépôt) sur la période,
+  nettes des annulations et retours de vente de la même période (jamais négative : 0 au plus bas) ; préventes non
+  clôturées exclues ;
+- `qteEntree` : entrées en stock (BL entrés, hors ce BL en théorique), ajustements positifs, transferts entrants
+  (réserve → rayon pour le stock du rayon) ;
+- les autres sorties (ajustements négatifs, périmés, retours fournisseur, transferts sortants) ne sont pas comptées
+  dans `qteVendue` ; un champ facultatif `qteAutresSorties` est bienvenu (l'application l'ignore aujourd'hui).
+
+#### B. Route du contrôle réserve (pointage d'une suggestion traitée)
+
+```
+GET v1/suggestion-reserve/{id}/mouvements?depuis=<ISO-8601>[&detailId=<lg_SUGGESTION_RESERVE_DETAIL_ID>]
+```
+
+Capacité : dans l'entête de `GET v1/suggestion-reserve/{id}/pointage` (déjà lu à chaque ouverture), ajouter
+`"mouvements": true` et `"dt_LECTURE": "<ISO-8601>"` = heure du serveur où `int_STOCK_THEORIQUE` (stock de la
+destination MAINTENANT) a été lu. L'application renvoie cette heure dans `depuis` (sans `dt_LECTURE` : l'heure de sa
+propre lecture, en UTC).
+
+Réponse : même forme que A, clé de ligne `lg_SUGGESTION_RESERVE_DETAIL_ID`. Période : de `depuis` à maintenant, sur le
+stock de la **destination** de la suggestion (rayon pour `RAYON`, réserve pour `RESERVE`). Le théorique de la
+destination étant lu à l'ouverture, ce sont les mouvements survenus pendant le comptage. Il n'y a pas de paramètre
+théorique / machine pour la réserve (le théorique est déjà le stock du moment) : rien à appliquer. Refus : ceux de
+`GET {id}/pointage` (dont 403 `interdit` du droit `P_RESERVE_SUGGESTION`) ; l'application masque alors les
+indicateurs sans rien constater.
+
+#### C. Total sur le ticket de prévente assurance / carnet (image du serveur)
+
+`TicketPrevente.lignes()` produit bien `Total vente;…;0` pour une vente assurance ou carnet, mais la mise en page
+image (`rest/service/ticket/ConversionTicket.prevente()`, nouveau modèle, route `GET v1/vente/ticket/prevente/{id}/image`
+et impression de la caisse) **ignore cette ligne** : seuls « NET À PAYER » (part client) et la part de l'organisme sont
+dessinés. Demande : dessiner « Total vente » (bloc `TOTAUX`, avant la remise et le net, `Style.NORMAL`, 58 et 80 mm)
+et annoncer `"ticketPreventeTotal": true` dans `GET v1/app-vente/capacites`. Depuis la 5.10.0, tant que cette capacité
+est absente, Prestige Mobile compose le ticket de prévente assurance / carnet avec son gabarit local (« Total Brut »,
+« Part Assurance », « PART CLIENT », QR de la référence) ; la capacité présente, il reprend l'image du serveur. La
+prévente comptant n'est pas concernée (le net à payer y est le total).
+
+#### Côté application
+
+Prestige Mobile V3 5.10.0+63. Tests : `mouvements_5100` (lecture tolérante, paramètre THEORIQUE / MACHINE, capacités),
+`mouvements_5100_integration` (vrais clients HTTP contre un faux serveur : paramètres envoyés, 404 / 500 / 401),
+`mouvements_5100_ecrans` (pointage BL et contrôle réserve, 360 × 640, texte × 1 et × 1,3),
+`ticket_prevente_assurance_5100` (total sur le ticket, 58 / 80 mm, Sunmi et aperçu), `garde_5100`.
+
+Réponse attendue : branche et commit des points A, B et C, et confirmation de la liste « ce qui est compté ».
+
+---
+
 ## 5. Récapitulatif des nouvelles demandes
 
 | N° | Demande | Application(s) | Priorité |
@@ -2054,5 +2181,6 @@ Réponse attendue : demandes 80.1 et 80.2 (branche, commit), confirmation des po
 | 78 | Pointage du téléphone : `motif` facultatif (« Sortie momentanée ») gardé dans `t_pointage.motif` par `POST v1/rh/moi/pointages` et rendu par `GET v1/rh/moi/pointages` ; sens et calcul des heures inchangés | Prestige Pointage | P3 (facultatif) |
 | 79 | Badge du téléphone (`GET v1/rh/moi/badge`) : `format` = format de la DERNIÈRE impression sur le web (nouvelle colonne `t_rh_badge.code_impression`), QR par défaut pour un badge jamais imprimé (premier secret tiré comme à la 1re impression QR) ; champ `imprime` ; aujourd'hui le format est deviné d'après la présence du secret | Prestige Pointage | P2 |
 | 80 | Synchronisations des terminaux (réponses de l'équipe mobile : liste réelle de la file, officine et heure de saisie gardées depuis Mobile 5.9.0) : 80.1 champ `autreOfficine` dans `POST v1/app-vente/synchronisation/etat` (`memeOfficine` toujours vrai avec l'`X-Officine` demandé par la note) ; 80.2 types `PEREMPTION` / `PERIME` / `EMPLACEMENT` (facultatif) ; à confirmer : une ligne de journal par écriture, âge maximal appliqué aux pointages | Mobile | P2 / P3 |
+| 81 | Pointage BL et contrôle réserve : quantités vendue et entrée par ligne depuis la référence du stock comparé (`GET v1/commande/bon/{blId}/mouvements?reference=THEORIQUE\|MACHINE`, capacité `mouvementsPointageBl` ; `GET v1/suggestion-reserve/{id}/mouvements?depuis=`, `mouvements` + `dt_LECTURE` dans l'entête du pointage) ; « Total vente » dessiné sur le ticket de prévente assurance / carnet (`ConversionTicket.prevente`), capacité `ticketPreventeTotal` | Mobile | P2 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.

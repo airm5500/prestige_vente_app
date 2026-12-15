@@ -14,6 +14,9 @@
 //    affichés en lecture seule (« Défini sur le serveur ») ;
 //  - capacité absente (ancien serveur), route absente, serveur injoignable, droits pas encore lus : réglages du
 //    terminal, inchangés. Aucun droit n'est retiré tant que le serveur n'a pas répondu.
+// 5.10.0 (demande 81) : `mouvementsPointageBl: true` dans la même réponse annonce GET v1/commande/bon/{blId}/mouvements
+//   (quantités vendue et entrée affichées à côté de la saisie du pointage, lib/reception/mouvements_pointage.dart) ;
+//   absente : indicateurs masqués, comme avant.
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
@@ -39,12 +42,16 @@ class ControleBlServeur extends ChangeNotifier {
 
   bool _centralise = false;
   String _comparaison = 'theorique';
+  bool _mouvements = false;
 
   /// Diagnostic (tests) : lectures de GET v1/reception/parametres.
   int lectures = 0;
 
   /// Le serveur annonce le contrôle des BL centralisé (`controleBlCentralise: true`).
   bool get centralise => _centralise;
+
+  /// 5.10.0 (demande 81) : le serveur donne les quantités vendue et entrée des lignes du pointage BL.
+  bool get mouvementsPointage => _mouvements;
 
   /// Comparaison imposée par le serveur ('theorique' | 'machine'), ou null (réglage du terminal).
   String? get comparaison => _centralise ? _comparaison : null;
@@ -72,9 +79,9 @@ class ControleBlServeur extends ChangeNotifier {
       final s = r.statusCode ?? 0;
       final j = r.data;
       if (s == 200 && j is Map) {
-        _appliquer(j['controleBlCentralise'] == true, '${j['comparaisonStockBl'] ?? ''}');
+        _appliquer(j['controleBlCentralise'] == true, '${j['comparaisonStockBl'] ?? ''}', mouvements: j['mouvementsPointageBl'] == true);
       } else if (s == 404 || s == 405 || s == 501) {
-        _appliquer(false, '');
+        _appliquer(false, '', mouvements: false);
       }
     } catch (_) {}
   }
@@ -90,25 +97,34 @@ class ControleBlServeur extends ChangeNotifier {
     return actualiser(dio ?? DioClient.session);
   }
 
-  void _appliquer(bool centralise, String comparaison) {
+  void _appliquer(bool centralise, String comparaison, {bool? mouvements}) {
     final c = comparaison.trim().toUpperCase() == 'MACHINE' ? 'machine' : 'theorique';
-    if (centralise == _centralise && c == _comparaison) return;
+    final m = mouvements ?? _mouvements;
+    if (centralise == _centralise && c == _comparaison && m == _mouvements) return;
     _centralise = centralise;
     _comparaison = c;
+    _mouvements = m;
+    notifyListeners();
+  }
+
+  /// 5.10.0 : la route des mouvements a répondu 404 / 405 / 501 : plus demandée jusqu'à la prochaine lecture.
+  void mouvementsAbsents() {
+    if (!_mouvements) return;
+    _mouvements = false;
     notifyListeners();
   }
 
   /// Changement de serveur.
   void oublier() {
     _derniere = null;
-    _appliquer(false, '');
+    _appliquer(false, '', mouvements: false);
   }
 
   /// Tests : état fixé sans serveur.
   @visibleForTesting
-  void fixer({required bool centralise, String comparaison = 'THEORIQUE'}) {
+  void fixer({required bool centralise, String comparaison = 'THEORIQUE', bool mouvements = false}) {
     _derniere = DateTime.now();
-    _appliquer(centralise, comparaison);
+    _appliquer(centralise, comparaison, mouvements: mouvements);
   }
 }
 

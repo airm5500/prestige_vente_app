@@ -80,6 +80,13 @@ class ImpressionTicket {
     delaiPreparation = const Duration(milliseconds: 300);
   }
 
+  /// 5.10.0 : le serveur de la session dessine le ticket de prévente assurance / carnet AVEC le total de la vente
+  /// (capacité `ticketPreventeTotal`) ; sinon ce ticket est composé par le gabarit local (qui porte le total).
+  static bool preventeTiersPayantParServeur(BuildContext context) {
+    final dio = dioDe(context);
+    return dio != null && TicketServeur.preventeAvecTotal(dio.options.baseUrl);
+  }
+
   /// Essaie le ticket du serveur. true : traité (imprimé, affiché ou échec expliqué avec « Réimprimer ») ;
   /// false : à composer avec le gabarit local.
   static Future<bool> parServeur(

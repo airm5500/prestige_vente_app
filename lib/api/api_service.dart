@@ -29,6 +29,8 @@ import 'package:prestige_vente_app/api/models/rayon.dart';
 import 'package:prestige_vente_app/api/models/payment_method_qr.dart';
 import 'package:prestige_vente_app/api/qr_images_modes.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
+import 'package:prestige_vente_app/api/session_expiree.dart';
+import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
 import 'package:prestige_vente_app/api/models/product_info.dart';
 import 'package:prestige_vente_app/services/classement_code.dart';
 
@@ -264,6 +266,31 @@ class ApiService {
         () => _dio.get('/commande/bon/items/$blId', queryParameters: {'page': 1, 'start': 0, 'limit': 9999}),
         BonLivraisonItem.fromJson,
       );
+
+  /// 5.10.0 (demande 81) : quantités vendue et entrée des lignes du BL depuis la référence du stock comparé
+  /// ([comparaison] : 'theorique' | 'machine' ; [lignesLuesLe] : heure de la lecture des lignes, référence machine) ;
+  /// [detailId] : une seule ligne. null si la route ne répond pas (indicateurs masqués) ; 404 / 405 / 501 : plus
+  /// demandée à ce serveur. Lecture d'information : jamais de reconnexion sur un 401, rien n'est journalisé.
+  Future<Map<String, MouvementsLigne>?> getMouvementsPointageBl(String blId,
+      {required String comparaison, DateTime? lignesLuesLe, String? detailId}) async {
+    try {
+      final r = await _dio.get<dynamic>('/commande/bon/${Uri.encodeComponent(blId)}/mouvements',
+          queryParameters: parametresMouvementsBl(comparaison: comparaison, lignesLuesLe: lignesLuesLe, detailId: detailId),
+          options: Options(
+              validateStatus: (_) => true,
+              receiveTimeout: const Duration(seconds: 8),
+              sendTimeout: const Duration(seconds: 8),
+              extra: {IntercepteurSession.cleRejouee: true}));
+      final s = r.statusCode ?? 0;
+      if (s == 404 || s == 405 || s == 501) {
+        ControleBlServeur.instance.mouvementsAbsents();
+        return null;
+      }
+      return s == 200 ? lireMouvements(r.data, cleLigneBl) : null;
+    } catch (_) {
+      return null;
+    }
+  }
   Future<bool> postBonItemCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/bon/items/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); return response.statusCode == 200 || response.statusCode == 202; } catch (e) { journalErreur('Error posting BL checked quantity', e); _noterRefusBl(e); return false; } }
   Future<List<Rayon>> getRayons() async { try { final response = await _dio.get( '/common/rayons', queryParameters: { 'query': '', 'page': 1, 'start': 0, 'limit': 9999 }, ); if (response.statusCode == 200 && response.data['data'] is List) { return (response.data['data'] as List).map((r) => Rayon.fromJson(r)).toList(); } return []; } catch (e) { journalErreur('Error fetching rayons', e); return []; } }
   Future<bool> updateLiteInfo(Map<String, dynamic> data) async { try { final response = await _dio.post( '/fichearticle/produit/update-lite-info', data: data, ); if (response.statusCode == 202) { return true; } if (response.statusCode == 200 && response.data['success'] == true) { return true; } return false; } on DioException catch (e) { if (e.response?.statusCode == 202) return true; journalErreur('Error in updateLiteInfo', e); return false; } catch (e) { journalErreur('Error in updateLiteInfo', e); return false; } }

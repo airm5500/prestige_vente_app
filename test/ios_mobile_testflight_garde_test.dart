@@ -128,8 +128,8 @@ void main() {
     expect(w, contains('permissions:\n  contents: read'));
   });
 
-  test('version : Prestige Mobile V3 5.8.1+61 (changement iOS / CI seulement) puis 5.9.0+62 ; documentation', () {
-    expect(version, '5.9.0+62');
+  test('version : Prestige Mobile V3 5.8.1+61 (changement iOS / CI seulement) puis 5.9.0+62 puis 5.10.0+63 ; documentation', () {
+    expect(version, '5.10.0+63');
     expect(_lire('ios/DEMANDE_TESTFLIGHT_MOBILE').split('\n').first.trim(), '5.8.1+61', reason: 'demande non modifiée en 5.9.0');
     expect(File('docs/IOS_TESTFLIGHT_MOBILE.md').existsSync(), isTrue);
     expect(_lire('docs/IOS_TESTFLIGHT_MOBILE.md'), contains('com.dici.prestigemobile.v3'));

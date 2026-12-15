@@ -74,7 +74,14 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.9.0+62** (`pubspec.yaml`) : synchronisations des terminaux
+Version en préparation (pas encore publiée) : **5.10.0+63** (`pubspec.yaml`) : pointage BL et contrôle réserve :
+quantité vendue (« -5 », rouge) et quantité entrée (« +3 », vert) à côté de la saisie du stock pointé, seulement si elles
+ne sont pas nulles, depuis la référence du stock comparé (paramètre « Comparaison » Théorique / Machine) ; affichées
+quand le serveur les donne (demande 81), rien ne change sinon ; ticket de prévente assurance / carnet avec le total de
+la vente (gabarit local tant que le dessin du serveur ne le porte pas) (voir `docs/NOTE_VERSION_5.10.0.md`).
+Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.9.0+62** (`pubspec.yaml`) : synchronisations des terminaux
 (transmission du serveur du 05/12, protocole `synchronisationVersion` 1) : chaque opération mise en file hors ligne
 garde l'officine où elle a été saisie et son heure de saisie ; envoyée seulement à cette officine (`X-Officine`,
 `X-Saisie-Le`, `X-Officine-Nom`, `X-Appareil`), jamais bloquante pour les suivantes ; « non enregistrées, à reprendre à
