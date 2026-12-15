@@ -240,10 +240,13 @@ bool memeProduit(String code, String cip) {
 }
 
 /// Ligne désignée par un code scanné ou tapé (CIP, EAN 13, DataMatrix) ; null si aucun produit de la suggestion.
-int? indexDuCode(String brut, List<LignePointage> lignes) {
+int? indexDuCode(String brut, List<LignePointage> lignes) => indexDuCodeCip(brut, [for (final l in lignes) l.cip]);
+
+/// 5.11.0 : rang du CIP désigné par un code scanné ou tapé parmi [cips] (collecte d'une suggestion à traiter).
+int? indexDuCodeCip(String brut, List<String> cips) {
   final codes = _codesScannes(brut);
-  for (var i = 0; i < lignes.length; i++) {
-    if (codes.any((c) => memeProduit(c, lignes[i].cip))) return i;
+  for (var i = 0; i < cips.length; i++) {
+    if (codes.any((c) => memeProduit(c, cips[i]))) return i;
   }
   return null;
 }

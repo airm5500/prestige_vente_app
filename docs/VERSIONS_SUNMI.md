@@ -74,7 +74,13 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.10.0+63** (`pubspec.yaml`) : pointage BL et contrôle réserve :
+Version en préparation (pas encore publiée) : **5.11.0+64** (`pubspec.yaml`) : suggestion de réserve collectée au
+terminal (après une quantité, la fenêtre passe d'elle-même au produit suivant non saisi ; douchette ; « n / total ») et
+bouton « Valider la sortie » (Réserve → Rayon) / « Valider l'entrée » (Rayon → Réserve), « Traiter » si le sens est
+inconnu ; vente / prévente : le nom ou le code complet tapé pendant une recherche en cours est de nouveau cherché (la
+liste du début de saisie ne s'affiche plus) (voir `docs/NOTE_VERSION_5.11.0.md`). Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.10.0+63** (`pubspec.yaml`) : pointage BL et contrôle réserve :
 quantité vendue (« -5 », rouge) et quantité entrée (« +3 », vert) à côté de la saisie du stock pointé, seulement si elles
 ne sont pas nulles, depuis la référence du stock comparé (paramètre « Comparaison » Théorique / Machine) ; affichées
 quand le serveur les donne (demande 81), rien ne change sinon ; ticket de prévente assurance / carnet avec le total de

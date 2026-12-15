@@ -45,8 +45,8 @@ void main() {
       expect(_lire('android/app/src/pointage/AndroidManifest.xml'), contains('android:label="Prestige Pointage"'));
     });
 
-    test('version 5.9.0+62 puis 5.10.0+63 (pubspec.yaml, source unique)', () {
-      expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.10.0+63');
+    test('version 5.9.0+62 puis 5.10.0+63 puis 5.11.0+64 (pubspec.yaml, source unique)', () {
+      expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.11.0+64');
     });
 
     test('manifeste : nom « Prestige Mobile V3 », icône (sans icône ronde depuis 5.0.1), aucune nouvelle permission', () {

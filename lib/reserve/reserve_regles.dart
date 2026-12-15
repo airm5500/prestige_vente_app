@@ -115,3 +115,87 @@ String syntheseCompteRendu(CompteRendu c) {
   ];
   return parts.join(' · ');
 }
+
+// ------------------------------------------------------------------------------------------------------------------
+// 5.11.0 — Validation et collecte d'une suggestion au terminal (retour du pharmacien du 15/12).
+// ------------------------------------------------------------------------------------------------------------------
+
+/// Libellés du traitement selon le sens ANNONCÉ par le serveur (`str_CATEGORIE`, [EnteteSuggestion.sensDeclare]) :
+/// Réserve → Rayon (RAYON) : les boîtes SORTENT de la réserve, « Valider la sortie » ; Rayon → Réserve (RESERVE) :
+/// elles ENTRENT en réserve, « Valider l'entrée » ; sens inconnu : « Traiter », comme avant.
+class TextesValidation {
+  TextesValidation._();
+
+  static const traiter = 'Traiter';
+  static const validerSortie = 'Valider la sortie';
+  static const validerEntree = 'Valider l\'entrée';
+
+  /// « Valider la sortie » / « Valider l'entrée » / « Traiter ».
+  static String action(SensReserve? sens) => switch (sens) {
+        SensReserve.versRayon => validerSortie,
+        SensReserve.versReserve => validerEntree,
+        null => traiter,
+      };
+
+  /// Bouton du bas : « Valider la sortie : 2 ligne(s), 9 boîte(s) ».
+  static String bouton(SensReserve? sens, int lignes, int boites) => '${action(sens)} : $lignes ligne(s), $boites boîte(s)';
+
+  /// Titre de la confirmation.
+  static String titreConfirmation(SensReserve? sens) => sens == null ? 'Déplacer le stock ?' : '${action(sens)} ?';
+
+  /// Bouton de la confirmation.
+  static String oui(SensReserve? sens) => switch (sens) {
+        SensReserve.versRayon => 'Oui, valider la sortie',
+        SensReserve.versReserve => 'Oui, valider l\'entrée',
+        null => 'Oui, déplacer',
+      };
+
+  /// Titre du compte rendu.
+  static String titreCompteRendu(SensReserve? sens, {required bool partiel}) => switch (sens) {
+        SensReserve.versRayon => partiel ? 'Sortie validée en partie' : 'Sortie validée',
+        SensReserve.versReserve => partiel ? 'Entrée validée en partie' : 'Entrée validée',
+        null => partiel ? 'Traitement partiel' : 'Traitement terminé',
+      };
+
+  /// Fin de la collecte : tous les produits ont leur quantité.
+  static String collecteTerminee(SensReserve? sens) =>
+      sens == null ? 'Toutes les quantités sont saisies.' : 'Toutes les quantités sont saisies : appuyez sur « ${action(sens)} ».';
+
+  /// Progression de la collecte (bouton « Saisir »).
+  static String compteur(int saisis, int total) => '$saisis / $total';
+
+  /// Progression de la collecte, en toutes lettres (lecteur d'écran, documentation).
+  static String progression(int saisis, int total) => 'Saisis $saisis / $total';
+
+  /// Produits non saisis au moment de valider.
+  static String nonSaisis(int n) => '$n produit(s) non saisi(s) : la quantité proposée sera déplacée.';
+
+  static String horsSuggestion(String code) => 'Ce produit n\'est pas dans cette suggestion ($code).';
+}
+
+/// Lignes à collecter au terminal (quantité encore modifiable), dans l'ordre de la suggestion.
+List<LigneSuggestion> lignesACollecter(Iterable<LigneSuggestion> lignes) => [for (final l in lignes) if (l.modifiable) l];
+
+/// Progression « n / total » : lignes à collecter dont la quantité a été saisie ([saisies] : identifiants).
+({int saisis, int total}) progressionCollecte(Iterable<LigneSuggestion> lignes, Set<String> saisies) {
+  final a = lignesACollecter(lignes);
+  return (saisis: a.where((l) => saisies.contains(l.detailId)).length, total: a.length);
+}
+
+/// Produit suivant à collecter après [apres] (identifiant de ligne ; null : depuis le début) : la première ligne
+/// non saisie qui le suit, en reprenant au début de la liste ; jamais [apres] lui-même. null : plus rien à saisir.
+LigneSuggestion? prochaineACollecter(List<LigneSuggestion> lignes, Set<String> saisies, {String? apres}) {
+  final a = lignesACollecter(lignes);
+  if (a.isEmpty) return null;
+  final i = apres == null ? -1 : a.indexWhere((l) => l.detailId == apres);
+  for (var k = 1; k <= a.length; k++) {
+    final l = a[(i + k) % a.length];
+    if (l.detailId != apres && !saisies.contains(l.detailId)) return l;
+  }
+  return null;
+}
+
+/// Saisie du champ quantité qui est en fait un code scanné (douchette : CIP 7, EAN 13, DataMatrix) : 7 caractères ou
+/// plus (une quantité en a 5 au plus, [quantiteMaxLigne]). Plus court, c'est une quantité (contrôlée par
+/// [validerQuantite]).
+bool ressembleCode(String saisie) => saisie.trim().length >= 7;
