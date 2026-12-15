@@ -21,11 +21,15 @@
 //   GET  suggestion-reserve/{id}/pointage                                     écran de pointage, puis rapport
 //   PUT  suggestion-reserve/{id}/controler {observation, lignes:[{lg_SUGGESTION_RESERVE_DETAIL_ID, int_STOCK_REEL}]}
 //   Serveur sans la route (404) : l'ancien contrôle par observation, inchangé.
+// 5.10.0 — demande 81 (lib/reception/mouvements_pointage.dart) :
+//   GET  suggestion-reserve/{id}/mouvements?depuis=&detailId=                 quantités vendue et entrée (destination)
+//   Seulement si l'entête du pointage annonce `mouvements: true` ; tout échec : indicateurs masqués.
 // Aucun mouvement direct (assort / reassort) : décision du pharmacien, tout passe par une suggestion.
 // 4.12.0 (demande 60) : sans le droit P_RESERVE_SUGGESTION, toutes les routes ci-dessus sauf `creer` et `motifs`
 // répondent 403 {interdit:true, msg:"Droit manquant : Voir les suggestions de réserve"} : message du serveur affiché,
 // jamais de déconnexion, et les suggestions ne sont plus proposées (DroitsModules.suggestionsRefusees).
 import 'package:prestige_vente_app/droits/droits_modules.dart';
+import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
 import 'package:prestige_vente_app/reserve/reserve_models.dart';
 import 'package:prestige_vente_app/reserve/reserve_pointage.dart';
 import 'package:prestige_vente_app/reserve/reserve_regles.dart';
@@ -167,6 +171,21 @@ class ReserveApi {
   Future<ResultatPointage> controlerPointage(String id, Map<String, int> reels, {String observation = ''}) async =>
       ResultatPointage.fromJson(await _voir(() => client.put(
           '/suggestion-reserve/${Uri.encodeComponent(id)}/controler', corpsControlePointage(reels, observation: observation))));
+
+  /// 5.10.0 (demande 81) : quantités vendue et entrée du stock de la destination depuis [depuis] (heure de la lecture
+  /// du théorique) ; [detailId] : une seule ligne. null en cas d'échec (jamais d'exception, aucun droit constaté).
+  Future<Map<String, MouvementsLigne>?> mouvements(String id, {required String depuis, String? detailId}) async {
+    try {
+      return lireMouvements(
+          await client.get('/suggestion-reserve/${Uri.encodeComponent(id)}/mouvements', {
+            if (depuis.isNotEmpty) 'depuis': depuis,
+            if (detailId != null && detailId.isNotEmpty) 'detailId': detailId,
+          }),
+          cleLigneReserve);
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Rejoue seulement les lignes en échec.
   Future<CompteRendu> reessayer(String id) async =>

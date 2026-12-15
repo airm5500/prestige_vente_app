@@ -1,6 +1,7 @@
 // lib/horsligne/routes_app_vente.dart
 import 'package:prestige_vente_app/droits/droits_vente.dart';
 import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
+import 'package:prestige_vente_app/services/ticket_serveur.dart';
 // Routes des patchs serveur de l'appli de vente (H4 clé client, H5 catalogue différentiel, O4 corrections
 // d'ordonnances, O5 lecture avancée) et détection de leur préfixe.
 //
@@ -68,6 +69,8 @@ abstract final class RoutesAppVente {
       if ((a.body as Map)['droitScannerBl'] == true) DroitsVente.instance.controleConstate(DroitsVente.scannerBlDroit);
       // 5.9.0 : identité de l'officine (synchronisations des terminaux) ; ancien serveur : aucune.
       SynchroOfficine.instance.noterCapacites(serveur, a.body);
+      // 5.10.0 : total dans le ticket de prévente assurance du serveur (demande 81, point B) ; sinon gabarit local.
+      TicketServeur.noterCapacites(serveur, a.body);
       _lues[serveur] = DateTime.now();
       return (status: a.status, body: a.body, prefixe: prefixe);
     }

@@ -342,6 +342,12 @@
     "test/synchro_terminaux_590_integration_test.dart": "integration",
     "test/synchro_terminaux_590_ecrans_test.dart": "ecrans",
     "test/garde_590_test.dart": "non_regression",
-    "test/ios_mobile_testflight_garde_test.dart": "non_regression"
+    "test/ios_mobile_testflight_garde_test.dart": "non_regression",
+    "test/pointage_153_garde_test.dart": "non_regression",
+    "test/mouvements_5100_test.dart": "unitaires",
+    "test/mouvements_5100_integration_test.dart": "integration",
+    "test/mouvements_5100_ecrans_test.dart": "ecrans",
+    "test/ticket_prevente_assurance_5100_test.dart": "ecrans",
+    "test/garde_5100_test.dart": "non_regression"
   }
 }

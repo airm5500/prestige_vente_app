@@ -20,6 +20,7 @@
 import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/reserve/reserve_api.dart';
 import 'package:prestige_vente_app/reserve/reserve_models.dart';
+import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
 import 'package:prestige_vente_app/reserve/reserve_pointage.dart';
 import 'package:prestige_vente_app/reserve/reserve_pointage_screen.dart';
 import 'package:prestige_vente_app/reserve/reserve_widgets.dart';
@@ -266,6 +267,10 @@ class _ReserveControleDetailScreenState extends State<ReserveControleDetailScree
   /// 5.8.0 : ancien contrôle par observation (serveur sans GET {id}/pointage, ou aucun produit déplacé à pointer).
   bool _ancien = false;
 
+  /// 5.10.0 : heure de la dernière lecture du pointage par l'application, et chargeur des mouvements de ce pointage.
+  DateTime? _pointageLuLe;
+  (PointageSuggestion, ChargeurMouvements)? _chargeur;
+
   EnteteSuggestion get _entete => _s?.entete ?? widget.entete;
 
   @override
@@ -284,6 +289,7 @@ class _ReserveControleDetailScreenState extends State<ReserveControleDetailScree
         // Relu juste avant d'afficher : une vente depuis la liste change le stock théorique.
         final p = await widget.api.pointage(widget.entete.id);
         if (!mounted) return;
+        _pointageLuLe = DateTime.now();
         if (p.controlee || p.aPointer) {
           setState(() {
             _p = p;
@@ -522,6 +528,17 @@ class _ReserveControleDetailScreenState extends State<ReserveControleDetailScree
 }
 
 extension on _ReserveControleDetailScreenState {
+  /// 5.10.0 : chargeur des quantités vendue et entrée de [p], depuis la lecture du théorique (`dt_LECTURE` du serveur,
+  /// sinon l'heure de la lecture par l'application). Le même chargeur tant que le pointage n'est pas relu.
+  ChargeurMouvements _chargeurMouvements(PointageSuggestion p) {
+    final c = _chargeur;
+    if (c != null && identical(c.$1, p)) return c.$2;
+    final depuis = p.lecture.isNotEmpty ? p.lecture : heureIso(_pointageLuLe ?? DateTime.now());
+    Future<Map<String, MouvementsLigne>?> f({String? detailId}) => widget.api.mouvements(p.id.isEmpty ? widget.entete.id : p.id, depuis: depuis, detailId: detailId);
+    _chargeur = (p, f);
+    return f;
+  }
+
   /// 5.8.0 : écran de pointage (suggestion à contrôler) ou rapport (contrôlée).
   Widget _pointageOuRapport(EnteteSuggestion e) {
     final p = _p;
@@ -539,6 +556,8 @@ extension on _ReserveControleDetailScreenState {
         envoi: _envoi,
         scanner: widget.scanner,
         onValider: _controlerPointage,
+        // 5.10.0 (demande 81) : seulement si l'entête du pointage annonce la route.
+        chargerMouvements: p.mouvements ? _chargeurMouvements(p) : null,
       );
     }
     final ref = p?.ref.isNotEmpty ?? false ? p!.ref : e.ref;

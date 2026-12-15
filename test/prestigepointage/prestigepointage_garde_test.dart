@@ -36,10 +36,11 @@ void main() {
   // 1.5.1 (code 11, Prestige Mobile inchangée) : « Nouvelle demande » toujours visible, phrase claire si le serveur n'a
   // pas les demandes RH ; envoi iPhone avec Xcode 27.
   // 1.5.2 (code 12, Prestige Mobile inchangée) : mention « Badge pas encore imprimé » sous le code (demande 79).
-  test('version propre de Prestige Pointage : 1.5.2 (code 12)', () {
+  // 1.5.3 (code 13, Prestige Mobile inchangée) : nouvelle icône dans le style de Prestige Mobile V3.
+  test('version propre de Prestige Pointage : 1.5.3 (code 13)', () {
     final p = _lire('android/app/prestigepointage-version.properties');
-    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.2');
-    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '12');
+    expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.3');
+    expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '13');
   });
 
   test('Gradle : `mobile` par défaut (Prestige Mobile V3 depuis 5.0.0) ; `pointage` séparée', () {

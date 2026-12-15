@@ -19,6 +19,9 @@
 // saisi ») : l'application envoie des NOMBRES ; avec `lignes` et aucune ligne à pointer, refus « Aucun produit deplace :
 // rien a pointer. » : l'application garde alors l'ancien contrôle (observation seule, sans `lignes`).
 // Aucun stock n'est ajusté : un écart reste au rapport. Aucun texte saisi n'est journalisé.
+// 5.10.0 (demande 81) : entête `mouvements: true` et `dt_LECTURE` (heure du serveur où le théorique a été lu) : la
+// route GET v1/suggestion-reserve/{id}/mouvements donne les quantités vendue et entrée du stock de la destination
+// depuis cette heure (lib/reception/mouvements_pointage.dart) ; absents (serveur actuel) : rien ne change.
 import 'package:prestige_vente_app/reserve/reserve_models.dart';
 import 'package:prestige_vente_app/serveur/json_tolerant.dart';
 import 'package:prestige_vente_app/services/datamatrix_parser.dart';
@@ -124,6 +127,12 @@ class PointageSuggestion {
   final List<LignePointage> lignes;
   final BilanPointage? bilan;
 
+  /// 5.10.0 (demande 81) : le serveur donne les quantités vendue et entrée depuis la lecture du théorique.
+  final bool mouvements;
+
+  /// 5.10.0 : heure du serveur où le théorique a été lu (`dt_LECTURE`), départ de la période ; vide : inconnue.
+  final String lecture;
+
   const PointageSuggestion({
     required this.id,
     this.ref = '',
@@ -137,6 +146,8 @@ class PointageSuggestion {
     this.observation = '',
     this.lignes = const [],
     this.bilan,
+    this.mouvements = false,
+    this.lecture = '',
   });
 
   factory PointageSuggestion.fromJson(Map<String, dynamic> j) {
@@ -156,6 +167,8 @@ class PointageSuggestion {
       observation: txt(e['str_OBSERVATION_CONTROLE']),
       lignes: [for (final o in objets(j['lignes'])) LignePointage.fromJson(o)]..removeWhere((l) => l.detailId.isEmpty),
       bilan: BilanPointage.lire(j['bilan']),
+      mouvements: booleen(e['mouvements']),
+      lecture: txt(e['dt_LECTURE']),
     );
   }
 

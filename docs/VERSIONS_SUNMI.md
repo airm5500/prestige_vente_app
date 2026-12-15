@@ -74,12 +74,20 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.9.0+62** (`pubspec.yaml`) : synchronisations des terminaux
+Version en préparation (pas encore publiée) : **5.10.0+63** (`pubspec.yaml`) : pointage BL et contrôle réserve :
+quantité vendue (« -5 », rouge) et quantité entrée (« +3 », vert) à côté de la saisie du stock pointé, seulement si elles
+ne sont pas nulles, depuis la référence du stock comparé (paramètre « Comparaison » Théorique / Machine) ; affichées
+quand le serveur les donne (demande 81), rien ne change sinon ; ticket de prévente assurance / carnet avec le total de
+la vente (gabarit local tant que le dessin du serveur ne le porte pas) (voir `docs/NOTE_VERSION_5.10.0.md`).
+Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.9.0+62** (`pubspec.yaml`) : synchronisations des terminaux
 (transmission du serveur du 05/12, protocole `synchronisationVersion` 1) : chaque opération mise en file hors ligne
 garde l'officine où elle a été saisie et son heure de saisie ; envoyée seulement à cette officine (`X-Officine`,
 `X-Saisie-Le`, `X-Officine-Nom`, `X-Appareil`), jamais bloquante pour les suivantes ; « non enregistrées, à reprendre à
 la main » quand le serveur la juge trop ancienne ; état de la file annoncé à chaque connexion ; ancien serveur :
-aucun changement (voir `docs/NOTE_VERSION_5.9.0.md`). Prestige Pointage reste 1.5.2+12.
+aucun changement (voir `docs/NOTE_VERSION_5.9.0.md`). Prestige Pointage reste 1.5.2+12 ; ensuite Prestige Pointage
+1.5.3+13 (nouvelle icône) ne change pas Prestige Mobile 5.9.0+62.
 
 Avant : **5.8.1+61** (`pubspec.yaml`) : écran de vente (panier) sur un téléphone
 en paysage, sans débordement (zones qui défilent au-dessus du panier, total et boutons sur une ligne ; portrait et
@@ -156,7 +164,10 @@ republié. Pour information : dernier commit construit avec l'ancien identifiant
 `com.dici.prestigepointage`, même dépôt, saveur Android `pointage`) a sa **propre** version, dans `android/app/prestigepointage-version.properties` (`nomVersion`,
 `codeVersion`) : **1.0.0+1** (voir `docs/prestigepointage/NOTE_VERSION_1.0.0.md`). Mêmes règles 2 et 3 que ci-dessous,
 appliquées à ce fichier ; elle ne change jamais la version de Prestige Mobile (`pubspec.yaml`). Version en préparation :
-**1.5.2+12** (mention « Badge pas encore imprimé » sous le code d'un badge jamais imprimé sur le web, demande 79) ;
+**1.5.3+13** (nouvelle icône dans le style de Prestige Mobile V3 : boule vert sarcelle en relief, horloge blanche,
+pastille ambre cochée ; envoi TestFlight vers le groupe externe avec soumission à la vérification bêta) ; seule la
+saveur `pointage` change (icônes, aucun code Dart modifié ; voir `docs/prestigepointage/NOTE_VERSION_1.5.3.md`) ;
+Prestige Mobile 5.9.0+62 ne change pas. Avant : **1.5.2+12** (mention « Badge pas encore imprimé » sous le code d'un badge jamais imprimé sur le web, demande 79) ;
 seule la saveur `pointage` change (aucun code partagé modifié ; voir `docs/prestigepointage/NOTE_VERSION_1.5.2.md`) ;
 Prestige Mobile 5.8.0+60 ne change pas ; Prestige Mobile 5.8.1+61 (vente en paysage) ne la change pas. Avant : **1.5.1+11** (« Nouvelle demande » toujours visible, phrase claire si le serveur n'a pas encore les demandes RH ;
 envoi iPhone : Xcode 27 dès que l'image GitHub l'a, sinon Xcode 26 avec avertissement) ; seule la saveur `pointage` change (aucun code partagé modifié ; voir

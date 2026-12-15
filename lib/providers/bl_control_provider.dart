@@ -8,6 +8,8 @@ import 'package:prestige_vente_app/api/api_service.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
 import 'package:prestige_vente_app/providers/quantity_sync.dart';
+import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
+import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
 
 class BlControlProvider with ChangeNotifier, QuantitySync {
 
@@ -42,6 +44,18 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
   String? _currentBlDtStart;
 
   String? _currentBlDtEnd;
+
+  /// 5.10.0 (demande 81) : quantités vendue et entrée par ligne du BL ouvert (vide : serveur sans la route).
+  final Map<String, MouvementsLigne> _mouvements = {};
+
+  /// Heure de la lecture des lignes (le stock machine est relu avec elles) : départ de la période en référence machine.
+  DateTime? _lignesLuesLe;
+
+  /// Diagnostic (tests) : lectures des mouvements.
+  int lecturesMouvements = 0;
+
+  /// Mouvements de la ligne [detailId] ; null : rien à afficher.
+  MouvementsLigne? mouvement(String detailId) => _mouvements[detailId];
 
   bool get isLoading => _isLoading;
 
@@ -129,10 +143,12 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
     _checkedQuantitiesPerBl.putIfAbsent(bl.id, () => {});
     _itemsError = null;
     _items = [];
+    _mouvements.clear();
     notifyListeners();
 
     try {
       _items = HorsLigne.instance.offline ? await StockHorsLigne.instance.blItems(bl.id) : await _apiService.getBonLivraisonItems(bl.id);
+      _lignesLuesLe = DateTime.now();
     } catch (e) {
       _itemsError = e is ApiLoadException || e is StockHorsLigneException ? '$e' : 'Impossible de charger les lignes du BL : $e';
     }
@@ -151,6 +167,32 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
     }
 
     _isLoading = false;
+    notifyListeners();
+  }
+
+  /// 5.10.0 (demande 81) : relit les quantités vendue et entrée de toutes les lignes, ou de la seule [detailId] (ligne
+  /// traitée). [comparaison] : paramètre « Comparaison » du contrôle des BL ('theorique' | 'machine'), qui fixe le départ
+  /// de la période. Rien si le serveur n'annonce pas la route, hors ligne, ou en cas d'échec (indicateurs inchangés).
+  Future<void> chargerMouvements({required String comparaison, String? detailId}) async {
+    final bl = _selectedBonLivraison;
+    if (!ControleBlServeur.instance.mouvementsPointage && _mouvements.isNotEmpty) {
+      // Route devenue absente (404) : les indicateurs déjà lus sont retirés.
+      _mouvements.clear();
+      notifyListeners();
+    }
+    if (bl == null || _items.isEmpty || HorsLigne.instance.offline || !ControleBlServeur.instance.mouvementsPointage) return;
+    lecturesMouvements++;
+    final m = await _apiService.getMouvementsPointageBl(bl.id, comparaison: comparaison, lignesLuesLe: _lignesLuesLe, detailId: detailId);
+    if (m == null || _selectedBonLivraison?.id != bl.id) return;
+    if (detailId == null) {
+      _mouvements
+        ..clear()
+        ..addAll(m);
+    } else if (m[detailId] case final l?) {
+      _mouvements[detailId] = l;
+    } else {
+      _mouvements.remove(detailId);
+    }
     notifyListeners();
   }
 

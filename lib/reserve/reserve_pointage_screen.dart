@@ -12,10 +12,14 @@
 //  - RAPPORT (suggestion contrôlée) : « Contrôlée par … le … », bilan, observation, « Le stock n'a pas été ajusté. »,
 //    puis par produit sorti, théorique (figé), réel, écart et verdict ; contrôle d'avant le 03/12 (sans pointage) :
 //    contrôleur, date et observation seulement.
+// 5.10.0 (demande 81) : à côté du « Réel compté », quantité vendue (« -5 », rouge) et quantité entrée (« +3 », vert)
+// sur le stock de la destination depuis la lecture du théorique, si le serveur les donne et seulement si elles ne sont
+// pas nulles ; relues à l'ouverture, à chaque relecture du pointage et pour le produit traité (« Suivant »).
 // Aucun texte saisi, aucun stock n'est journalisé.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
 import 'package:prestige_vente_app/reserve/reserve_pointage.dart';
 import 'package:prestige_vente_app/reserve/reserve_widgets.dart';
 import 'package:prestige_vente_app/serveur/choix_produit.dart';
@@ -48,6 +52,9 @@ Color couleurEcart(int ecart) => ecart == 0 ? const Color(0xFF0B6B45) : (ecart >
 /// Durée de la confirmation dans le bouton.
 const Duration dureeConfirmationPointage = Duration(seconds: 5);
 
+/// 5.10.0 : lecture des quantités vendue et entrée (toutes les lignes, ou la seule [detailId]) ; null : échec.
+typedef ChargeurMouvements = Future<Map<String, MouvementsLigne>?> Function({String? detailId});
+
 /// Pointage d'une suggestion traitée. [onValider] envoie le contrôle (true : enregistré) ; le parent relit ensuite.
 class PointageControleVue extends StatefulWidget {
   final PointageSuggestion pointage;
@@ -56,7 +63,11 @@ class PointageControleVue extends StatefulWidget {
 
   /// Envoi en cours (bouton bloqué, saisie figée).
   final bool envoi;
-  const PointageControleVue({super.key, required this.pointage, required this.onValider, this.scanner, this.envoi = false});
+
+  /// 5.10.0 (demande 81) : quantités vendue et entrée ; null : serveur sans la route (rien n'est affiché).
+  final ChargeurMouvements? chargerMouvements;
+  const PointageControleVue(
+      {super.key, required this.pointage, required this.onValider, this.scanner, this.envoi = false, this.chargerMouvements});
 
   @override
   State<PointageControleVue> createState() => PointageControleVueState();
@@ -74,12 +85,16 @@ class PointageControleVueState extends State<PointageControleVue> {
   bool _confirmation = false;
   Timer? _minuteur;
 
+  /// 5.10.0 : quantités vendue et entrée par ligne (vide : rien à afficher).
+  final _mouvements = <String, MouvementsLigne>{};
+
   List<LignePointage> get _lignes => widget.pointage.lignes;
 
   @override
   void initState() {
     super.initState();
     _synchroniser();
+    _chargerMouvements();
     _codeFocus.addListener(() {
       if (mounted) setState(() {});
     });
@@ -94,6 +109,32 @@ class PointageControleVueState extends State<PointageControleVue> {
     super.didUpdateWidget(oldWidget);
     // Relecture (refus, autre poste) : les saisies déjà faites sont gardées, le théorique est celui relu.
     _synchroniser();
+    if (!identical(oldWidget.pointage, widget.pointage) || oldWidget.chargerMouvements == null) {
+      if (widget.chargerMouvements == null) {
+        _mouvements.clear();
+      } else {
+        _chargerMouvements();
+      }
+    }
+  }
+
+  /// 5.10.0 : relit les quantités vendue et entrée (toutes les lignes, ou la seule [detailId]) ; échec : inchangées.
+  Future<void> _chargerMouvements([String? detailId]) async {
+    final c = widget.chargerMouvements;
+    if (c == null) return;
+    final m = await c(detailId: detailId);
+    if (!mounted || m == null || !identical(c, widget.chargerMouvements)) return;
+    setState(() {
+      if (detailId == null) {
+        _mouvements
+          ..clear()
+          ..addAll(m);
+      } else if (m[detailId] case final l?) {
+        _mouvements[detailId] = l;
+      } else {
+        _mouvements.remove(detailId);
+      }
+    });
   }
 
   void _synchroniser() {
@@ -212,6 +253,8 @@ class PointageControleVueState extends State<PointageControleVue> {
       _dire(TextesPointage.horsSuggestion(t.length > 20 ? '${t.substring(0, 20)}…' : t));
       return;
     }
+    // 5.10.0 : produit traité : ses quantités vendue et entrée sont relues.
+    if (lireReel(c.text).$1 != null) _chargerMouvements(_lignes[i].detailId);
     _suivant(i);
   }
 
@@ -289,6 +332,8 @@ class PointageControleVueState extends State<PointageControleVue> {
                       key: ValueKey('pointage-ecart-$id'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: couleurEcart(ecart))),
               ]),
             ),
+            // 5.10.0 : « -5 » (vendu) et « +3 » (entré) depuis la lecture du théorique ; rien sans mouvement.
+            IndicateursMouvements(id: id, m: widget.chargerMouvements == null ? null : _mouvements[id], taille: 16),
             const SizedBox(width: 10),
             SizedBox(
               width: 140,

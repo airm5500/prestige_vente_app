@@ -1,8 +1,12 @@
 // lib/screens/bl_control/bl_detail_screen.dart
 // Pointage d'un BL : scan / recherche dans l'en-tête, quantité comptée par ligne, rapport en bas (présentations A, B, C).
+// 5.10.0 (demande 81) : à côté de la quantité comptée, quantité vendue (« -5 », rouge) et quantité entrée (« +3 »,
+// vert) depuis la référence du stock comparé (paramètre « Comparaison »), si le serveur les donne et seulement si elles
+// ne sont pas nulles ; relues à l'ouverture et pour la ligne traitée (lib/reception/mouvements_pointage.dart).
 import 'dart:math' as math;
 
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
+import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -64,7 +68,10 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
     _settings = Provider.of<SettingsProvider>(context, listen: false);
     // 5.7.0 (demande 75) : réglages communs du contrôle des BL relus (paramètre du serveur, droits du profil).
     ControleBlServeur.instance.relire().then((_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      // 5.10.0 (demande 81) : quantités vendue et entrée de toutes les lignes (capacité lue ci-dessus).
+      _provider.chargerMouvements(comparaison: _settings.blStockComparisonMode);
     });
     _filteredItems = _provider.items;
     _initializeControllers(_provider);
@@ -132,6 +139,11 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
   int _reference(BonLivraisonItem item) =>
       _settings.blStockComparisonMode == 'machine' ? item.stockFinal : item.stockFinalTheorique;
 
+  /// 5.10.0 : ligne traitée (quantité enregistrée) : ses quantités vendue et entrée sont relues.
+  void _ligneTraitee(BonLivraisonItem item) {
+    if (mounted && !_disposing) _provider.chargerMouvements(comparaison: _settings.blStockComparisonMode, detailId: item.id);
+  }
+
   /// Contrôle et envoi de la quantité saisie dans la case d'une ligne.
   Future<void> _commitField(BonLivraisonItem item) async {
     final controller = _itemControllers[item.id];
@@ -173,6 +185,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
     } else {
       _provider.updateCheckedQuantity(item.id, quantity).then((ok) {
         if (!ok && mounted) showUnsyncedSnack(context);
+        if (ok) _ligneTraitee(item);
       });
     }
   }
@@ -282,6 +295,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
 
     _provider.updateCheckedQuantity(item.id, result).then((ok) {
       if (!ok && mounted) showUnsyncedSnack(context);
+      if (ok) _ligneTraitee(item);
     });
 
     if (_itemControllers.containsKey(item.id)) {
@@ -648,6 +662,8 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
       ),
       LineSyncMark(unsynced: provider.isUnsynced(item.id), sending: provider.isSending(item.id)),
       const SizedBox(width: 4),
+      // 5.10.0 : « -5 » (vendu) et « +3 » (entré) depuis la référence du stock comparé ; rien sans mouvement.
+      IndicateursMouvements(id: item.id, m: ControleBlServeur.instance.mouvementsPointage ? provider.mouvement(item.id) : null),
       qtyField,
     ]);
 

@@ -259,7 +259,10 @@ class ReceiptService {
       // 4.14.0 : largeur de l'imprimante intégrée imposée ; ticket de prévente du serveur s'il existe.
       paperWidth = await LargeurTicket.pourImpression(paperWidth);
       if (!context.mounted) return;
+      // 5.10.0 : le ticket de prévente assurance / carnet du serveur n'imprime pas le total de la vente : gabarit local
+      // (« Total Brut », « Part Assurance », « PART CLIENT ») tant que le serveur n'annonce pas `ticketPreventeTotal`.
       if (provisoire == null &&
+          ImpressionTicket.preventeTiersPayantParServeur(context) &&
           await ImpressionTicket.parServeur(context, type: TypeTicketServeur.prevente, venteId: saleSummary.venteId, largeur: paperWidth, apercu: isTestMode)) {
         return;
       }

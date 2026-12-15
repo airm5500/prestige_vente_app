@@ -20,10 +20,10 @@ borne verticale, panier, ticket, imprimante en panne, terminal Sunmi).
 | Saveur Android | `mobile` (par défaut) | `pos` |
 | Point d'entrée | `lib/main.dart` (inchangé) | `lib/main_pos.dart` |
 | applicationId | `com.dici.prestigemobile.v3` (avant 5.0.0 : `com.dici.prestige_vente_app`) | `com.dici.prestigepos` (inchangé) |
-| Version | `pubspec.yaml` (5.9.0+62) | `android/app/prestigepos-version.properties` (1.22.0+48) |
+| Version | `pubspec.yaml` (5.10.0+63) | `android/app/prestigepos-version.properties` (1.23.0+49) |
 | Nom, icône, activité | `android/app/src/main` | `android/app/src/pos` (remplace nom, icône, activité) |
 | Permissions en plus | — | Bluetooth (SPP), USB (OTG), démarrage de l'appareil (1.1.0) : `src/pos/AndroidManifest.xml` |
-| APK de la CI | artefact `prestige-vente-apk` (`app-release.apk`) | artefact `prestigepos-apk` (`PrestigePOS-1.22.0.apk`) |
+| APK de la CI | artefact `prestige-vente-apk` (`app-release.apk`) | artefact `prestigepos-apk` (`PrestigePOS-1.23.0.apk`) |
 
 **Code partagé** : la borne (`lib/borne/`) — recherche, catégories, fiche, panier, vérification prix / stock,
 création de la prévente, ticket, kiosque (épinglage), sortie par code administrateur (`lib/widgets/sortie_kiosque.dart`),
@@ -72,7 +72,7 @@ flutter build apk --release --flavor pos -t lib/main_pos.dart
 ```
 
 APK produit : `build/app/outputs/flutter-apk/app-pos-release.apk` (même fichier, nommé
-`PrestigePOS-release-1.22.0.apk`, dans `build/app/outputs/apk/pos/release/`). La CI le publie dans l'artefact
+`PrestigePOS-release-1.23.0.apk`, dans `build/app/outputs/apk/pos/release/`). La CI le publie dans l'artefact
 **`prestigepos-apk`** à chaque envoi sur la branche `prestigepos`.
 
 Version : modifier `android/app/prestigepos-version.properties` (`nomVersion`, et `codeVersion` **toujours
@@ -281,6 +281,9 @@ flutter test test/prestigepos        # tests PrestigePOS (job CI « prestigepos 
   ticket « PAYÉE » tant que le serveur n'a pas terminé la vente, 403 → une nouvelle demande sans clôture ; caisse :
   prévente payée terminée avec son paiement ; remise des comptes de prévente : `pos_droits_test.dart` (cas du
   pharmacien, caisse fermée, droit retiré) ; `pos_version_test.dart` : 1.13.0+32 ;
+- 1.23.0 : Prestige Mobile V3 5.10.0+63 fusionnée (pointage BL et contrôle réserve : quantités vendue / entrée à
+  côté de la saisie, si le serveur les donne ; ticket de prévente assurance avec le total ; la borne n'est pas
+  concernée) ; `pos_identite_v3_test.dart` (référence 5.10.0+63) ; `pos_version_test.dart` : 1.23.0+49 ;
 - 1.22.0 : Prestige Mobile V3 5.9.0+62 fusionnée (synchronisations des terminaux : officine et heure de saisie gardées
   avec les opérations de la file hors ligne de Prestige Mobile, en-têtes X-Officine… sur les seuls envois de cette
   file, annonce de la file à la connexion ; la borne crée ses préventes en ligne, jamais en file : aucun de ces
