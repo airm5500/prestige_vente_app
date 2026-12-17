@@ -351,6 +351,10 @@
     "test/garde_5100_test.dart": "non_regression",
     "test/recherche_vente_5110_test.dart": "ecrans",
     "test/reserve_collecte_5110_test.dart": "ecrans",
-    "test/garde_5110_test.dart": "non_regression"
+    "test/garde_5110_test.dart": "non_regression",
+    "test/emplacement_defaut_5120_test.dart": "ecrans",
+    "test/emplacement_lot_5120_test.dart": "ecrans",
+    "test/emplacement_lot_5120_integration_test.dart": "integration",
+    "test/garde_5120_test.dart": "non_regression"
   }
 }

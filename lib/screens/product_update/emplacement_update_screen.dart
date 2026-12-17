@@ -2,16 +2,24 @@
 // 11/11/2025 12:00 (Ajout Auto-Open & Focus)
 // 10/10/2026 : présentations A/B/C, emplacement pris dans la liste du serveur, confirmation
 // avant remplacement, pas de double envoi, recherche nettoyée, échec du chargement des rayons visible.
+// 17/12/2026 (5.12.0) : choix du mode en tête d'écran : « Produit → emplacement » (l'existant) ou « Par emplacement »
+// (emplacement_lot_view.dart : un emplacement, puis les produits scannés, mis à jour un par un). Défaut corrigé : après
+// un produit mis à jour, le champ « Nouvel Emplacement » du produit suivant n'acceptait plus la saisie (voir
+// [_rearmerChampEmplacement]). Le pseudo-emplacement « Tous » (id ALL) de la liste du serveur n'est plus proposé.
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:prestige_vente_app/api/models/product.dart';
+import 'package:prestige_vente_app/accueil/recherche_globale_screen.dart' show CodeScanner;
 import 'package:prestige_vente_app/api/models/rayon.dart';
 import 'package:prestige_vente_app/providers/product_update_provider.dart';
+import 'package:prestige_vente_app/screens/product_update/emplacement_lot.dart';
+import 'package:prestige_vente_app/screens/product_update/emplacement_lot_view.dart';
 import 'package:prestige_vente_app/utils/constants.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:prestige_vente_app/widgets/product_paging.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Longueur max d'une recherche produit ou d'un libellé d'emplacement saisi.
 const int emplacementMaxLength = 60;
@@ -31,10 +39,10 @@ Rayon? resolveRayon(List<Rayon> rayons, String typed, String? selectedId) {
   final text = cleanSearchQuery(typed).toLowerCase();
   if (text.isEmpty) return null;
   for (final r in rayons) {
-    if (r.id.isNotEmpty && r.id == selectedId && r.libelle.trim().toLowerCase() == text) return r;
+    if (rayonAssignable(r) && r.id == selectedId && r.libelle.trim().toLowerCase() == text) return r;
   }
   for (final r in rayons) {
-    if (r.id.isNotEmpty && r.libelle.trim().toLowerCase() == text) return r;
+    if (rayonAssignable(r) && r.libelle.trim().toLowerCase() == text) return r;
   }
   return null;
 }
@@ -49,10 +57,19 @@ String? validateEmplacement(List<Rayon> rayons, String typed, String? selectedId
   return null;
 }
 
+/// Mode retenu sur l'appareil (le dernier utilisé).
+const String emplacementModePref = 'emplacement_update_mode';
+
 class EmplacementUpdateScreen extends StatefulWidget {
   /// Présentation (A, B, C) ; celle de l'appareil si non précisée.
   final ListPresentation? presentation;
-  const EmplacementUpdateScreen({super.key, this.presentation});
+
+  /// Mode imposé (tests) ; sinon le dernier utilisé sur l'appareil (« Produit → emplacement » par défaut).
+  final ModeEmplacement? mode;
+
+  /// Appareil photo du mode « Par emplacement » (tests : faux scanner).
+  final CodeScanner? scanner;
+  const EmplacementUpdateScreen({super.key, this.presentation, this.mode, this.scanner});
   @override
   State<EmplacementUpdateScreen> createState() => _EmplacementUpdateScreenState();
 }
@@ -76,6 +93,9 @@ class _EmplacementUpdateScreenState extends State<EmplacementUpdateScreen> with 
   bool _rayonsFailed = false;
   String? _focusedFor;
 
+  late ModeEmplacement _mode = widget.mode ?? ModeEmplacement.parProduit;
+  final LotEmplacement _lot = LotEmplacement();
+
   void _setupFocusNodeSelection(FocusNode node, TextEditingController controller) {
     node.addListener(() {
       if (node.hasFocus) {
@@ -95,10 +115,48 @@ class _EmplacementUpdateScreenState extends State<EmplacementUpdateScreen> with 
       final provider = Provider.of<ProductUpdateProvider>(context, listen: false);
       provider.clearAll();
       _loadRayons();
-      FocusScope.of(context).requestFocus(_searchFocusNode);
+      // Mode « Par emplacement » : le champ de recherche produit n'est pas affiché (focus géré par la vue du lot).
+      if (_mode == ModeEmplacement.parProduit) FocusScope.of(context).requestFocus(_searchFocusNode);
     });
     _searchController.addListener(_onSearchChanged);
     _setupFocusNodeSelection(_rayonFocusNode, _rayonController);
+    if (widget.mode == null) _chargerMode();
+  }
+
+  Future<void> _chargerMode() async {
+    try {
+      final v = (await SharedPreferences.getInstance()).getString(emplacementModePref);
+      final m = ModeEmplacement.values.where((e) => e.name == v).firstOrNull;
+      if (m != null && mounted && m != _mode) setState(() => _mode = m);
+    } catch (_) {/* réglage illisible : mode par défaut */}
+  }
+
+  void _changerMode(ModeEmplacement m) {
+    if (m == _mode || _busy || _sending || _lot.envoi) return;
+    _debounce?.cancel();
+    setState(() => _mode = m);
+    if (widget.mode == null) {
+      SharedPreferences.getInstance().then((p) => p.setString(emplacementModePref, m.name)).catchError((_) => false);
+    }
+    if (m == ModeEmplacement.parProduit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _resetForm();
+      });
+    }
+  }
+
+  Widget _modeChoix({required bool dark, required bool enabled}) =>
+      ModeEmplacementChoix(value: _mode, dark: dark, onChanged: enabled ? _changerMode : null);
+
+  /// DÉFAUT CORRIGÉ (5.12.0) : pendant l'envoi, le champ « Nouvel Emplacement » est désactivé (enabled: false) ; le
+  /// TextField de DropdownMenu met alors `canRequestFocus = false` sur NOTRE FocusNode (_rayonFocusNode, partagé
+  /// d'un produit à l'autre). DropdownMenu, à qui on passe ce FocusNode, en déduit ensuite `readOnly: true` et
+  /// `canRequestFocus: false` pour son champ : après le premier produit mis à jour (ou un échec), le champ du produit
+  /// suivant ne prenait plus le focus et refusait toute saisie (seule la flèche de la liste restait utilisable).
+  /// Le FocusNode est réarmé avant chaque construction du champ actif.
+  void _rearmerChampEmplacement() {
+    if (!_rayonFocusNode.canRequestFocus) _rayonFocusNode.canRequestFocus = true;
   }
 
   @override
@@ -108,6 +166,7 @@ class _EmplacementUpdateScreenState extends State<EmplacementUpdateScreen> with 
     _debounce?.cancel();
     _rayonController.dispose();
     _rayonFocusNode.dispose();
+    _lot.dispose();
     super.dispose();
   }
 
@@ -168,6 +227,7 @@ class _EmplacementUpdateScreenState extends State<EmplacementUpdateScreen> with 
 
   void _openProduct(ProductUpdateProvider provider, ProductSearchResult product) {
     _searchFocusNode.unfocus();
+    _rearmerChampEmplacement();
     _rayonController.clear();
     _selectedRayonId = null;
     _rayonError = null;
@@ -259,6 +319,18 @@ class _EmplacementUpdateScreenState extends State<EmplacementUpdateScreen> with 
 
   @override
   Widget build(BuildContext context) {
+    if (_mode == ModeEmplacement.parEmplacement) {
+      return EmplacementLotView(
+        style: style,
+        onStyle: _setStyle,
+        lot: _lot,
+        modeChoix: _modeChoix,
+        rayonsLoading: _rayonsLoading,
+        rayonsFailed: _rayonsFailed,
+        onReloadRayons: _loadRayons,
+        scanner: widget.scanner,
+      );
+    }
     return Consumer<ProductUpdateProvider>(
       builder: (context, provider, child) {
         final selected = provider.selectedProduct != null;
@@ -273,8 +345,9 @@ class _EmplacementUpdateScreenState extends State<EmplacementUpdateScreen> with 
             (title: 'Emplacement', detail: 'dans la liste', onTap: null),
             (title: 'Validation', detail: 'sur Prestige', onTap: null),
           ]),
-          header: [_buildSearchBar(provider, dark: true)],
-          compactHeader: [_buildSearchBar(provider, dark: false)],
+          // Choix du mode à l'étape « Produit » (masqué pendant la saisie de l'emplacement d'un produit).
+          header: [if (!selected) _modeChoix(dark: true, enabled: !_sending), _buildSearchBar(provider, dark: true)],
+          compactHeader: [if (!selected) _modeChoix(dark: false, enabled: !_sending), _buildSearchBar(provider, dark: false)],
           body: Column(
             children: [
               if (provider.isLoading && provider.selectedProduct == null) const LinearProgressIndicator(minHeight: 2),
@@ -453,7 +526,8 @@ class _EmplacementUpdateScreenState extends State<EmplacementUpdateScreen> with 
     }
 
     final current = product.strLIBELLEE.trim();
-    final rayons = provider.rayons.where((r) => r.id.isNotEmpty && r.libelle.trim().isNotEmpty).toList();
+    final rayons = provider.rayons.where(rayonAssignable).toList();
+    if (!_sending) _rearmerChampEmplacement();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(12.0),

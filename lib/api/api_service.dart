@@ -294,6 +294,31 @@ class ApiService {
   Future<bool> postBonItemCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/bon/items/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); return response.statusCode == 200 || response.statusCode == 202; } catch (e) { journalErreur('Error posting BL checked quantity', e); _noterRefusBl(e); return false; } }
   Future<List<Rayon>> getRayons() async { try { final response = await _dio.get( '/common/rayons', queryParameters: { 'query': '', 'page': 1, 'start': 0, 'limit': 9999 }, ); if (response.statusCode == 200 && response.data['data'] is List) { return (response.data['data'] as List).map((r) => Rayon.fromJson(r)).toList(); } return []; } catch (e) { journalErreur('Error fetching rayons', e); return []; } }
   Future<bool> updateLiteInfo(Map<String, dynamic> data) async { try { final response = await _dio.post( '/fichearticle/produit/update-lite-info', data: data, ); if (response.statusCode == 202) { return true; } if (response.statusCode == 200 && response.data['success'] == true) { return true; } return false; } on DioException catch (e) { if (e.response?.statusCode == 202) return true; journalErreur('Error in updateLiteInfo', e); return false; } catch (e) { journalErreur('Error in updateLiteInfo', e); return false; } }
+  /// 5.12.0 : emplacement (zone géographique) d'UN produit, mode « Par emplacement » de Mise à jour Emplacement.
+  /// Même route et même corps que [updateLiteInfo] (POST fichearticle/produit/update-lite-info, { id, rayonId } :
+  /// FicheArticleRessource.updateProduit → 202), mais rend le motif d'un échec : null = enregistré.
+  Future<String?> majEmplacementProduit(String produitId, String rayonId) async {
+    String parStatut(int? code) => code == null ? 'Réponse inattendue du serveur.' : 'Refusé par le serveur (HTTP $code).';
+    try {
+      final r = await _dio.post('/fichearticle/produit/update-lite-info', data: {'id': produitId, 'rayonId': rayonId});
+      if (r.statusCode == 202) return null;
+      final d = r.data;
+      if (r.statusCode == 200 && d is Map) {
+        if (d['success'] == true) return null;
+        final msg = '${d['msg'] ?? d['message'] ?? ''}'.trim();
+        return msg.isEmpty ? 'Échec de la mise à jour de l\'emplacement.' : msg;
+      }
+      return parStatut(r.statusCode);
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 202) return null;
+      journalErreur('Error in majEmplacementProduit', e);
+      if (e.response != null) return parStatut(e.response!.statusCode);
+      return 'Serveur injoignable. Vérifiez la connexion.';
+    } catch (e) {
+      journalErreur('Error in majEmplacementProduit', e);
+      return 'Mise à jour impossible.';
+    }
+  }
   Future<List<PaymentMethodQr>> getPaymentMethodsWithQr() async { try { final response = await _dio.get( '/modereglement/all', queryParameters: { 'page': 1, 'start': 0, 'limit': 20 }, ); if (response.statusCode == 200 && response.data['data'] is List) { final List data = response.data['data']; final List<PaymentMethodQr> methods = []; for (var item in data) { if (item is Map<String, dynamic>) { methods.add(PaymentMethodQr.fromJson(item)); } } return QrImagesModes.completer(_dio, methods); /* 5.7.0 : images lues par leur adresse (serveur du 26/11) */ } return []; } catch (e) { journalErreur('Error fetching payment methods with QR', e); return []; } }
   Future<ProductInfo?> getProductInfoForStats(String codeCip) async { try { final response = await _dio.get('/info', queryParameters: { 'search': codeCip }, options: optionsInfo()); final lignes = response.statusCode == 200 ? lignesInfo(response.data) : null; if (lignes != null && lignes.isNotEmpty) { return ProductInfo.fromJson(ligneInfoDuCip(lignes, codeCip)!); } return null; } catch (e) { journalErreur('Error fetching product info for stats', e); return null; } }
   Future<List<ProductInfo>> searchProductInfoForSearch(String query) async { try { final response = await _dio.get( '/info', queryParameters: { 'search': query }, options: optionsInfo()); final lignes = response.statusCode == 200 ? lignesInfo(response.data) : null; if (lignes != null) { return lignes.map(ProductInfo.fromJson).toList(); } return []; } catch (e) { journalErreur('Error in searchProductInfoForSearch', e); return []; } }
