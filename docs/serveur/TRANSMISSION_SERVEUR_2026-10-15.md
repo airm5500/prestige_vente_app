@@ -2186,6 +2186,91 @@ session ; un champ `status` est ajouté à ces réponses. Texte normalisé (cara
 à 255 caractères, non journalisé, sans effet sur la quantité ni sur `dt_UPDATED`. `GET v1/inventaire/detail` porte
 `str_COMMENTAIRE` (jamais `null`) sur chaque ligne et accepte `str_TYPE=COMMENTE`. Conforme à la transmission.
 
+### Demande 84 — Mise à jour de l'emplacement d'un produit (`POST v1/fichearticle/produit/update-lite-info`) : droit, produit inconnu, emplacement inconnu (P2, constat de l'équipe mobile du 17/12)
+
+**Contexte.** Prestige Mobile 5.12.0 ajoute le mode « Par emplacement » au menu « Mise à jour Emplacement ». On
+choisit un emplacement, on scanne ou on cherche les produits, puis la validation met à jour les produits **un par un**
+avec la route existante :
+
+```
+POST v1/fichearticle/produit/update-lite-info
+{ "id": "<lg_FAMILLE_ID>", "rayonId": "<lg_ZONE_GEO_ID>" }
+→ 202 { "success": true, "conflits": [], "msg": "" }
+```
+
+Il ne faut **pas de nouvelle route**, ni de route par lot : un appel par produit convient. Ce mode envoie seulement
+plus de mises à jour d'affilée que l'écran actuel. En relisant la route (`integration/recette-2026-10-29`, tête
+`98617e36` : `FicheArticleRessource.updateProduit` → `FicheArticleServiceImpl.updateProduitLiteInfo`), nous avons
+relevé trois points.
+
+#### 84.1 — Aucun droit n'est vérifié (P2, sécurité)
+
+`AuthenticationFilter` exige bien une session (401 sinon). En revanche, `updateProduit` ne vérifie **aucun
+privilège**, alors que les routes voisines le font (`P_BTN_IMPORT_ARTICLE`, `P_SM_PARAMETER_MANAGER`, …). Tout
+compte connecté peut donc changer l'emplacement, le code EAN fabricant, les codes géo et le colisage de n'importe quel
+produit. Cela vaut depuis le web comme depuis le mobile.
+
+Demandé :
+
+- Vérifier un privilège avant toute écriture. Deux choix possibles, que le serveur arbitre :
+  - **(recommandé)** créer un nouveau privilège, par exemple `P_MAJ_EMPLACEMENT`, qui ne porte que sur le
+    changement d'emplacement (`rayonId`) ;
+  - ou réutiliser le privilège qui autorise déjà la modification de la fiche article sur le web, pour toute la
+    route.
+- Une migration doit donner ce privilège à **tous les profils qui ont aujourd'hui accès** à l'écran web ou au menu
+  mobile, pour que personne ne perde l'accès le jour du déploiement.
+- Sans le droit, rendre **403** `{ "success": false, "msg": "Vous n'avez pas le droit de modifier l'emplacement des produits." }`
+  et ne rien écrire. Garder 401 en l'absence de session, et l'appliquer avant le 403, comme pour la demande 61.
+- Ajouter le privilège à `GET v1/user/droits`, pour que l'application puisse masquer le menu aux comptes qui ne l'ont
+  pas.
+
+#### 84.2 — Un produit inconnu provoque une erreur 500 (P3)
+
+`updateProduitLiteInfo` fait `em.find(TFamille.class, id)` puis utilise le résultat sans tester `null`
+(`ModificationFiche.photo(famille)`, `famille.set…`). Un `id` inconnu ou supprimé, par exemple un produit retiré entre
+le scan et la validation, provoque donc une `NullPointerException` et une **erreur 500** sans message.
+
+Demandé : **404** `{ "success": false, "msg": "Ce produit n'existe plus." }`, sans écriture ni ligne de journal.
+
+#### 84.3 — Un emplacement inconnu **vide** l'emplacement du produit (P2, perte de donnée)
+
+Quand `rayonId` n'est pas vide, `em.find(TZoneGeographique.class, rayonId)` est affecté sans contrôle :
+
+```java
+TZoneGeographique geographique = em.find(TZoneGeographique.class, updateProduit.getRayonId());
+famille.setLgZONEGEOID(geographique);   // null si l'id est inconnu
+famille.setLgZONEGEOID(geographique);   // (ligne en double)
+```
+
+Un `rayonId` inconnu efface donc l'emplacement du produit, et la route répond quand même **202**. C'est notamment le
+cas de `ALL`, le pseudo-emplacement « Tous » que `GET v1/common/rayons` (`CommonRessource.loadRayons`) ajoute à la liste
+pour les filtres. Un client qui le propose comme emplacement cible efface les emplacements sans le savoir.
+
+Prestige Mobile 5.12.0 ne propose plus et n'envoie plus `ALL`, mais la route doit se protéger elle-même.
+
+Demandé :
+
+- Si `rayonId` est fourni et ne correspond à aucune zone géographique, rendre **400**
+  `{ "success": false, "msg": "Emplacement inconnu." }` et ne **rien écrire**, pas même les autres champs du corps.
+- Retirer la ligne `setLgZONEGEOID` en double.
+- Le comportement actuel pour `rayonId` absent ou vide est conservé : l'emplacement reste inchangé.
+
+#### Ce qui ne change pas
+
+- Le contrat de succès reste le même : **202** avec `success`, `conflits` et `msg` (contrôle des codes géo, plan du
+  29/11, point 6).
+- La journalisation `MODIFICATION_FICHE_PRODUIT` est conservée, au nom de l'utilisateur connecté.
+- Les autres champs du corps (`codeEanFabriquant`, `codeGeoArticle`, `codeGeoReserve`, `colisage`) ne changent pas.
+- Aucune donnée de patient ou de client n'est concernée.
+
+#### Côté application
+
+- Prestige Mobile 5.12.0 et PrestigePOS 1.25.0 traitent déjà tout code autre que 202 comme un échec **de la ligne
+  concernée**. Le produit reste dans la liste pour réessayer, et les autres produits continuent d'être mis à jour.
+- Aujourd'hui, l'application affiche « Refusé par le serveur (HTTP 403/404/400) ». Une prochaine version affichera le
+  `msg` du serveur dès qu'il est présent, et masquera le menu selon `GET v1/user/droits` quand le privilège y figurera.
+- Pour l'application, aucune capacité n'est nécessaire : les trois changements ne touchent que les cas d'erreur.
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes
@@ -2228,5 +2313,6 @@ session ; un champ `status` est ajouté à ces réponses. Texte normalisé (cara
 | 79 | Badge du téléphone (`GET v1/rh/moi/badge`) : `format` = format de la DERNIÈRE impression sur le web (nouvelle colonne `t_rh_badge.code_impression`), QR par défaut pour un badge jamais imprimé (premier secret tiré comme à la 1re impression QR) ; champ `imprime` ; aujourd'hui le format est deviné d'après la présence du secret | Prestige Pointage | P2 |
 | 80 | Synchronisations des terminaux (réponses de l'équipe mobile : liste réelle de la file, officine et heure de saisie gardées depuis Mobile 5.9.0) : 80.1 champ `autreOfficine` dans `POST v1/app-vente/synchronisation/etat` (`memeOfficine` toujours vrai avec l'`X-Officine` demandé par la note) ; 80.2 types `PEREMPTION` / `PERIME` / `EMPLACEMENT` (facultatif) ; à confirmer : une ligne de journal par écriture, âge maximal appliqué aux pointages | Mobile | P2 / P3 |
 | 81 | Pointage BL et contrôle réserve : quantités vendue et entrée par ligne depuis la référence du stock comparé (`GET v1/commande/bon/{blId}/mouvements?reference=THEORIQUE\|MACHINE`, capacité `mouvementsPointageBl` ; `GET v1/suggestion-reserve/{id}/mouvements?depuis=`, `mouvements` + `dt_LECTURE` dans l'entête du pointage) ; « Total vente » dessiné sur le ticket de prévente assurance / carnet (`ConversionTicket.prevente`), capacité `ticketPreventeTotal` | Mobile | P2 |
+| 84 | Mise à jour de l'emplacement (`POST v1/fichearticle/produit/update-lite-info`) : 84.1 privilège vérifié (403, nouveau `P_MAJ_EMPLACEMENT` recommandé, donné par migration aux profils actuels, listé dans `GET v1/user/droits`) ; 84.2 produit inconnu → 404 au lieu de 500 ; 84.3 `rayonId` inconnu (dont `ALL` de `common/rayons`) → 400 sans écriture au lieu de vider l'emplacement | Mobile, PrestigePOS | P2 / P3 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.
