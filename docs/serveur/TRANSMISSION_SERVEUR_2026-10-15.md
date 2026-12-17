@@ -2140,6 +2140,52 @@ Prestige Mobile V3 5.10.0+63. Tests : `mouvements_5100` (lecture tolérante, par
 
 Réponse attendue : branche et commit des points A, B et C, et confirmation de la liste « ce qui est compté ».
 
+### Demande 81 : livrée (branche `PRES-/demande81-mouvements-pointage`, tête `d0ad735`), pas encore fusionnée dans `integration/recette-2026-10-29`
+
+Lu le 15/12 : 4 commits au-dessus de `be0de48` (tête de `integration/recette-2026-10-29` au 15/12) : `4d05e45` (A),
+`27f1587` (B), `92b0a05` (C) et `d0ad735` (annulation d'un retour fournisseur comptée en entrée). Code relu
+(`CommandeRessource.mouvementsPointageBl`, `MouvementsPeriodeService`, `PeriodeMouvements`, `CumulMouvements`,
+`ReceptionMobileService`, `SuggestionReserveRessource.mouvements`, `SuggestionReserveServiceImpl.pointage` /
+`mouvements`, `MobileCapacitesRessource`, `ConversionTicket.prevente`) : **conforme à ce que Prestige Mobile 5.10.0
+attend, aucun changement côté application.**
+
+- A : `GET v1/commande/bon/{blId}/mouvements?reference=THEORIQUE|MACHINE[&depuis][&detailId]` ; capacité
+  `mouvementsPointageBl: true` dans `GET v1/reception/parametres` ; réponse `{success, reference, jusqua, [depuis],
+  lignes:[{lg_BON_LIVRAISON_DETAIL, lg_FAMILLE_ID, depuis, qteVendue, qteEntree, qteAutresSorties}]}`, une ligne par
+  ligne du BL même à 0 / 0. THEORIQUE : période par ligne depuis `dt_CREATED` de la ligne du BL, entrées de ce BL
+  exclues, `depuis` ignoré ; MACHINE : depuis `depuis` (absent, illisible ou futur : maintenant, 0 / 0), entrée du BL
+  comptée. Stock du rayon de l'emplacement de l'utilisateur. Refus `{success:false, msg}` en HTTP 200 (BL ou ligne
+  inconnus, référence invalide) ; 401 `{success:false, code:"SESSION"}` sans session. Aucun droit de plus que la session,
+  comme `bon/items/{id}` (qui n'en vérifie pas).
+- B : `GET v1/suggestion-reserve/{id}/mouvements?depuis[&detailId]`, clé `lg_SUGGESTION_RESERVE_DETAIL_ID`, mêmes
+  refus que `{id}/pointage` (401, 403 du droit `P_RESERVE_SUGGESTION`) ; entête du pointage : `mouvements: true` et
+  `dt_LECTURE` (ISO 8601 avec fuseau) tant que la suggestion n'est pas contrôlée, `mouvements: false` ensuite. Stock de
+  la destination (rayon pour `RAYON`, réserve sinon) ; champ `destination` en plus.
+- C : `« Total vente »` dessiné dans le bloc `TOTAUX` de l'image du ticket de prévente (assurance et carnet ; la
+  prévente comptant n'a pas cette ligne) ; `ticketPreventeTotal: true` dans `GET v1/app-vente/capacites`.
+- « Ce qui est compté » : ventes clôturées nettes des annulations (jamais négatif), entrées (BL, ajustements positifs,
+  transferts entrants ; annulation d'un retour fournisseur), autres sorties à part dans `qteAutresSorties`.
+
+Champs en plus (`qteAutresSorties`, `depuis` en tête pour MACHINE, `destination`) : ignorés par l'application. Les
+heures renvoyées (`dt_LECTURE`) portent un fuseau ; l'application les renvoie telles quelles (le `+` d'un fuseau est
+encodé dans la requête). Tant que la branche n'est pas déployée, les capacités sont absentes et rien ne change.
+Aucune nouvelle demande.
+
+### Transmission du serveur du 15/12 : commentaire par ligne d'inventaire (`TRANSMISSION_MOBILE_2026-12-15_commentaire-ligne-inventaire.md`)
+
+Reçue et jointe à ce dossier. **Prestige Mobile n'a pas d'écran d'inventaire ni de comptage** (le mot n'apparaît dans
+`lib/` que pour la date du dernier inventaire d'un produit et la catégorie du signalement) : rien à faire dans cette
+application. La demande concerne Prestige Inventaire.
+
+Route vérifiée dans `integration/recette-2026-10-29` (commit `66ddec5`, migration `V8.5.9__commentaire_ligne_inventaire.sql`,
+`t_inventaire_famille.str_COMMENTAIRE VARCHAR(255) NULL`) : `POST v1/inventaire/ligne/commentaire`
+(`InventaireRessource.majCommentaireLigne`, `InventaireServiceImpl.enregistrerCommentaireLigne`,
+`CommentairesInventaire.normaliser`) rend 200 `{success:true, str_COMMENTAIRE}` (vide = retiré), 404 « Cette ligne
+d'inventaire n'existe plus. », 409 sur un inventaire clôturé (« … le commentaire n'a pas été enregistré … »), 401 sans
+session ; un champ `status` est ajouté à ces réponses. Texte normalisé (caractères de contrôle, espaces multiples), coupé
+à 255 caractères, non journalisé, sans effet sur la quantité ni sur `dt_UPDATED`. `GET v1/inventaire/detail` porte
+`str_COMMENTAIRE` (jamais `null`) sur chaque ligne et accepte `str_TYPE=COMMENTE`. Conforme à la transmission.
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes

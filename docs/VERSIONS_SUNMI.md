@@ -74,7 +74,13 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.11.0+64** (`pubspec.yaml`) : suggestion de réserve collectée au
+Version en préparation (pas encore publiée) : **5.12.0+65** (`pubspec.yaml`) : Mise à jour Emplacement, nouveau mode
+« Par emplacement » (choisir l'emplacement, scanner ou chercher au clavier les produits, valider : mise à jour un par un,
+erreurs gardées pour réessayer) ; mode existant corrigé (le champ emplacement du produit suivant accepte de nouveau la
+saisie) ; « Tous » n'est plus proposé comme emplacement (voir `docs/NOTE_VERSION_5.12.0.md`). Prestige Pointage reste
+1.5.3+13.
+
+Avant : **5.11.0+64** (`pubspec.yaml`) : suggestion de réserve collectée au
 terminal (après une quantité, la fenêtre passe d'elle-même au produit suivant non saisi ; douchette ; « n / total ») et
 bouton « Valider la sortie » (Réserve → Rayon) / « Valider l'entrée » (Rayon → Réserve), « Traiter » si le sens est
 inconnu ; vente / prévente : le nom ou le code complet tapé pendant une recherche en cours est de nouveau cherché (la

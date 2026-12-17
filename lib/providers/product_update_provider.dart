@@ -10,6 +10,7 @@ import 'package:prestige_vente_app/api/models/rayon.dart';
 // MODIFICATION : Import pour les détails du produit
 import 'package:prestige_vente_app/api/models/product_search_result.dart';
 import 'package:prestige_vente_app/services/product_finder.dart';
+import 'package:prestige_vente_app/screens/product_update/emplacement_lot.dart' show rayonAssignable;
 
 class ProductUpdateProvider with ChangeNotifier, PagedProductSearchHost {
   ApiService _apiService;
@@ -120,6 +121,24 @@ class ProductUpdateProvider with ChangeNotifier, PagedProductSearchHost {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  /// 5.12.0 : mode « Par emplacement » : recherche à part (le mode produit garde la sienne).
+  late final PagedProductSearch lotSearch = PagedProductSearch(() => _apiService);
+
+  /// 5.12.0 : met UN produit du lot dans [rayon] (même route que [updateEmplacement]) ; null si enregistré, sinon le
+  /// message à afficher sur la ligne. Hors ligne : enregistré sur l'appareil, envoyé au retour du serveur (H3).
+  Future<String?> majEmplacementLot(ProductSearchResult p, Rayon rayon) async {
+    if (!rayonAssignable(rayon)) return 'Emplacement invalide : choisissez-le dans la liste.';
+    if (HorsLigne.instance.offline) {
+      try {
+        await StockHorsLigne.instance.queue.setEmplacement(produitId: p.lgFAMILLEID, produit: p.strNAME, rayonId: rayon.id, rayon: rayon.libelle);
+        return null;
+      } catch (_) {
+        return 'Hors ligne : emplacement non enregistré sur l\'appareil.';
+      }
+    }
+    return _apiService.majEmplacementProduit(p.lgFAMILLEID, rayon.id);
   }
 
   Future<bool> updateEmplacement(String rayonId) async {
