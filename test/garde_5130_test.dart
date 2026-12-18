@@ -70,13 +70,13 @@ void main() {
     }
   });
 
-  test('documents serveur : demande 85 rédigée, demande 84 à jour ; consolidées jamais modifiées par cette version', () {
+  test('documents serveur : demande 86 rédigée, demande 84 à jour ; consolidées jamais modifiées par cette version', () {
     final t = _lire('docs/serveur/TRANSMISSION_SERVEUR_2026-10-15.md');
-    expect(t, contains('### Demande 85 — Recherche « contient »'));
-    expect(t, contains('\n| 85 | Recherche « contient »'));
-    expect(t.indexOf('### Demande 85'), lessThan(t.indexOf('## 5. Récapitulatif')));
+    expect(t, contains('### Demande 86 — Recherche « contient »'));
+    expect(t, contains('\n| 86 | Recherche « contient »'));
+    expect(t.indexOf('### Demande 86'), lessThan(t.indexOf('## 5. Récapitulatif')));
     expect(t, contains('Prestige Mobile 5.13.0 et PrestigePOS 1.26.0 **affichent le `msg` du serveur**'));
-    expect(_lire('docs/NOTE_VERSION_5.13.0.md'), contains('Demande au serveur : 85'));
+    expect(_lire('docs/NOTE_VERSION_5.13.0.md'), contains('Demande au serveur : 86'));
     expect(_lire('docs/NOTE_VERSION_5.12.0.md'), contains('Aucune demande au serveur.'));
   });
 }
