@@ -3,6 +3,11 @@
 // Le serveur cherche « commence par » (LIKE 'texte%') et accepte le joker % : en « Contient »,
 // l'appli envoie « %mot1%mot2 » (docs/PLAN_EVOLUTION_MOBILE.md §7). Les CODES scannés ou tapés
 // ne passent jamais par ici (recherche exacte, voir ProductLookup.byCode).
+// 5.13.0 (retour du pharmacien du 18/12 : « ajoute aussi contient dans la recherche de client à la vente à crédit,
+// recherche de produit… ») : « Contient » devient le réglage PAR DÉFAUT. Un appareil où « Commence par » a été
+// choisi dans les Réglages le garde. Les serveurs actuels font déjà « contient » avec ce joker : vente/search
+// (SalesServiceImpl.buildSearchProduitPredicats : LIKE query + '%'), client/all (ClientServiceImpl.findClientAssurance,
+// util.RechercheClient.motif). Moins de 3 caractères : toujours « commence par ».
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,11 +34,15 @@ extension SearchModeInfo on SearchMode {
   SearchMode get other => this == SearchMode.commencePar ? SearchMode.contient : SearchMode.commencePar;
 }
 
-/// Préférence mémorisée sur l'appareil (« Commence par » par défaut = comportement d'avant).
+/// Préférence mémorisée sur l'appareil (5.13.0 : « Contient » par défaut ; avant, « Commence par »).
 class SearchModePrefs {
   SearchModePrefs._();
   static const key = 'recherche_mode_v1';
 
+  /// 5.13.0 : mode d'un appareil où rien n'a été choisi, appliqué au démarrage par [load] (main.dart).
+  static const SearchMode parDefaut = SearchMode.contient;
+
+  /// Mode courant. Avant [load] (premier dessin, tests d'écrans isolés) : « Commence par », comme avant la 5.13.0.
   static final ValueNotifier<SearchMode> mode = ValueNotifier<SearchMode>(SearchMode.commencePar);
 
   static SearchMode get current => mode.value;
@@ -41,7 +50,11 @@ class SearchModePrefs {
   static Future<SearchMode> load() async {
     try {
       final v = (await SharedPreferences.getInstance()).getString(key);
-      mode.value = v == SearchMode.contient.name ? SearchMode.contient : SearchMode.commencePar;
+      mode.value = v == SearchMode.commencePar.name
+          ? SearchMode.commencePar
+          : v == SearchMode.contient.name
+              ? SearchMode.contient
+              : parDefaut;
     } catch (_) {}
     return mode.value;
   }
@@ -128,4 +141,27 @@ class SearchModeChip extends StatelessWidget {
           );
         },
       );
+}
+
+final RegExp _numeroClient = RegExp(r'^[0-9 .\-+/]+$');
+
+/// 5.13.0 : la saisie ressemble à un numéro (téléphone, matricule) : chiffres et séparateurs, au moins 3 chiffres
+/// (même règle que util.RechercheClient.chiffres du serveur).
+bool ressembleNumero(String texte) {
+  final t = texte.trim();
+  return _numeroClient.hasMatch(t) && t.replaceAll(RegExp(r'[^0-9]'), '').length >= 3;
+}
+
+/// 5.13.0 : paramètres `query` (et `mode`) de `GET v1/client/all` (vente assurance et carnet) pour [envoye], le texte
+/// rendu par [serverQuery].
+/// - « Commence par » (pas de joker en tête) : inchangé, `query` seul.
+/// - « Contient » : `mode=contient` en plus (serveur : ClientServiceImpl.findClientAssurance, util.RechercheClient,
+///   retours du 13/10 : matricule, nom, prénom, nom complet, code interne ET téléphone « contient »). Un numéro part
+///   alors SANS joker ni séparateur : avec « % » le serveur ne compare pas le téléphone (RechercheClient.chiffres).
+///   Un serveur qui ignore `mode` cherche le début du numéro, comme avant ; le texte garde son joker « %nom ».
+Map<String, String> parametresRechercheClient(String envoye) {
+  if (!envoye.startsWith('%')) return {'query': envoye};
+  final sansJoker = envoye.replaceAll('%', ' ');
+  if (ressembleNumero(sansJoker)) return {'query': sansJoker.replaceAll(RegExp(r'[^0-9]'), ''), 'mode': 'contient'};
+  return {'query': envoye, 'mode': 'contient'};
 }

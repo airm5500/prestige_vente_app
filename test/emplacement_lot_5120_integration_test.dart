@@ -35,7 +35,7 @@ void main() {
 
   test('échecs : 5xx, refus métier (200 success false), serveur coupé → message par ligne', () => avecVraiHttp(() async {
         final api = ApiService(baseUrl: srv.base);
-        srv.routes[_route] = (_) => const ReponseLocale({'error': 'x'}, statut: 500);
+        srv.routes[_route] = (_) => const ReponseLocale({'success': false}, statut: 500); // 5.13.0 : corps sans message
         expect(await api.majEmplacementProduit('pX', 'r3'), 'Refusé par le serveur (HTTP 500).');
         srv.routes[_route] = (_) => const ReponseLocale({'success': false, 'msg': 'Vous êtes déconnecté'});
         expect(await api.majEmplacementProduit('pX', 'r3'), 'Vous êtes déconnecté');
@@ -45,7 +45,7 @@ void main() {
 
   test('lot contre le serveur : un par un, erreur au milieu sans blocage ; « Tous » jamais envoyé', () => avecVraiHttp(() async {
         srv.routes[_route] = (r) => r.json['id'] == 'p2'
-            ? const ReponseLocale({'error': 'x'}, statut: 500)
+            ? const ReponseLocale({'success': false}, statut: 500) // 5.13.0 : sans message (un message serait affiché)
             : const ReponseLocale({'success': true, 'conflits': [], 'msg': ''}, statut: 202);
         final provider = ProductUpdateProvider(ApiService(baseUrl: srv.base));
         expect(await provider.majEmplacementLot(_p('p9'), Rayon(id: 'ALL', libelle: 'Tous')), contains('Emplacement invalide'));

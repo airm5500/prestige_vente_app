@@ -1,5 +1,6 @@
 // lib/screens/delivery_control/delivery_detail_screen.dart
 // 10/10/2026 : présentations A/B/C, progression, filtres, quantités contrôlées bornées.
+import 'package:prestige_vente_app/services/recherche_contient.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -174,11 +175,9 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> with Presen
   }
 
   /// Lignes correspondant à la recherche (nom ou CIP).
-  List<CommandeItem> _searched(DeliveryControlProvider provider) {
-    final query = _searchController.text.trim().toLowerCase();
-    if (query.isEmpty) return provider.items;
-    return provider.items.where((item) => item.nomProduit.toLowerCase().contains(query) || item.cip.contains(query)).toList();
-  }
+  /// 5.13.0 : « contient » sans casse ni accents, plusieurs mots tous présents ; CIP identique en tête (scan).
+  List<CommandeItem> _searched(DeliveryControlProvider provider) =>
+      filtrerContient(provider.items, _searchController.text, (item) => [item.nomProduit, item.cip], code: (item) => item.cip);
 
   bool _hasGap(DeliveryControlProvider provider, CommandeItem item) {
     final q = provider.checkedQuantities[item.id];

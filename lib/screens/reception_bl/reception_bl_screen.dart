@@ -196,13 +196,9 @@ class _ReceptionBlScreenState extends State<ReceptionBlScreen> with Presentation
   }
 
   /// Cherche les lignes du BL correspondant aux codes (données à jour : saisies des collègues comprises).
-  Future<List<ReceptionLine>> _find(List<String> queries) async {
-    for (final q in queries) {
-      final found = await widget.gateway.lines(widget.bl.id, query: q);
-      if (found.isNotEmpty) return found;
-    }
-    return const [];
-  }
+  /// 5.13.0 : un NOM tapé (saisie au clavier, sans DataMatrix) est cherché « contient » ([chercherLignesBl]).
+  Future<List<ReceptionLine>> _find(List<String> queries, {bool dataMatrix = false}) =>
+      chercherLignesBl((q) => widget.gateway.lines(widget.bl.id, query: q), queries, dataMatrix: dataMatrix);
 
   Future<void> _onScan(String raw) async {
     if (_busy) return;
@@ -219,7 +215,7 @@ class _ReceptionBlScreenState extends State<ReceptionBlScreen> with Presentation
     setState(() => _busy = true);
     List<ReceptionLine> found;
     try {
-      found = await _find(queries);
+      found = await _find(queries, dataMatrix: dm != null);
     } catch (_) {
       if (mounted) {
         setState(() => _busy = false);

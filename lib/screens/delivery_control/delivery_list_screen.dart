@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:prestige_vente_app/services/recherche_contient.dart';
 import 'package:prestige_vente_app/api/models/commande.dart';
 import 'package:prestige_vente_app/providers/delivery_control_provider.dart';
 import 'package:prestige_vente_app/screens/delivery_control/delivery_detail_screen.dart';
@@ -119,11 +120,8 @@ class _DeliveryListScreenState extends State<DeliveryListScreen> with Presentati
     return _Status.todo;
   }
 
-  bool _matches(Commande c) {
-    if (_query.isEmpty) return true;
-    final q = _query.toLowerCase();
-    return c.ref.toLowerCase().contains(q) || c.grossiste.toLowerCase().contains(q);
-  }
+  /// 5.13.0 : « contient » sans casse ni accents, plusieurs mots tous présents (n°, grossiste ou date).
+  bool _matches(Commande c) => contientTousLesMots(_query, [c.ref, c.grossiste, c.date]);
 
   // --- Ouverture d'une commande (logique d'origine, protégée contre le double tap) ---
   Future<void> _open(DeliveryControlProvider provider, Commande commande) async {

@@ -28,6 +28,7 @@
 // traité par la file pour l'opération entière (gardée, ou sortie de la file) ; les opérations suivantes partent.
 import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
+import 'package:prestige_vente_app/api/message_serveur.dart';
 import 'package:prestige_vente_app/horsligne/client_ref.dart';
 import 'package:prestige_vente_app/horsligne/routes_app_vente.dart';
 import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
@@ -508,7 +509,8 @@ class StockSender {
       if (r.ok && r.map['success'] != false) {
         await _set(op, l, StockLineEtat.applied);
       } else {
-        await _set(op, l, StockLineEtat.rejected, r.msg ?? 'Refusé par le serveur (produit ou emplacement inconnu) — code ${r.status}.');
+        // 5.13.0 : message du serveur (msg, message, errors, error ou texte court) s'il y en a un.
+        await _set(op, l, StockLineEtat.rejected, r.msg ?? messageServeur(r.body) ?? 'Refusé par le serveur (produit ou emplacement inconnu) — code ${r.status}.');
       }
     }
   }

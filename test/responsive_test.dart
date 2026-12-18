@@ -121,7 +121,7 @@ class _Gw implements VenteGateway {
   @override
   Future<VenteResult<List<ProductSearchResult>>> searchProducts(String query) async {
     await _wait();
-    final q = query.toLowerCase();
+    final q = query.toLowerCase().replaceAll('%', ''); // 5.13.0 : joker « contient » du serveur
     return VenteOk([_doli, _effer].where((p) => p.strNAME.toLowerCase().contains(q) || p.intCIP == query).toList());
   }
 
@@ -175,7 +175,8 @@ class _Gw implements VenteGateway {
   @override
   Future<VenteResult<List<ClientAssurance>>> searchClients(String query, {required String typeClientId}) async {
     await _wait();
-    return VenteOk([client].where((c) => c.fullName.toLowerCase().contains(query.toLowerCase())).toList());
+    // 5.13.0 : « Contient » par défaut (réglage lu par l'écran des paramètres) : le joker « % » de tête est celui du serveur.
+    return VenteOk([client].where((c) => c.fullName.toLowerCase().contains(query.toLowerCase().replaceAll('%', ''))).toList());
   }
 
   @override

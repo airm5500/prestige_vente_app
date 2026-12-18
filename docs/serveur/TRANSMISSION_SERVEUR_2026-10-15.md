@@ -2186,6 +2186,169 @@ session ; un champ `status` est ajouté à ces réponses. Texte normalisé (cara
 à 255 caractères, non journalisé, sans effet sur la quantité ni sur `dt_UPDATED`. `GET v1/inventaire/detail` porte
 `str_COMMENTAIRE` (jamais `null`) sur chaque ligne et accepte `str_TYPE=COMMENTE`. Conforme à la transmission.
 
+### Demande 84 — Mise à jour de l'emplacement d'un produit (`POST v1/fichearticle/produit/update-lite-info`) : droit, produit inconnu, emplacement inconnu (P2, constat de l'équipe mobile du 17/12)
+
+**Contexte.** Prestige Mobile 5.12.0 ajoute le mode « Par emplacement » au menu « Mise à jour Emplacement ». On
+choisit un emplacement, on scanne ou on cherche les produits, puis la validation met à jour les produits **un par un**
+avec la route existante :
+
+```
+POST v1/fichearticle/produit/update-lite-info
+{ "id": "<lg_FAMILLE_ID>", "rayonId": "<lg_ZONE_GEO_ID>" }
+→ 202 { "success": true, "conflits": [], "msg": "" }
+```
+
+Il ne faut **pas de nouvelle route**, ni de route par lot : un appel par produit convient. Ce mode envoie seulement
+plus de mises à jour d'affilée que l'écran actuel. En relisant la route (`integration/recette-2026-10-29`, tête
+`98617e36` : `FicheArticleRessource.updateProduit` → `FicheArticleServiceImpl.updateProduitLiteInfo`), nous avons
+relevé trois points.
+
+#### 84.1 — Aucun droit n'est vérifié (P2, sécurité)
+
+`AuthenticationFilter` exige bien une session (401 sinon). En revanche, `updateProduit` ne vérifie **aucun
+privilège**, alors que les routes voisines le font (`P_BTN_IMPORT_ARTICLE`, `P_SM_PARAMETER_MANAGER`, …). Tout
+compte connecté peut donc changer l'emplacement, le code EAN fabricant, les codes géo et le colisage de n'importe quel
+produit. Cela vaut depuis le web comme depuis le mobile.
+
+Demandé :
+
+- Vérifier un privilège avant toute écriture. Deux choix possibles, que le serveur arbitre :
+  - **(recommandé)** créer un nouveau privilège, par exemple `P_MAJ_EMPLACEMENT`, qui ne porte que sur le
+    changement d'emplacement (`rayonId`) ;
+  - ou réutiliser le privilège qui autorise déjà la modification de la fiche article sur le web, pour toute la
+    route.
+- Une migration doit donner ce privilège à **tous les profils qui ont aujourd'hui accès** à l'écran web ou au menu
+  mobile, pour que personne ne perde l'accès le jour du déploiement.
+- Sans le droit, rendre **403** `{ "success": false, "msg": "Vous n'avez pas le droit de modifier l'emplacement des produits." }`
+  et ne rien écrire. Garder 401 en l'absence de session, et l'appliquer avant le 403, comme pour la demande 61.
+- Ajouter le privilège à `GET v1/user/droits`, pour que l'application puisse masquer le menu aux comptes qui ne l'ont
+  pas.
+
+#### 84.2 — Un produit inconnu provoque une erreur 500 (P3)
+
+`updateProduitLiteInfo` fait `em.find(TFamille.class, id)` puis utilise le résultat sans tester `null`
+(`ModificationFiche.photo(famille)`, `famille.set…`). Un `id` inconnu ou supprimé, par exemple un produit retiré entre
+le scan et la validation, provoque donc une `NullPointerException` et une **erreur 500** sans message.
+
+Demandé : **404** `{ "success": false, "msg": "Ce produit n'existe plus." }`, sans écriture ni ligne de journal.
+
+#### 84.3 — Un emplacement inconnu **vide** l'emplacement du produit (P2, perte de donnée)
+
+Quand `rayonId` n'est pas vide, `em.find(TZoneGeographique.class, rayonId)` est affecté sans contrôle :
+
+```java
+TZoneGeographique geographique = em.find(TZoneGeographique.class, updateProduit.getRayonId());
+famille.setLgZONEGEOID(geographique);   // null si l'id est inconnu
+famille.setLgZONEGEOID(geographique);   // (ligne en double)
+```
+
+Un `rayonId` inconnu efface donc l'emplacement du produit, et la route répond quand même **202**. C'est notamment le
+cas de `ALL`, le pseudo-emplacement « Tous » que `GET v1/common/rayons` (`CommonRessource.loadRayons`) ajoute à la liste
+pour les filtres. Un client qui le propose comme emplacement cible efface les emplacements sans le savoir.
+
+Prestige Mobile 5.12.0 ne propose plus et n'envoie plus `ALL`, mais la route doit se protéger elle-même.
+
+Demandé :
+
+- Si `rayonId` est fourni et ne correspond à aucune zone géographique, rendre **400**
+  `{ "success": false, "msg": "Emplacement inconnu." }` et ne **rien écrire**, pas même les autres champs du corps.
+- Retirer la ligne `setLgZONEGEOID` en double.
+- Le comportement actuel pour `rayonId` absent ou vide est conservé : l'emplacement reste inchangé.
+
+#### Ce qui ne change pas
+
+- Le contrat de succès reste le même : **202** avec `success`, `conflits` et `msg` (contrôle des codes géo, plan du
+  29/11, point 6).
+- La journalisation `MODIFICATION_FICHE_PRODUIT` est conservée, au nom de l'utilisateur connecté.
+- Les autres champs du corps (`codeEanFabriquant`, `codeGeoArticle`, `codeGeoReserve`, `colisage`) ne changent pas.
+- Aucune donnée de patient ou de client n'est concernée.
+
+#### Côté application
+
+- Prestige Mobile 5.12.0 et PrestigePOS 1.25.0 traitent déjà tout code autre que 202 comme un échec **de la ligne
+  concernée**. Le produit reste dans la liste pour réessayer, et les autres produits continuent d'être mis à jour.
+- Prestige Mobile 5.13.0 et PrestigePOS 1.26.0 **affichent le `msg` du serveur** dès qu'il est présent (403, 404,
+  400, 409, 500… ; à défaut `message`, `errors`, `error` ou un texte court), dans les deux modes de « Mise à jour
+  Emplacement » et dans « Mise à jour EAN » (même route). Sans message, le texte d'avant reste affiché (« Refusé par le
+  serveur (HTTP n). » par ligne, « Échec de la mise à jour de l'emplacement. » sinon) ; 401 : traitement de session
+  habituel. Le corps de la réponse n'est jamais journalisé. Le menu sera masqué selon `GET v1/user/droits` quand le
+  privilège y figurera.
+- Pour l'application, aucune capacité n'est nécessaire : les trois changements ne touchent que les cas d'erreur.
+
+---
+
+### Demande 85 — Recherche « contient » : plusieurs mots dans n'importe quel ordre pour les produits et les clients ; texte de recherche passé en paramètre dans les listes de commandes et de BL (P3 ; P2 pour 85.3, retour du pharmacien du 18/12)
+
+**Contexte.** Le pharmacien demande, le 18/12, de pouvoir chercher « par contient » : « comme ça on peut saisir une
+partie du code ou du nom », au menu Pointage BL, puis aussi dans la recherche de client de la vente à crédit, la
+recherche de produit, la Réception BL et le Contrôle Livraison. Prestige Mobile 5.13.0 (et PrestigePOS 1.26.0) le
+font **sans attendre le serveur** :
+
+- les listes qui sont lues en entier (BL de la période dans Pointage BL, commandes et BL de la Réception BL,
+  commandes et produits du Contrôle Livraison, lignes d'un BL) sont filtrées sur l'appareil : chaque mot tapé, quelque
+  part, sans casse ni accents ;
+- les produits (`GET v1/vente/search`) et les clients de la vente à crédit (`GET v1/client/all`) sont trop nombreux
+  pour être lus en entier. L'application envoie donc, par défaut, la recherche « contient » que le serveur sait déjà
+  faire : `query=%doli%1000` pour les produits (`SalesServiceImpl.buildSearchProduitPredicats` ajoute `%` et garde
+  les jokers), `mode=contient` pour les clients (`ClientServiceImpl.findClientAssurance`, `util.RechercheClient`,
+  retours du 13/10). Un numéro (téléphone, matricule) part sans joker avec `mode=contient`.
+
+Serveur lu (lecture seule) : `integration/recette-2026-10-29`, tête `98617e36`. Il reste deux limites côté serveur, et
+un point de sécurité relevé en lisant les routes.
+
+#### 85.1 — Produits (`GET v1/vente/search`) : chaque mot, dans n'importe quel ordre (P3)
+
+Aujourd'hui `query=%doli%1000` devient `LIKE '%doli%1000%'` : les mots doivent être **dans l'ordre tapé**.
+« 1000 doli » ne trouve pas « DOLIPRANE 1000MG », alors que l'utilisateur pense « tous les mots ».
+
+Demandé, **sans changer le paramètre** : quand `query` contient un `%`, le découper en mots (sur `%` et les espaces)
+et exiger que **chaque mot** figure dans l'un des champs déjà cherchés (`intCIP`, `strCODEARTICLE`, `strNAME`,
+`codeEanFabriquant`, `intEAN13`), c'est-à-dire un `AND` de `OR (champ LIKE '%mot%')`. Même règle dans
+`produitsCount`. L'ordre (`ordreRechercheProduits` : codes exacts d'abord, puis le nom) et la pagination ne changent
+pas. Sans `%` (« commence par », codes scannés), rien ne change.
+
+#### 85.2 — Clients (`GET v1/client/all`, `mode=contient`) : chaque mot, dans n'importe quel ordre (P3)
+
+Avec `mode=contient`, `util.RechercheClient.motif` donne `%kouassi%awa%` : « awa kouassi » ne trouve pas le client
+dont le prénom est saisi avant le nom. Demandé : avec `mode=contient` seulement, chaque mot doit figurer dans l'un des
+champs déjà cherchés (matricule, prénom, nom, code interne ; téléphone et adresse quand le mot est un numéro, sans
+séparateurs). Sans `mode` ou avec `mode=commence`, rien ne change. Le même traitement conviendrait à
+`GET v1/client/lambda` (`findClientLambda`).
+
+Pour 85.1 et 85.2 : merci de confirmer que la comparaison ignore les accents et la casse (interclassement
+`utf8_general_ci` ou équivalent des colonnes `str_NAME`, `str_FIRST_NAME`, `str_LAST_NAME`). Si ce n'est pas le cas,
+comparer sur une forme sans accents.
+
+#### 85.3 — Texte de recherche inséré dans la requête SQL (P2, sécurité)
+
+En lisant les routes des listes, nous avons vu que le texte tapé est **collé dans la requête** au lieu d'être passé en
+paramètre :
+
+- `OrderServiceImpl.fetchListBonsDetails` et `getListBonsDetailsCount` (`GET v1/commande/bon/items/{id}?query=`,
+  lignes d'un BL) : `String.format(" AND (t.lgFAMILLEID.intCIP LIKE '%s' …)", search + "%", …)` dans une requête JPQL ;
+- `OrderServiceImpl.buildQuery` (`GET v1/commande/list` et `v1/commande/list/passees`) :
+  `" AND (o.str_REF_ORDER LIKE '{search}' …)".replace("{search}", search)` dans une requête SQL native.
+
+Une apostrophe dans la saisie (« L'OREAL ») casse la requête, et un texte construit exprès peut la modifier. Demandé :
+passer le motif en paramètre lié (`setParameter`), comme `getListBonsPredicats` (critères JPA). Le résultat attendu ne
+change pas. L'application ne dépend pas de ce point : elle envoie à ces routes des codes scannés, ou un texte vide puis
+filtre sur l'appareil.
+
+#### Ce qui ne change pas
+
+- Aucune route, aucun paramètre, aucune capacité nouvelle : 85.1 et 85.2 ne changent que la façon de comparer quand
+  le client demande déjà « contient » (`%` dans `query`, ou `mode=contient`).
+- `GET v1/commande/list-bons` (Pointage BL) n'a pas besoin de changer : l'application lit tous les BL de la période
+  (`limit=9999`) et cherche sur l'appareil, y compris le grossiste et le n° de commande.
+- Aucune donnée de patient ou de client n'est envoyée en plus ; les journaux ne contiennent pas les saisies.
+
+#### Côté application
+
+- Prestige Mobile 5.13.0 et PrestigePOS 1.26.0 envoient déjà les formes ci-dessus. Avec un serveur qui n'a pas 85.1 ou
+  85.2, les mots doivent être dans l'ordre tapé ; avec un serveur qui n'a pas `mode` (antérieur aux retours du 13/10),
+  un numéro de client est cherché par son début, comme avant.
+- Le réglage « Commence par » reste disponible (Réglages > Apparence et puce « Début / Contient » de la vente).
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes
@@ -2228,5 +2391,7 @@ session ; un champ `status` est ajouté à ces réponses. Texte normalisé (cara
 | 79 | Badge du téléphone (`GET v1/rh/moi/badge`) : `format` = format de la DERNIÈRE impression sur le web (nouvelle colonne `t_rh_badge.code_impression`), QR par défaut pour un badge jamais imprimé (premier secret tiré comme à la 1re impression QR) ; champ `imprime` ; aujourd'hui le format est deviné d'après la présence du secret | Prestige Pointage | P2 |
 | 80 | Synchronisations des terminaux (réponses de l'équipe mobile : liste réelle de la file, officine et heure de saisie gardées depuis Mobile 5.9.0) : 80.1 champ `autreOfficine` dans `POST v1/app-vente/synchronisation/etat` (`memeOfficine` toujours vrai avec l'`X-Officine` demandé par la note) ; 80.2 types `PEREMPTION` / `PERIME` / `EMPLACEMENT` (facultatif) ; à confirmer : une ligne de journal par écriture, âge maximal appliqué aux pointages | Mobile | P2 / P3 |
 | 81 | Pointage BL et contrôle réserve : quantités vendue et entrée par ligne depuis la référence du stock comparé (`GET v1/commande/bon/{blId}/mouvements?reference=THEORIQUE\|MACHINE`, capacité `mouvementsPointageBl` ; `GET v1/suggestion-reserve/{id}/mouvements?depuis=`, `mouvements` + `dt_LECTURE` dans l'entête du pointage) ; « Total vente » dessiné sur le ticket de prévente assurance / carnet (`ConversionTicket.prevente`), capacité `ticketPreventeTotal` | Mobile | P2 |
+| 84 | Mise à jour de l'emplacement (`POST v1/fichearticle/produit/update-lite-info`) : 84.1 privilège vérifié (403, nouveau `P_MAJ_EMPLACEMENT` recommandé, donné par migration aux profils actuels, listé dans `GET v1/user/droits`) ; 84.2 produit inconnu → 404 au lieu de 500 ; 84.3 `rayonId` inconnu (dont `ALL` de `common/rayons`) → 400 sans écriture au lieu de vider l'emplacement | Mobile, PrestigePOS | P2 / P3 |
+| 85 | Recherche « contient » (retour du pharmacien du 18/12) : 85.1 `GET v1/vente/search` avec `%` dans `query` : chaque mot dans n'importe quel ordre (`AND` de `OR LIKE '%mot%'`), même paramètre ; 85.2 `GET v1/client/all` avec `mode=contient` : idem (prénom avant ou après le nom, numéro sans séparateurs) ; accents et casse ignorés à confirmer ; 85.3 sécurité : motif de recherche passé en paramètre lié dans `OrderServiceImpl.fetchListBonsDetails` / `getListBonsDetailsCount` (`commande/bon/items`) et `buildQuery` (`commande/list`, `list/passees`) au lieu d'être collé dans la requête | Mobile, PrestigePOS | P3 ; P2 (85.3) |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.

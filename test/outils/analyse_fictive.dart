@@ -6,6 +6,7 @@ import 'package:prestige_vente_app/accueil/fiche_produit_screen.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 
 import 'app_e2e.dart';
+import 'parcours_vente.dart' show likeServeur;
 
 const analyseDoli = 'DOLIPRANE 1000MG CP B/8';
 const analyseDoliD = 'DOLIPRANE 1000MG CP B/8 DETAIL';
@@ -60,8 +61,9 @@ const lentAnalyse = Duration(seconds: 4);
 AppE2E appAnalyse({Duration info = lentAnalyse, Duration? infoLot, Duration images = Duration.zero}) {
   final app = AppE2E()..serveur.activerModules();
   app.serveur.routes['GET /vente/search'] = (r) {
-    final q = (r.query['query'] ?? '').toUpperCase().replaceAll('%', '');
-    final l = [for (final p in catalogueAnalyse) if ((p['strNAME'] as String).startsWith(q) || (p['intCIP'] as String).startsWith(q)) p];
+    // 5.13.0 : comme le serveur (LIKE query + '%') : un « % » tapé ou envoyé (« Contient ») est un joker.
+    final like = likeServeur(r.query['query'] ?? '');
+    final l = [for (final p in catalogueAnalyse) if (like.hasMatch(p['strNAME'] as String) || like.hasMatch(p['intCIP'] as String)) p];
     return FauxServeurPrestige.ok({'data': l, 'total': l.length});
   };
   bool cipExact(String q) => catalogueAnalyse.any((p) => p['intCIP'] == q);

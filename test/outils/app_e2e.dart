@@ -102,6 +102,10 @@ class AppE2E {
       'interface_nouvelle_version_v1': interfaceNouvelle,
       if (resterConnecte) ...{'stay_connected': true, 'saved_login': login},
       if (nomAppareil != null) NomAppareil.prefNom: nomAppareil,
+      // 5.13.0 : « Contient » est le réglage par défaut ; les parcours existants, écrits pour « Commence par »
+      // (requêtes attendues « doli », « 3595 »), gardent ce choix enregistré. Le défaut est vérifié par
+      // recherche_clients_produits_5130 (et `prefs` peut le retirer ou le changer).
+      SearchModePrefs.key: SearchMode.commencePar.name,
       ...prefs,
     });
     FlutterSecureStorage.setMockInitialValues(resterConnecte && !vierge ? {IdentifiantsSecurises.cleSure: motDePasse} : {});

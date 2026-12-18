@@ -109,7 +109,12 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
     return _findBl(blId).statutTraitement == "EN_COURS";
   }
 
+  /// 5.13.0 : n° de la dernière lecture de la liste des BL : la réponse d'une lecture plus ancienne (autre période,
+  /// accueil et écran lancés en même temps) n'écrase jamais la liste demandée en dernier.
+  int _lectureBl = 0;
+
   Future<void> fetchBonsLivraison({String? query, String? dtStart, String? dtEnd}) async {
+    final lecture = ++_lectureBl;
     _isLoading = true;
     _currentBlQuery = query ?? _currentBlQuery;
     _currentBlDtStart = dtStart;
@@ -118,9 +123,11 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
 
     notifyListeners();
 
+    List<BonLivraison>? lus;
+    String? erreur;
     try {
       // Hors ligne : copie locale (H3) ; en ligne : inchangé.
-      _bonsLivraison = HorsLigne.instance.offline
+      lus = HorsLigne.instance.offline
           ? await StockHorsLigne.instance.blsClotures(query: _currentBlQuery, dtStart: _currentBlDtStart, dtEnd: _currentBlDtEnd)
           : await _apiService.getBonsLivraison(
               query: _currentBlQuery,
@@ -129,8 +136,11 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
             );
     } catch (e) {
       // La liste précédente reste affichée ; l'écran montre l'erreur avec « Réessayer ».
-      _loadError = e is ApiLoadException || e is StockHorsLigneException ? '$e' : 'Impossible de charger les BL : $e';
+      erreur = e is ApiLoadException || e is StockHorsLigneException ? '$e' : 'Impossible de charger les BL : $e';
     }
+    if (lecture != _lectureBl) return; // réponse périmée : la lecture la plus récente l'emporte
+    if (lus != null) _bonsLivraison = lus;
+    _loadError = erreur;
 
     _isLoading = false;
     notifyListeners();
