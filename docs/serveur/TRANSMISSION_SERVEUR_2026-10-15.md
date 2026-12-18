@@ -2349,6 +2349,20 @@ filtre sur l'appareil.
   un numéro de client est cherché par son début, comme avant.
 - Le réglage « Commence par » reste disponible (Réglages > Apparence et puce « Début / Contient » de la vente).
 
+
+### Demande 84 : livrée (branche `PRES-/demande84-emplacement-produit`, tête `eac3724f`), pas encore fusionnée dans `integration/recette-2026-10-29`
+
+Réponse du serveur du 18/12 jointe : `TRANSMISSION_MOBILE_2026-12-18_demande84-emplacement.md`. Code relu
+(`FicheArticleRessource.updateProduit`, migration `V8.8.9__droit_maj_emplacement.sql`), conforme à la demande :
+401 sans session, puis 403 sans `P_MAJ_EMPLACEMENT` (seulement quand `rayonId` est fourni, et seulement si le
+privilège existe en base), puis 404 « Ce produit n'existe plus. » et 400 « Emplacement inconnu. » (dont `ALL`), tous
+avant la moindre écriture ; 202 inchangé. La migration donne le droit à tous les rôles ; `GET v1/user/droits` le
+liste. Tête de `integration/recette-2026-10-29` au 18/12 : `fe02b2dd`, qui ne contient pas encore la branche.
+
+Côté application : Prestige Mobile 5.13.0 / PrestigePOS 1.26.0 affichent déjà le `msg` de ces refus sur la ligne
+concernée. Le menu n'est **pas** masqué selon `P_MAJ_EMPLACEMENT` : un serveur qui n'a pas encore la migration ne le
+liste pour personne, et le masquer ferait disparaître le menu pour tous les comptes.
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes
