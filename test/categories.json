@@ -359,6 +359,8 @@
     "test/message_serveur_5130_test.dart": "integration",
     "test/recherche_contient_5130_test.dart": "ecrans",
     "test/recherche_clients_produits_5130_test.dart": "integration",
-    "test/garde_5130_test.dart": "non_regression"
+    "test/garde_5130_test.dart": "non_regression",
+    "test/pdf_pointage_5140_test.dart": "unitaires",
+    "test/garde_5140_test.dart": "non_regression"
   }
 }

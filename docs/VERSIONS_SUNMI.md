@@ -74,7 +74,13 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.13.0+66** (`pubspec.yaml`) : recherche « contient » (partie du
+Version en préparation (pas encore publiée) : **5.14.0+67** (`pubspec.yaml`) : rapports PDF de pointage (Pointage
+BL, Contrôle de réception, Produits périmés) sobres et lisibles : noir et gris seulement (imprimables en noir et blanc),
+en-tête avec bloc « Informations », synthèse (lignes, conformes, écarts en plus / en moins, totaux), tableau 9 pt à
+en-tête répété, écarts signés en gras, pied « Page x / y » ; présentation seule, mêmes lignes et mêmes quantités (voir
+`docs/NOTE_VERSION_5.14.0.md`). Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.13.0+66** (`pubspec.yaml`) : recherche « contient » (partie du
 code ou du nom, sans casse ni accents, plusieurs mots) au Pointage BL, à la Réception BL et au Contrôle Livraison ;
 réglage « Contient » par défaut pour les produits et les clients de la vente à crédit ; Mise à jour Emplacement et
 Mise à jour EAN : message du serveur affiché en cas de refus (voir `docs/NOTE_VERSION_5.13.0.md`). Prestige Pointage

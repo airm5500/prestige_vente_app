@@ -12,11 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 String _lire(String p) => File(p).readAsStringSync();
 
 void main() {
-  test('versions : Prestige Pointage 1.5.2+12 puis 1.5.3+13 ; Prestige Mobile V3 5.8.0+60 puis 5.8.1+61 puis 5.9.0+62 puis 5.10.0+63 puis 5.11.0+64 puis 5.12.0+65 puis 5.13.0+66 ; note ; demande TestFlight', () {
+  test('versions : Prestige Pointage 1.5.2+12 puis 1.5.3+13 ; Prestige Mobile V3 5.8.0+60 puis 5.8.1+61 puis 5.9.0+62 puis 5.10.0+63 puis 5.11.0+64 puis 5.12.0+65 puis 5.13.0+66 puis 5.14.0+67 ; note ; demande TestFlight', () {
     final p = _lire('android/app/prestigepointage-version.properties');
     expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.3');
     expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '13');
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.13.0+66');
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.14.0+67');
     expect(File('docs/prestigepointage/NOTE_VERSION_1.5.2.md').existsSync(), isTrue);
     final demande = _lire('ios/DEMANDE_TESTFLIGHT_POINTAGE').split('\n');
     expect(demande.first.trim(), anyOf('1.5.2+12', '1.5.3+13'), reason: '1.5.3 : demande d\'envoi dans un commit séparé');
