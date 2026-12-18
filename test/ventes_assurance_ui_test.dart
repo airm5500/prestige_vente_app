@@ -524,6 +524,23 @@ void main() {
         'number_of_tickets_assurance': 2,
       }));
 
+  // 5.13.0 : la réponse d'une recherche déjà partie n'est jamais affichée sur une saisie modifiée entre-temps.
+  testWidgets('recherche client : réponse ancienne jamais affichée sur la saisie courante (5.13.0)', (tester) async {
+    _phone(tester);
+    final gw = _FakeGateway()..delay = const Duration(milliseconds: 300);
+    await _open(tester, gw, ListPresentation.dashboard);
+    await tester.enterText(_clientField, 'kou');
+    await tester.pump(const Duration(milliseconds: 700)); // recherche « kou » partie à 500 ms, réponse à 800 ms
+    await tester.enterText(_clientField, 'kouz');
+    await tester.pump(const Duration(milliseconds: 200)); // réponse « kou » arrivée, « kouz » pas encore partie
+    expect(find.text('KOUASSI Awa'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+    expect(find.text('KOUASSI Awa'), findsNothing);
+    await _searchClient(tester, 'kou');
+    expect(find.text('KOUASSI Awa'), findsOneWidget);
+  });
+
   for (final style in ListPresentation.values) {
     testWidgets('étape Client : recherche dans l\'en-tête, cartes, panne ≠ introuvable — ${style.label}', (tester) async {
       _phone(tester);

@@ -10,6 +10,10 @@ class BonLivraison {
   final String statutTraitement;
   final String strStatut; // Le champ pour le filtre
 
+  /// 5.13.0 : n° de la commande du BL (`str_REF_ORDER` de GET commande/list-bons), cherché par la recherche « contient »
+  /// du Pointage BL ; vide s'il n'est pas fourni.
+  final String refCommande;
+
   BonLivraison({
     required this.id,
     required this.ref,
@@ -19,6 +23,7 @@ class BonLivraison {
     required this.montantTotal,
     required this.statutTraitement,
     required this.strStatut,
+    this.refCommande = '',
   });
 
   factory BonLivraison.fromJson(Map<String, dynamic> json) {
@@ -31,6 +36,7 @@ class BonLivraison {
       montantTotal: json['PRIX_ACHAT_TOTAL'] ?? 0,
       statutTraitement: json['statutTraitement'] ?? 'A_FAIRE',
       strStatut: json['str_STATUT'] ?? '',
+      refCommande: '${json['str_REF_ORDER'] ?? ''}',
     );
   }
 }

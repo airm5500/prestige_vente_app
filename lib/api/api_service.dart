@@ -9,6 +9,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:prestige_vente_app/serveur/horloge_serveur.dart';
 import 'package:prestige_vente_app/ventes/core/gs1_vente.dart';
 import 'package:prestige_vente_app/utils/journal_debug.dart';
+import 'package:prestige_vente_app/api/message_serveur.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
 import 'package:prestige_vente_app/serveur/adresse_serveur.dart';
@@ -293,26 +294,59 @@ class ApiService {
   }
   Future<bool> postBonItemCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/bon/items/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); return response.statusCode == 200 || response.statusCode == 202; } catch (e) { journalErreur('Error posting BL checked quantity', e); _noterRefusBl(e); return false; } }
   Future<List<Rayon>> getRayons() async { try { final response = await _dio.get( '/common/rayons', queryParameters: { 'query': '', 'page': 1, 'start': 0, 'limit': 9999 }, ); if (response.statusCode == 200 && response.data['data'] is List) { return (response.data['data'] as List).map((r) => Rayon.fromJson(r)).toList(); } return []; } catch (e) { journalErreur('Error fetching rayons', e); return []; } }
-  Future<bool> updateLiteInfo(Map<String, dynamic> data) async { try { final response = await _dio.post( '/fichearticle/produit/update-lite-info', data: data, ); if (response.statusCode == 202) { return true; } if (response.statusCode == 200 && response.data['success'] == true) { return true; } return false; } on DioException catch (e) { if (e.response?.statusCode == 202) return true; journalErreur('Error in updateLiteInfo', e); return false; } catch (e) { journalErreur('Error in updateLiteInfo', e); return false; } }
+  /// 5.13.0 : message du serveur du dernier échec de [updateLiteInfo] (`msg`, `message`, `errors`, `error` ou texte
+  /// court : [messageServeur]) ; null après un succès ou si le serveur n'en donne pas. Lu par ProductUpdateProvider
+  /// (Mise à jour Emplacement « Produit → emplacement », Mise à jour EAN) ; jamais journalisé.
+  String? messageServeurLiteInfo;
+
+  /// Session absente (401, ou 403 texte « Veuillez vous connecter » du filtre) : traitement de session existant
+  /// (IntercepteurSession), le corps n'est pas lu.
+  static bool _refusSessionLiteInfo(int? code, Object? d) =>
+      code == 401 || (code == 403 && d is String && d.toLowerCase().contains('vous connecter'));
+
+  /// 5.13.0 : message du serveur d'une réponse en échec de update-lite-info, null s'il n'y en a pas (ou session).
+  static String? _messageLiteInfo(int? code, Object? d) => _refusSessionLiteInfo(code, d) ? null : messageServeur(d);
+
+  Future<bool> updateLiteInfo(Map<String, dynamic> data) async {
+    messageServeurLiteInfo = null;
+    try {
+      final response = await _dio.post('/fichearticle/produit/update-lite-info', data: data);
+      if (response.statusCode == 202) return true;
+      final d = response.data;
+      if (response.statusCode == 200 && d is Map && d['success'] == true) return true;
+      messageServeurLiteInfo = _messageLiteInfo(response.statusCode, d);
+      return false;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 202) return true;
+      journalErreur('Error in updateLiteInfo', e); // type et statut seulement, jamais le corps
+      messageServeurLiteInfo = _messageLiteInfo(e.response?.statusCode, e.response?.data);
+      return false;
+    } catch (e) {
+      journalErreur('Error in updateLiteInfo', e);
+      return false;
+    }
+  }
   /// 5.12.0 : emplacement (zone géographique) d'UN produit, mode « Par emplacement » de Mise à jour Emplacement.
   /// Même route et même corps que [updateLiteInfo] (POST fichearticle/produit/update-lite-info, { id, rayonId } :
   /// FicheArticleRessource.updateProduit → 202), mais rend le motif d'un échec : null = enregistré.
+  /// 5.13.0 : le motif est le message du serveur quand le corps en porte un (400, 403, 404, 409, 500… : demande 84),
+  /// sinon le texte d'avant (« Refusé par le serveur (HTTP n). »). 401 : traitement de session, texte d'avant.
   Future<String?> majEmplacementProduit(String produitId, String rayonId) async {
-    String parStatut(int? code) => code == null ? 'Réponse inattendue du serveur.' : 'Refusé par le serveur (HTTP $code).';
+    String parStatut(int? code, Object? d) =>
+        _messageLiteInfo(code, d) ?? (code == null ? 'Réponse inattendue du serveur.' : 'Refusé par le serveur (HTTP $code).');
     try {
       final r = await _dio.post('/fichearticle/produit/update-lite-info', data: {'id': produitId, 'rayonId': rayonId});
       if (r.statusCode == 202) return null;
       final d = r.data;
       if (r.statusCode == 200 && d is Map) {
         if (d['success'] == true) return null;
-        final msg = '${d['msg'] ?? d['message'] ?? ''}'.trim();
-        return msg.isEmpty ? 'Échec de la mise à jour de l\'emplacement.' : msg;
+        return messageServeur(d) ?? 'Échec de la mise à jour de l\'emplacement.';
       }
-      return parStatut(r.statusCode);
+      return parStatut(r.statusCode, d);
     } on DioException catch (e) {
       if (e.response?.statusCode == 202) return null;
-      journalErreur('Error in majEmplacementProduit', e);
-      if (e.response != null) return parStatut(e.response!.statusCode);
+      journalErreur('Error in majEmplacementProduit', e); // type et statut seulement, jamais le corps
+      if (e.response != null) return parStatut(e.response!.statusCode, e.response!.data);
       return 'Serveur injoignable. Vérifiez la connexion.';
     } catch (e) {
       journalErreur('Error in majEmplacementProduit', e);

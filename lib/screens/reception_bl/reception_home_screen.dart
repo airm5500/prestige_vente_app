@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:prestige_vente_app/services/recherche_contient.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/horsligne/horsligne.dart';
 import 'package:prestige_vente_app/horsligne/stock/stock_gateways.dart';
@@ -141,7 +142,8 @@ class _ReceptionHomeScreenState extends State<ReceptionHomeScreen> with SingleTi
     }
   }
 
-  bool _match(String s) => _filter.isEmpty || s.toLowerCase().contains(_filter.toLowerCase());
+  /// 5.13.0 : « contient » sans casse ni accents, plusieurs mots tous présents (n° de BL, commande, grossiste).
+  bool _match(String s) => contientTousLesMots(_filter, [s]);
 
   Future<void> _openBl(ReceptionBl bl) async {
     await Navigator.of(context).push(MaterialPageRoute(

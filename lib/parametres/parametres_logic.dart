@@ -142,10 +142,11 @@ class ParametresSummary {
       'Comparaison ${s.blStockComparisonMode == 'machine' ? 'machine' : 'théorique'}'
       '${!s.canEditDeliveryControl || !s.canEditBlControl ? ' · modification limitée' : ''}';
 
-  /// La recherche n'est mentionnée que si elle n'est plus « commence par » (réglage par défaut).
-  static String apparence(ListPresentation p, {SearchMode search = SearchMode.commencePar}) =>
+  /// La recherche n'est mentionnée que si elle n'est plus celle par défaut (5.13.0 : « contient » ; avant,
+  /// « commence par »).
+  static String apparence(ListPresentation p, {SearchMode search = SearchModePrefs.parDefaut}) =>
       'Présentation ${presentationShort(p)} · organiser l\'accueil'
-      '${search == SearchMode.contient ? ' · recherche « contient »' : ''}';
+      '${search != SearchModePrefs.parDefaut ? ' · recherche « ${search.verbe} »' : ''}';
 
   static String licence(LicenceProvider l) {
     switch (l.status) {

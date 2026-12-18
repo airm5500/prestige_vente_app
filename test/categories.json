@@ -355,6 +355,10 @@
     "test/emplacement_defaut_5120_test.dart": "ecrans",
     "test/emplacement_lot_5120_test.dart": "ecrans",
     "test/emplacement_lot_5120_integration_test.dart": "integration",
-    "test/garde_5120_test.dart": "non_regression"
+    "test/garde_5120_test.dart": "non_regression",
+    "test/message_serveur_5130_test.dart": "integration",
+    "test/recherche_contient_5130_test.dart": "ecrans",
+    "test/recherche_clients_produits_5130_test.dart": "integration",
+    "test/garde_5130_test.dart": "non_regression"
   }
 }

@@ -46,8 +46,9 @@ class CatalogueFictif {
 
   CatalogueFictif(this.s, {int nombre = 60, int preventes = 0}) : produits = [for (var i = 1; i <= nombre; i++) produitFictif(i)] {
     s.routes['GET /vente/search'] = (r) {
-      final q = (r.query['query'] ?? '').toUpperCase().replaceAll('%', '');
-      final l = [for (final p in produits) if ((p['strNAME'] as String).startsWith(q) || (p['intCIP'] as String).startsWith(q)) p];
+      // 5.13.0 : comme le serveur (LIKE query + '%') : un « % » tapé ou envoyé (« Contient ») est un joker.
+      final like = likeServeur(r.query['query'] ?? '');
+      final l = [for (final p in produits) if (like.hasMatch(p['strNAME'] as String) || like.hasMatch(p['intCIP'] as String)) p];
       final start = int.tryParse(r.query['start'] ?? '0') ?? 0;
       final limit = int.tryParse(r.query['limit'] ?? '50') ?? 50;
       return FauxServeurPrestige.ok({'data': l.skip(start).take(limit).toList(), 'total': l.length}, delai: delaiRecherche);
@@ -105,3 +106,7 @@ Future<void> validerEncaissementEspeces(WidgetTester t, AppE2E app) async {
   // 5.7.0 : vue de validation finale (« Valider la vente »), comme au comptoir.
   await validerVueFinale(t);
 }
+
+/// 5.13.0 : motif `LIKE texte + '%'` du serveur (vente/search), insensible à la casse : « % » est un joker.
+RegExp likeServeur(String texte) =>
+    RegExp('^${[for (final m in '$texte%'.split('%')) RegExp.escape(m)].join('.*')}\$', caseSensitive: false);

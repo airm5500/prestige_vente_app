@@ -77,7 +77,8 @@ class _AssuranceStepClientState extends State<AssuranceStepClient> {
       _error = null;
     });
     final r = await context.read<AssuranceController>().searchClients(q);
-    if (!mounted || q != _query) return;
+    // 5.13.0 : réponse d'une saisie déjà modifiée (frappe continuée pendant la recherche) : jamais affichée.
+    if (!mounted || q != _query || VenteInput.cleanQuery(_ctrl.text) != q) return;
     setState(() {
       _loading = false;
       if (r case VenteOk(:final value)) {

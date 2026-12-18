@@ -122,19 +122,21 @@ void main() {
   });
 
   group('réglage', () {
-    test('défaut « Commence par », bascule mémorisée (clé recherche_mode_v1)', () async {
-      expect(await SearchModePrefs.load(), SearchMode.commencePar);
-      await SearchModePrefs.toggle();
-      expect(SearchModePrefs.current, SearchMode.contient);
-      expect((await SharedPreferences.getInstance()).getString('recherche_mode_v1'), 'contient');
-      SearchModePrefs.mode.value = SearchMode.commencePar;
+    // 5.13.0 : « Contient » par défaut (retour du pharmacien du 18/12) ; un choix enregistré est gardé.
+    test('défaut « Contient », bascule mémorisée (clé recherche_mode_v1)', () async {
       expect(await SearchModePrefs.load(), SearchMode.contient);
+      await SearchModePrefs.toggle();
+      expect(SearchModePrefs.current, SearchMode.commencePar);
+      expect((await SharedPreferences.getInstance()).getString('recherche_mode_v1'), 'commencePar');
+      SearchModePrefs.mode.value = SearchMode.contient;
+      expect(await SearchModePrefs.load(), SearchMode.commencePar);
     });
 
     test('résumé de la rubrique Apparence', () {
       expect(ParametresSummary.apparence(ListPresentation.guided), 'Présentation C · organiser l\'accueil');
-      expect(ParametresSummary.apparence(ListPresentation.guided, search: SearchMode.contient),
-          'Présentation C · organiser l\'accueil · recherche « contient »');
+      expect(ParametresSummary.apparence(ListPresentation.guided, search: SearchMode.contient), 'Présentation C · organiser l\'accueil');
+      expect(ParametresSummary.apparence(ListPresentation.guided, search: SearchMode.commencePar),
+          'Présentation C · organiser l\'accueil · recherche « commence par »');
       expect(rubriqueMatches(Rubrique.apparence, '', 'contient'), isTrue);
     });
 

@@ -6,6 +6,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:prestige_vente_app/services/search_mode.dart';
 import 'package:prestige_vente_app/ventes/core/gs1_vente.dart';
 import 'package:prestige_vente_app/ventes/common/remise_vente.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
@@ -796,7 +797,9 @@ class DioVenteGateway implements VenteGateway, ClientRefGateway, ClientVenteGate
   @override
   Future<VenteResult<List<ClientAssurance>>> searchClients(String query, {required String typeClientId}) async => _list(
         await _call(
-          () => _dio.get('/client/all', queryParameters: {'query': query, 'typeClientId': typeClientId, 'page': 1, 'start': 0, 'limit': 25}),
+          // 5.13.0 : « contient » : mode=contient, numéro sans joker (parametresRechercheClient).
+          () => _dio.get('/client/all',
+              queryParameters: {...parametresRechercheClient(query), 'typeClientId': typeClientId, 'page': 1, 'start': 0, 'limit': 25}),
           what: 'rechercher le client',
         ),
         'clients',

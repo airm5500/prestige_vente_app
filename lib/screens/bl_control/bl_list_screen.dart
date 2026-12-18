@@ -1,11 +1,18 @@
 // lib/screens/bl_control/bl_list_screen.dart
 // Pointage BL Stock : liste des bons de livraison à pointer (présentations A, B, C).
+// 5.13.0 (retour du pharmacien du 18/12) : recherche « contient » sur l'appareil. GET commande/list-bons ne cherche
+// que le DÉBUT du n° de BL (OrderServiceImpl.getListBonsPredicats : str_REF_LIVRAISON LIKE 'x%') et jamais le
+// grossiste ; or l'écran lit déjà TOUS les BL de la période (limit 9999). La période est donc lue sans texte et la
+// saisie filtre la liste chargée : partie du n° de BL, du grossiste, du n° de commande ou de la date, sans casse ni
+// accents, plusieurs mots tous présents (lib/services/recherche_contient.dart). Le BL dont le n° est exactement
+// celui tapé ou scanné passe en tête. Aucune demande au serveur.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison.dart';
 import 'package:prestige_vente_app/providers/bl_control_provider.dart';
 import 'package:prestige_vente_app/screens/bl_control/bl_detail_screen.dart';
+import 'package:prestige_vente_app/services/recherche_contient.dart';
 import 'package:prestige_vente_app/utils/constants.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:prestige_vente_app/widgets/responsive.dart';
@@ -24,6 +31,11 @@ class BlListScreen extends StatefulWidget {
   State<BlListScreen> createState() => _BlListScreenState();
 }
 
+/// 5.13.0 : BL dont le n°, le grossiste, le n° de commande ou la date contient tous les mots tapés (n° identique en
+/// tête, puis ceux qui commencent par la saisie).
+List<BonLivraison> rechercherBl(List<BonLivraison> all, String saisie) =>
+    filtrerContient(all, saisie, (bl) => [bl.ref, bl.grossiste, bl.refCommande, bl.date], code: (bl) => bl.ref);
+
 /// Caractères de contrôle refusés dans les champs texte.
 final _noControlChars = FilteringTextInputFormatter.deny(RegExp(r'[\x00-\x1F\x7F]'));
 
@@ -36,6 +48,9 @@ class _BlListScreenState extends State<BlListScreen> with PresentationAware {
   static const _filterLabels = ['À Traiter', 'Terminés', 'Tous'];
 
   final _searchController = TextEditingController();
+
+  /// 5.13.0 : texte de la recherche « contient » (filtre la liste chargée, à chaque frappe).
+  String _saisie = '';
 
   late DateTime _start;
   late DateTime _end;
@@ -77,10 +92,12 @@ class _BlListScreenState extends State<BlListScreen> with PresentationAware {
   }
 
   // Requête silencieuse (utilisée à l'ouverture ou au pull-to-refresh)
+  // 5.13.0 : toute la période, sans texte : le serveur ne sait chercher que le début du n° de BL ; la recherche
+  // « contient » se fait sur la liste chargée ([_visible]).
   Future<void> _fetchData() async {
     try {
       await Provider.of<BlControlProvider>(context, listen: false).fetchBonsLivraison(
-        query: _searchController.text.trim(),
+        query: '',
         dtStart: _dtStart,
         dtEnd: _dtEnd,
       );
@@ -188,7 +205,7 @@ class _BlListScreenState extends State<BlListScreen> with PresentationAware {
   @override
   Widget build(BuildContext context) {
     return Consumer<BlControlProvider>(builder: (context, provider, _) {
-      final all = provider.bonsLivraison;
+      final all = rechercherBl(provider.bonsLivraison, _saisie);
       final list = _visible(all);
       final todo = all.where((b) => !_done(b)).length;
       final inProgress = all.where(_inProgress).length;
@@ -260,9 +277,10 @@ class _BlListScreenState extends State<BlListScreen> with PresentationAware {
         maxLength: 40,
         inputFormatters: [_noControlChars],
         textInputAction: TextInputAction.search,
+        onChanged: (v) => setState(() => _saisie = v),
         onSubmitted: (_) => _searchWithPopup(), // Recherche via la touche "Entrée" du clavier
         decoration: InputDecoration(
-          hintText: 'Rechercher par N° de BL...',
+          hintText: 'N° de BL, grossiste, commande…',
           counterText: '',
           prefixIcon: const Icon(Icons.search),
           suffixIcon: IconButton(
@@ -270,6 +288,7 @@ class _BlListScreenState extends State<BlListScreen> with PresentationAware {
             tooltip: 'Effacer',
             onPressed: () {
               _searchController.clear();
+              setState(() => _saisie = '');
               _searchWithPopup(); // On relance la recherche bloquante
             },
           ),

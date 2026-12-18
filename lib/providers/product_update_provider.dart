@@ -103,7 +103,8 @@ class ProductUpdateProvider with ChangeNotifier, PagedProductSearchHost {
     });
 
     _isLoading = false;
-    if (!success) _errorMessage = "Échec de la mise à jour EAN.";
+    // 5.13.0 : message du serveur s'il y en a un (droit, produit inconnu…), sinon le texte d'avant.
+    if (!success) _errorMessage = _apiService.messageServeurLiteInfo ?? "Échec de la mise à jour EAN.";
     notifyListeners();
     return success;
   }
@@ -169,7 +170,9 @@ class ProductUpdateProvider with ChangeNotifier, PagedProductSearchHost {
     });
 
     _isLoading = false;
-    if (!success) _errorMessage = "Échec de la mise à jour de l'emplacement.";
+    // 5.13.0 : message du serveur s'il y en a un (demande 84 : droit, produit ou emplacement inconnu), sinon le texte
+    // d'avant.
+    if (!success) _errorMessage = _apiService.messageServeurLiteInfo ?? "Échec de la mise à jour de l'emplacement.";
     notifyListeners();
     return success;
   }

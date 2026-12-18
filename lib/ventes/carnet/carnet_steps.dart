@@ -116,6 +116,7 @@ class _CarnetClientStepState extends State<CarnetClientStep> {
 
   void _onChanged(String v) {
     _debounce?.cancel();
+    ++_seq; // 5.13.0 : la réponse d'une recherche déjà partie ne s'affiche plus sur la nouvelle saisie
     setState(() {});
     _debounce = Timer(const Duration(milliseconds: 500), () => _search(v));
   }
