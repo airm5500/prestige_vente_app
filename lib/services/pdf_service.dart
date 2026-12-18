@@ -14,6 +14,10 @@
 // Dans chaque partie, l'ordre de l'écran est gardé (répartition stable : tri choisi, ou emplacement puis nom en mode
 // groupé). Mode groupé par emplacement : les écarts viennent en tête toutes zones confondues, avec la colonne Zone ;
 // conformes puis non contrôlées restent groupés par emplacement comme avant (sous-intertitre par emplacement).
+//
+// 5.15.1 — Un intertitre (partie ou emplacement) n'est plus jamais laissé seul en bas de page : il fait bloc avec la
+// ligne de titres du tableau et ses premières lignes (PdfStyle.blocTableau / BlocTableauPdf). Rapport des périmés :
+// un seul tableau sous la synthèse, sans intertitre, non concerné.
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
@@ -195,26 +199,37 @@ class PdfService {
   /// parties vides sont omises. [lignes] : couples (emplacement, ligne) dans l'ordre de l'écran.
   /// Mode [groupe] : écarts toutes zones confondues avec la colonne Zone, puis conformes et non contrôlées groupés par
   /// emplacement (sous-intertitre, sans colonne Zone), comme avant.
+  /// 5.15.1 — Chaque intertitre (partie, emplacement) forme un bloc avec son tableau (PdfStyle.blocTableau) : il n'est
+  /// jamais laissé seul en bas de page ; il reste avec la ligne de titres et au moins les 2 premières lignes (1 si le
+  /// groupe n'en a qu'une), sinon tout le bloc passe à la page suivante. Mêmes lignes, même ordre qu'en 5.15.0.
   static List<pw.Widget> _parties<L extends LignePointee>({
     required List<(String, L)> lignes,
     required bool groupe,
     required bool sansZone,
-    required pw.Widget Function(List<L> lignes, {required bool sansZone}) table,
+    required pw.Table Function(List<L> lignes, {required bool sansZone}) table,
   }) {
     final widgets = <pw.Widget>[];
     for (final MapEntry(key: partie, value: part) in partiesRapport<(String, L)>(lignes, (e) => e.$2).entries) {
       if (part.isEmpty) continue;
       final enTete = groupe && partie == PartieRapport.ecarts;
-      widgets.add(PdfStyle.intertitrePartie('${partie.titre} (${part.length})${enTete ? ' · toutes zones' : ''}'));
+      final intertitre = PdfStyle.intertitrePartie('${partie.titre} (${part.length})${enTete ? ' · toutes zones' : ''}');
       if (!groupe || enTete) {
-        widgets.add(table([for (final e in part) e.$2], sansZone: groupe ? false : sansZone));
+        widgets.add(PdfStyle.blocTableau(
+            intertitres: [intertitre], tableau: table([for (final e in part) e.$2], sansZone: groupe ? false : sansZone)));
         continue;
       }
-      // Emplacements dans l'ordre de l'écran (déjà triés) : groupBy garde l'ordre d'apparition.
+      // Emplacements dans l'ordre de l'écran (déjà triés) : groupBy garde l'ordre d'apparition. L'intertitre de la
+      // partie fait bloc avec le premier emplacement.
+      var premier = true;
       for (final MapEntry(key: emplacement, value: zone) in groupBy(part, (e) => e.$1).entries) {
-        widgets
-          ..add(PdfStyle.sousIntertitre('Emplacement : $emplacement · ${_lignes(zone.length)}'))
-          ..add(table([for (final e in zone) e.$2], sansZone: true));
+        widgets.add(PdfStyle.blocTableau(
+          intertitres: [
+            if (premier) intertitre,
+            PdfStyle.sousIntertitre('Emplacement : $emplacement · ${_lignes(zone.length)}'),
+          ],
+          tableau: table([for (final e in zone) e.$2], sansZone: true),
+        ));
+        premier = false;
       }
     }
     return widgets;
@@ -292,7 +307,7 @@ class PdfService {
     final fixes = _largeurCip + (zoneVisible ? _largeurZone : 0) + 5 * _largeurNombre;
     final doc = pw.Document(compress: compress, title: 'Rapport de pointage BL ${bl.ref}');
 
-    pw.Widget table(List<LigneRapportBl> lignes, {required bool sansZone}) {
+    pw.Table table(List<LigneRapportBl> lignes, {required bool sansZone}) {
       final entetes = ['CIP', 'Désignation', if (!sansZone) 'Zone', 'Avant', 'Entrée', 'Machine', 'Compté', 'Écart'];
       final premierNombre = sansZone ? 2 : 3;
       return PdfStyle.tableau(
@@ -460,7 +475,7 @@ class PdfService {
     final fixes = _largeurCip + (zoneVisible ? _largeurZone : 0) + 3 * _largeurNombre;
     final doc = pw.Document(compress: compress, title: 'Rapport de contrôle de réception ${bon.ref}');
 
-    pw.Widget table(List<LigneRapportReception> lignes, {required bool sansZone}) {
+    pw.Table table(List<LigneRapportReception> lignes, {required bool sansZone}) {
       final entetes = ['CIP', 'Désignation', if (!sansZone) 'Zone', 'Qté BL', 'Reçu', 'Écart'];
       final premierNombre = sansZone ? 2 : 3;
       return PdfStyle.tableau(
