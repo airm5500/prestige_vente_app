@@ -178,10 +178,20 @@ class PdfStyle {
         child: pw.Text(imprimable(texte), style: style(taille: petit, couleur: texteSecondaire)),
       );
 
-  /// Intertitre d'un groupe (ex. « Emplacement : RAYON A · 12 lignes »), filet dessous.
-  static pw.Widget intertitre(String texte) => pw.Padding(
-        padding: const pw.EdgeInsets.only(top: 10, bottom: 3),
-        child: pw.Text(imprimable(texte), style: style(taille: 10, gras: true)),
+  /// 5.15.0 — Intertitre d'une partie du rapport (« Écarts (13) », « Conformes (27) », « Non contrôlées (20) ») :
+  /// noir, gras, filet fin dessous ; aucune couleur.
+  static pw.Widget intertitrePartie(String texte) => pw.Container(
+        width: double.infinity,
+        margin: const pw.EdgeInsets.only(top: 12, bottom: 3),
+        padding: const pw.EdgeInsets.only(bottom: 2),
+        decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: filet, width: 0.5))),
+        child: pw.Text(imprimable(texte), style: style(taille: 11, gras: true)),
+      );
+
+  /// 5.15.0 — Sous-intertitre (emplacement à l'intérieur d'une partie) : 9 pt gras, gris foncé.
+  static pw.Widget sousIntertitre(String texte) => pw.Padding(
+        padding: const pw.EdgeInsets.only(top: 6, bottom: 2),
+        child: pw.Text(imprimable(texte), style: style(gras: true, couleur: texteSecondaire)),
       );
 
   /// Rappel en haut des pages 2 et suivantes (la page 1 porte déjà le titre complet).
