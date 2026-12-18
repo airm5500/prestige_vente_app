@@ -9,6 +9,16 @@
 //  - police standard Helvetica (Latin-1) : les caractères hors Latin-1 (apostrophe typographique, tirets, espace fine
 //    du format monétaire…) sont remplacés par leur équivalent simple au lieu d'un carré vide.
 // Ce module ne lit ni l'écran ni la session : uniquement la présentation (testable sans téléphone).
+//
+// 5.15.1 — Défaut signalé par le pharmacien : un intertitre (« Conformes (n) », « Emplacement : … · n lignes »…) pouvait
+// rester seul en bas de page avec la ligne de titres du tableau, ses lignes partant sur la page suivante. Le paquet
+// `pdf` découpe un pw.Table ligne par ligne et pose sa ligne de titres même quand aucune ligne de données ne tient
+// après elle ; l'intertitre, widget séparé, ne sait rien du tableau qui le suit. BlocTableauPdf réunit le ou les
+// intertitres et le tableau en un seul widget « à cheval sur plusieurs pages » : le premier morceau (intertitres +
+// titres + au moins les [BlocTableauPdf.lignesMini] premières lignes) est inséparable ; s'il ne tient pas, rien n'est
+// posé et tout le bloc passe à la page suivante. La suite du tableau se découpe comme avant (titres répétés).
+import 'dart:math' as math;
+
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -219,7 +229,7 @@ class PdfStyle {
 
   /// Tableau du rapport : en-tête gris clair texte noir gras (répété sur chaque page), filets fins, lignes alternées
   /// très légères, nombres alignés à droite ([numeriques]), lignes de [enGras] en gras (écarts).
-  static pw.Widget tableau({
+  static pw.Table tableau({
     required List<String> entetes,
     required Map<int, pw.TableColumnWidth> largeurs,
     required Set<int> numeriques,
@@ -250,5 +260,152 @@ class PdfStyle {
       // rowNum compte la ligne d'en-tête : la 1re ligne de données vaut 1.
       textStyleBuilder: (col, cell, rowNum) => enGras.contains(rowNum - 1) ? gras : normal,
     );
+  }
+
+  /// 5.15.1 — [intertitres] (partie, emplacement) + [tableau], jamais séparés de la ligne de titres et des premières
+  /// lignes de données : voir [BlocTableauPdf].
+  static pw.Widget blocTableau({required List<pw.Widget> intertitres, required pw.Table tableau, int lignesMini = 2}) =>
+      BlocTableauPdf(
+        tete: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: intertitres),
+        tableau: tableau,
+        lignesMini: lignesMini,
+      );
+}
+
+/// 5.15.1 — État d'un [BlocTableauPdf] d'une page à l'autre : position dans le tableau (lignes déjà posées) et refus
+/// du morceau courant (bloc de tête renvoyé à la page suivante).
+class _EtatBloc extends pw.WidgetContext {
+  _EtatBloc(this.table);
+
+  /// État du tableau intérieur (même objet que celui du tableau : le modifier modifie le tableau).
+  final pw.TableContext table;
+
+  /// Le morceau mis en page n'a rien posé : intertitres, titres et premières lignes partent à la page suivante.
+  bool refuse = false;
+
+  /// Le morceau précédent a été refusé : ce morceau commence une page neuve, il est posé quoi qu'il arrive (garde-fou
+  /// contre une boucle si un bloc de tête dépassait une page entière).
+  bool apresRefus = false;
+
+  /// Les intertitres ont déjà été posés (morceaux suivants : le tableau seul).
+  bool teteFaite = false;
+
+  @override
+  void apply(_EtatBloc other) {
+    table.apply(other.table);
+    refuse = other.refuse;
+    apresRefus = other.apresRefus;
+    teteFaite = other.teteFaite;
+  }
+
+  @override
+  pw.WidgetContext clone() => _EtatBloc(pw.TableContext()..apply(table))
+    ..refuse = refuse
+    ..apresRefus = apresRefus
+    ..teteFaite = teteFaite;
+}
+
+/// Tableau du paquet `pdf` dont l'état de découpage est accessible au bloc (mêmes lignes, mêmes réglages).
+class _TableDuBloc extends pw.Table {
+  _TableDuBloc(pw.Table t)
+      : super(
+          children: t.children,
+          border: t.border,
+          defaultVerticalAlignment: t.defaultVerticalAlignment,
+          columnWidths: t.columnWidths,
+          defaultColumnWidth: t.defaultColumnWidth,
+          tableWidth: t.tableWidth,
+        );
+
+  pw.TableContext get etat => saveContext() as pw.TableContext;
+
+  void reprendre(pw.TableContext etat) => restoreContext(etat);
+}
+
+/// 5.15.1 — Intertitre(s) + tableau inséparables de leurs premières lignes.
+///
+/// Dans un pw.MultiPage, ce widget se découpe comme un pw.Table (il en contient un) :
+///  - premier morceau : [tete] (intertitres), puis la ligne de titres et autant de lignes que la place le permet ; s'il
+///    tient moins de min([lignesMini], nombre de lignes) lignes de données, le morceau est REFUSÉ : rien n'est posé
+///    (hauteur nulle), le MultiPage ouvre une nouvelle page et le bloc entier y recommence ;
+///  - morceaux suivants : le tableau seul, titres répétés en haut de page (comportement du paquet `pdf`).
+/// Chaque ligne de données est posée une seule fois, dans l'ordre. Les hauteurs sont mesurées par la mise en page
+/// réelle (désignations sur plusieurs lignes comprises) : aucun calcul approché.
+class BlocTableauPdf extends pw.Widget with pw.SpanningWidget {
+  BlocTableauPdf({required this.tete, required pw.Table tableau, this.lignesMini = 2}) : _table = _TableDuBloc(tableau) {
+    _etat = _EtatBloc(_table.etat);
+  }
+
+  /// Intertitres posés au-dessus du premier morceau du tableau.
+  final pw.Widget tete;
+
+  /// Nombre de lignes de données qui accompagnent toujours la tête (moins si le tableau en a moins).
+  final int lignesMini;
+
+  final _TableDuBloc _table;
+  late final _EtatBloc _etat;
+  double _hauteurTete = 0;
+
+  int get _lignesTitres => _table.children.takeWhile((r) => r.repeat).length;
+  int get _lignesDonnees => _table.children.length - _lignesTitres;
+
+  @override
+  bool get canSpan => true;
+
+  @override
+  bool get hasMoreWidgets => _table.hasMoreWidgets;
+
+  @override
+  pw.WidgetContext saveContext() => _etat;
+
+  @override
+  void restoreContext(pw.WidgetContext context) {
+    // Page suivante : le refus du morceau précédent devient « apresRefus », puis le tableau reprend où il s'était arrêté
+    // (aucune ligne posée si le morceau a été refusé).
+    final precedent = context as _EtatBloc;
+    final refuse = precedent.refuse;
+    _table.reprendre(precedent.table);
+    _etat
+      ..apresRefus = refuse
+      ..teteFaite = !refuse
+      ..refuse = false;
+  }
+
+  @override
+  void layout(pw.Context context, pw.BoxConstraints constraints, {bool parentUsesSize = false}) {
+    final premierMorceau = !_etat.teteFaite;
+    _hauteurTete = 0;
+    if (premierMorceau) {
+      tete.layout(context, pw.BoxConstraints(maxWidth: constraints.maxWidth), parentUsesSize: false);
+      _hauteurTete = tete.box!.height;
+    }
+    final reste = constraints.hasBoundedHeight ? math.max(0.0, constraints.maxHeight - _hauteurTete) : double.infinity;
+    _table.layout(context, constraints.copyWith(maxHeight: reste), parentUsesSize: false);
+
+    final posees = _etat.table.lastLine - _lignesTitres;
+    final mini = math.min(lignesMini, _lignesDonnees);
+    _etat.refuse = premierMorceau && !_etat.apresRefus && posees < mini;
+    if (_etat.refuse) {
+      _etat.table.lastLine = 0; // rien de posé : le tableau recommencera à sa première ligne
+      _hauteurTete = 0;
+      box = PdfRect(0, 0, constraints.maxWidth, 0);
+      return;
+    }
+    box = PdfRect(0, 0, math.max(_table.box!.width, premierMorceau ? tete.box!.width : 0), _table.box!.height + _hauteurTete);
+  }
+
+  @override
+  void paint(pw.Context context) {
+    super.paint(context);
+    if (_etat.refuse) return;
+    // Convention du paquet `pdf` : chaque widget se peint à la position de sa boîte ; tableau en bas, tête au-dessus.
+    // Tête peinte d'abord : le texte du PDF garde l'ordre de lecture (intertitres, titres, lignes).
+    final b = box!;
+    if (_hauteurTete > 0) {
+      tete.box = PdfRect(b.x, b.y + _table.box!.height, tete.box!.width, tete.box!.height);
+      tete.paint(context);
+    }
+    _table.box = PdfRect(b.x, b.y, _table.box!.width, _table.box!.height);
+    _table.paint(context);
   }
 }

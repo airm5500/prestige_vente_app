@@ -364,6 +364,8 @@
     "test/garde_5140_test.dart": "non_regression",
     "test/pdf_ordre_5150_test.dart": "unitaires",
     "test/bl_groupe_5150_test.dart": "ecrans",
-    "test/garde_5150_test.dart": "non_regression"
+    "test/garde_5150_test.dart": "non_regression",
+    "test/pdf_sauts_page_5151_test.dart": "unitaires",
+    "test/garde_5151_test.dart": "non_regression"
   }
 }
