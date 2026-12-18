@@ -141,7 +141,12 @@ class _ReceptionReportScreenState extends State<ReceptionReportScreen> with Pres
         pdfFilterTitle += " - $_selectedStatusFilter";
       }
 
-      final printer = widget.printer ?? PdfService().generateAndPrintReceptionReport;
+      // 5.14.0 : officine et utilisateur dans l'en-tête du rapport (impression remplaçable : signature inchangée).
+      final session = infosSessionPdf(context);
+      final printer = widget.printer ??
+          ({required ReceptionBon bon, required List<ReceptionItem> items, required String filterTitle}) => PdfService()
+              .generateAndPrintReceptionReport(
+                  bon: bon, items: items, filterTitle: filterTitle, officine: session.officine, utilisateur: session.utilisateur);
       await printer(bon: bon, items: itemsToPrint, filterTitle: pdfFilterTitle);
     } catch (e) {
       _snack("Impression impossible : vérifiez l'imprimante puis réessayez.", error: true);

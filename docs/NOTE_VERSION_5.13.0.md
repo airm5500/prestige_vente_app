@@ -95,7 +95,7 @@ Réponse ancienne : la recherche des produits des ventes l'écarte depuis la 5.1
 (assurance et carnet) l'écarte maintenant aussi : la réponse d'une recherche partie avant la dernière frappe n'est
 jamais affichée sur la saisie courante.
 
-Limite connue (demande 85.1 et 85.2) : côté serveur, `%mot1%mot2` exige les mots **dans l'ordre tapé**.
+Limite connue (demande 86.1 et 86.2) : côté serveur, `%mot1%mot2` exige les mots **dans l'ordre tapé**.
 
 ## 3. Serveur (branche `integration/recette-2026-10-29`, `98617e36`, lecture seule)
 
@@ -108,8 +108,8 @@ Limite connue (demande 85.1 et 85.2) : côté serveur, `%mot1%mot2` exige les mo
 | Produits | `GET v1/vente/search` | `SalesServiceImpl.buildSearchProduitPredicats` : `LIKE query + '%'`, joker accepté |
 | Clients assurance / carnet | `GET v1/client/all` | `ClientServiceImpl.findClientAssurance` : `mode=contient` → `%x%` (`util.RechercheClient`) ; 100 clients au plus |
 
-**Demande au serveur : 85** (`docs/serveur/TRANSMISSION_SERVEUR_2026-10-15.md`, § « Demande 85 ») : 85.1 et 85.2,
-mots dans n'importe quel ordre pour les produits et les clients (même paramètre, P3) ; 85.3, sécurité : passer le
+**Demande au serveur : 86** (`docs/serveur/TRANSMISSION_SERVEUR_2026-10-15.md`, § « Demande 86 ») : 86.1 et 86.2,
+mots dans n'importe quel ordre pour les produits et les clients (même paramètre, P3) ; 86.3, sécurité : passer le
 texte de recherche en paramètre lié dans `fetchListBonsDetails` / `getListBonsDetailsCount` et `buildQuery` (P2).
 L'application fonctionne sans : elle garde le comportement décrit ci-dessus avec les serveurs actuels. La demande 84
 (§ « Côté application ») indique que 5.13.0 affiche le `msg`.

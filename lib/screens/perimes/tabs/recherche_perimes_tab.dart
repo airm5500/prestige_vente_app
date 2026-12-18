@@ -67,11 +67,14 @@ class _RecherchePerimesTabState extends State<RecherchePerimesTab> with Presenta
       final int totalVente = provider.metaData?.totalValeurVente ?? 0;
 
       // 3. Appel de la méthode mise à jour
+      final session = infosSessionPdf(context); // 5.14.0 : officine et utilisateur dans l'en-tête du rapport
       await PdfService().generateAndPrintPerimesReport(
         provider.produitsPerimesList,
         filterText,
         totalAchat: totalAchat,
         totalVente: totalVente,
+        officine: session.officine,
+        utilisateur: session.utilisateur,
       );
     } catch (e) {
       if (mounted) Constants.showSnackBar(context, "Erreur d'impression : impossible de générer le document.", isError: true);

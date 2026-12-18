@@ -2277,7 +2277,9 @@ Demandé :
 
 ---
 
-### Demande 85 — Recherche « contient » : plusieurs mots dans n'importe quel ordre pour les produits et les clients ; texte de recherche passé en paramètre dans les listes de commandes et de BL (P3 ; P2 pour 85.3, retour du pharmacien du 18/12)
+### Demande 86 — Recherche « contient » : plusieurs mots dans n'importe quel ordre pour les produits et les clients ; texte de recherche passé en paramètre dans les listes de commandes et de BL (P3 ; P2 pour 86.3, retour du pharmacien du 18/12)
+
+Numéro : **86**, et non 85, parce que le serveur a déjà nommé une branche `PRES-/demande85-commentaire-ligne-inventaire` (demande renumérotée 83 côté applications) ; le numéro 85 reste inutilisé pour éviter toute confusion.
 
 **Contexte.** Le pharmacien demande, le 18/12, de pouvoir chercher « par contient » : « comme ça on peut saisir une
 partie du code ou du nom », au menu Pointage BL, puis aussi dans la recherche de client de la vente à crédit, la
@@ -2296,7 +2298,7 @@ font **sans attendre le serveur** :
 Serveur lu (lecture seule) : `integration/recette-2026-10-29`, tête `98617e36`. Il reste deux limites côté serveur, et
 un point de sécurité relevé en lisant les routes.
 
-#### 85.1 — Produits (`GET v1/vente/search`) : chaque mot, dans n'importe quel ordre (P3)
+#### 86.1 — Produits (`GET v1/vente/search`) : chaque mot, dans n'importe quel ordre (P3)
 
 Aujourd'hui `query=%doli%1000` devient `LIKE '%doli%1000%'` : les mots doivent être **dans l'ordre tapé**.
 « 1000 doli » ne trouve pas « DOLIPRANE 1000MG », alors que l'utilisateur pense « tous les mots ».
@@ -2307,7 +2309,7 @@ et exiger que **chaque mot** figure dans l'un des champs déjà cherchés (`intC
 `produitsCount`. L'ordre (`ordreRechercheProduits` : codes exacts d'abord, puis le nom) et la pagination ne changent
 pas. Sans `%` (« commence par », codes scannés), rien ne change.
 
-#### 85.2 — Clients (`GET v1/client/all`, `mode=contient`) : chaque mot, dans n'importe quel ordre (P3)
+#### 86.2 — Clients (`GET v1/client/all`, `mode=contient`) : chaque mot, dans n'importe quel ordre (P3)
 
 Avec `mode=contient`, `util.RechercheClient.motif` donne `%kouassi%awa%` : « awa kouassi » ne trouve pas le client
 dont le prénom est saisi avant le nom. Demandé : avec `mode=contient` seulement, chaque mot doit figurer dans l'un des
@@ -2315,11 +2317,11 @@ champs déjà cherchés (matricule, prénom, nom, code interne ; téléphone et 
 séparateurs). Sans `mode` ou avec `mode=commence`, rien ne change. Le même traitement conviendrait à
 `GET v1/client/lambda` (`findClientLambda`).
 
-Pour 85.1 et 85.2 : merci de confirmer que la comparaison ignore les accents et la casse (interclassement
+Pour 86.1 et 86.2 : merci de confirmer que la comparaison ignore les accents et la casse (interclassement
 `utf8_general_ci` ou équivalent des colonnes `str_NAME`, `str_FIRST_NAME`, `str_LAST_NAME`). Si ce n'est pas le cas,
 comparer sur une forme sans accents.
 
-#### 85.3 — Texte de recherche inséré dans la requête SQL (P2, sécurité)
+#### 86.3 — Texte de recherche inséré dans la requête SQL (P2, sécurité)
 
 En lisant les routes des listes, nous avons vu que le texte tapé est **collé dans la requête** au lieu d'être passé en
 paramètre :
@@ -2336,7 +2338,7 @@ filtre sur l'appareil.
 
 #### Ce qui ne change pas
 
-- Aucune route, aucun paramètre, aucune capacité nouvelle : 85.1 et 85.2 ne changent que la façon de comparer quand
+- Aucune route, aucun paramètre, aucune capacité nouvelle : 86.1 et 86.2 ne changent que la façon de comparer quand
   le client demande déjà « contient » (`%` dans `query`, ou `mode=contient`).
 - `GET v1/commande/list-bons` (Pointage BL) n'a pas besoin de changer : l'application lit tous les BL de la période
   (`limit=9999`) et cherche sur l'appareil, y compris le grossiste et le n° de commande.
@@ -2344,10 +2346,24 @@ filtre sur l'appareil.
 
 #### Côté application
 
-- Prestige Mobile 5.13.0 et PrestigePOS 1.26.0 envoient déjà les formes ci-dessus. Avec un serveur qui n'a pas 85.1 ou
-  85.2, les mots doivent être dans l'ordre tapé ; avec un serveur qui n'a pas `mode` (antérieur aux retours du 13/10),
+- Prestige Mobile 5.13.0 et PrestigePOS 1.26.0 envoient déjà les formes ci-dessus. Avec un serveur qui n'a pas 86.1 ou
+  86.2, les mots doivent être dans l'ordre tapé ; avec un serveur qui n'a pas `mode` (antérieur aux retours du 13/10),
   un numéro de client est cherché par son début, comme avant.
 - Le réglage « Commence par » reste disponible (Réglages > Apparence et puce « Début / Contient » de la vente).
+
+
+### Demande 84 : livrée (branche `PRES-/demande84-emplacement-produit`, tête `eac3724f`), pas encore fusionnée dans `integration/recette-2026-10-29`
+
+Réponse du serveur du 18/12 jointe : `TRANSMISSION_MOBILE_2026-12-18_demande84-emplacement.md`. Code relu
+(`FicheArticleRessource.updateProduit`, migration `V8.8.9__droit_maj_emplacement.sql`), conforme à la demande :
+401 sans session, puis 403 sans `P_MAJ_EMPLACEMENT` (seulement quand `rayonId` est fourni, et seulement si le
+privilège existe en base), puis 404 « Ce produit n'existe plus. » et 400 « Emplacement inconnu. » (dont `ALL`), tous
+avant la moindre écriture ; 202 inchangé. La migration donne le droit à tous les rôles ; `GET v1/user/droits` le
+liste. Tête de `integration/recette-2026-10-29` au 18/12 : `fe02b2dd`, qui ne contient pas encore la branche.
+
+Côté application : Prestige Mobile 5.13.0 / PrestigePOS 1.26.0 affichent déjà le `msg` de ces refus sur la ligne
+concernée. Le menu n'est **pas** masqué selon `P_MAJ_EMPLACEMENT` : un serveur qui n'a pas encore la migration ne le
+liste pour personne, et le masquer ferait disparaître le menu pour tous les comptes.
 
 ---
 
@@ -2392,6 +2408,6 @@ filtre sur l'appareil.
 | 80 | Synchronisations des terminaux (réponses de l'équipe mobile : liste réelle de la file, officine et heure de saisie gardées depuis Mobile 5.9.0) : 80.1 champ `autreOfficine` dans `POST v1/app-vente/synchronisation/etat` (`memeOfficine` toujours vrai avec l'`X-Officine` demandé par la note) ; 80.2 types `PEREMPTION` / `PERIME` / `EMPLACEMENT` (facultatif) ; à confirmer : une ligne de journal par écriture, âge maximal appliqué aux pointages | Mobile | P2 / P3 |
 | 81 | Pointage BL et contrôle réserve : quantités vendue et entrée par ligne depuis la référence du stock comparé (`GET v1/commande/bon/{blId}/mouvements?reference=THEORIQUE\|MACHINE`, capacité `mouvementsPointageBl` ; `GET v1/suggestion-reserve/{id}/mouvements?depuis=`, `mouvements` + `dt_LECTURE` dans l'entête du pointage) ; « Total vente » dessiné sur le ticket de prévente assurance / carnet (`ConversionTicket.prevente`), capacité `ticketPreventeTotal` | Mobile | P2 |
 | 84 | Mise à jour de l'emplacement (`POST v1/fichearticle/produit/update-lite-info`) : 84.1 privilège vérifié (403, nouveau `P_MAJ_EMPLACEMENT` recommandé, donné par migration aux profils actuels, listé dans `GET v1/user/droits`) ; 84.2 produit inconnu → 404 au lieu de 500 ; 84.3 `rayonId` inconnu (dont `ALL` de `common/rayons`) → 400 sans écriture au lieu de vider l'emplacement | Mobile, PrestigePOS | P2 / P3 |
-| 85 | Recherche « contient » (retour du pharmacien du 18/12) : 85.1 `GET v1/vente/search` avec `%` dans `query` : chaque mot dans n'importe quel ordre (`AND` de `OR LIKE '%mot%'`), même paramètre ; 85.2 `GET v1/client/all` avec `mode=contient` : idem (prénom avant ou après le nom, numéro sans séparateurs) ; accents et casse ignorés à confirmer ; 85.3 sécurité : motif de recherche passé en paramètre lié dans `OrderServiceImpl.fetchListBonsDetails` / `getListBonsDetailsCount` (`commande/bon/items`) et `buildQuery` (`commande/list`, `list/passees`) au lieu d'être collé dans la requête | Mobile, PrestigePOS | P3 ; P2 (85.3) |
+| 86 | Recherche « contient » (retour du pharmacien du 18/12) : 86.1 `GET v1/vente/search` avec `%` dans `query` : chaque mot dans n'importe quel ordre (`AND` de `OR LIKE '%mot%'`), même paramètre ; 86.2 `GET v1/client/all` avec `mode=contient` : idem (prénom avant ou après le nom, numéro sans séparateurs) ; accents et casse ignorés à confirmer ; 86.3 sécurité : motif de recherche passé en paramètre lié dans `OrderServiceImpl.fetchListBonsDetails` / `getListBonsDetailsCount` (`commande/bon/items`) et `buildQuery` (`commande/list`, `list/passees`) au lieu d'être collé dans la requête | Mobile, PrestigePOS | P3 ; P2 (86.3) |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.

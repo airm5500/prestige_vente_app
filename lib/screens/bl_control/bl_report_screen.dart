@@ -101,12 +101,15 @@ class _BlReportScreenState extends State<BlReportScreen> with PresentationAware 
       if (_currentFilter == 'SANS_ECART') pdfFilterTitle += "Sans Écarts";
 
       if (bl != null) {
+        final session = infosSessionPdf(context); // 5.14.0 : officine et utilisateur dans l'en-tête du rapport
         await PdfService().generateAndPrintBlReport(
           bl: bl,
           items: itemsToPrint,
           checkedQuantities: provider.checkedQuantities,
           filterTitle: pdfFilterTitle,
           comparisonMode: settings.blStockComparisonMode, // Nouveau paramètre
+          officine: session.officine,
+          utilisateur: session.utilisateur,
         );
       }
     } catch (e) {
