@@ -5,9 +5,15 @@
 // 5.14.0 — présentation seule (retour du pharmacien : « trop de couleurs, et pas très ergonomique ») : noir et gris
 // uniquement, en-tête de document et bloc « Informations », bloc de synthèse, tableau 9 pt (en-tête répété, nombres à
 // droite, désignation sur plusieurs lignes), pied « Page x / y ». Style commun : lib/services/pdf_style.dart.
-// Données et calculs INCHANGÉS : mêmes lignes, dans le même ordre (celui de l'écran ; mode groupé : par emplacement
-// puis par nom, comme avant), mêmes quantités (entrée = reçu + UG ; écart = compté - stock de référence Théorique ou
-// Machine ; réception : écart = reçu - qté BL, contrôlé si reçu > 0). Impression / partage : Printing.layoutPdf.
+// Données et calculs INCHANGÉS : mêmes lignes, mêmes quantités (entrée = reçu + UG ; écart = compté - stock de
+// référence Théorique ou Machine ; réception : écart = reçu - qté BL, contrôlé si reçu > 0), mêmes totaux.
+// Impression / partage : Printing.layoutPdf.
+//
+// 5.15.0 — « Mets les écarts en premier dans le PDF » (pointage BL et contrôle de réception ; périmés non concernés) :
+// trois parties, dans cet ordre : « Écarts (n) » (contrôlées avec écart ≠ 0), « Conformes (n) », « Non contrôlées (n) ».
+// Dans chaque partie, l'ordre de l'écran est gardé (répartition stable : tri choisi, ou emplacement puis nom en mode
+// groupé). Mode groupé par emplacement : les écarts viennent en tête toutes zones confondues, avec la colonne Zone ;
+// conformes puis non contrôlées restent groupés par emplacement comme avant (sous-intertitre par emplacement).
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
@@ -42,8 +48,38 @@ typedef ImpressionPdf = Future<void> Function(Uint8List octets, String nomFichie
   }
 }
 
+/// 5.15.0 — Partie du rapport de pointage, dans l'ordre d'impression.
+enum PartieRapport {
+  ecarts('Écarts'),
+  conformes('Conformes'),
+  nonControlees('Non contrôlées');
+
+  const PartieRapport(this.titre);
+  final String titre;
+}
+
+/// Ligne d'un rapport de pointage : contrôlée ou non, en écart ou non.
+abstract class LignePointee {
+  const LignePointee();
+
+  bool get controlee;
+  bool get enEcart;
+
+  /// Partie du rapport où la ligne est imprimée.
+  PartieRapport get partie => !controlee ? PartieRapport.nonControlees : (enEcart ? PartieRapport.ecarts : PartieRapport.conformes);
+}
+
+/// 5.15.0 — Répartit [lignes] (dans l'ordre de l'écran) en trois parties : écarts, conformes, non contrôlées.
+/// Répartition stable : chaque partie garde l'ordre reçu. Aucune ligne ajoutée ni retirée.
+Map<PartieRapport, List<T>> partiesRapport<T>(List<T> lignes, LignePointee Function(T) ligne) => {
+      for (final p in PartieRapport.values) p: [for (final l in lignes) if (ligne(l).partie == p) l],
+    };
+
+/// 5.15.0 — Lignes dans l'ordre d'impression : écarts, puis conformes, puis non contrôlées (ordre reçu dans chacune).
+List<T> ordreRapport<T extends LignePointee>(List<T> lignes) => partiesRapport<T>(lignes, (l) => l).values.expand((l) => l).toList();
+
 /// Une ligne du rapport de pointage BL (valeurs déjà calculées, comme avant 5.14.0).
-class LigneRapportBl {
+class LigneRapportBl extends LignePointee {
   final String cip;
   final String designation;
   final String zone;
@@ -63,12 +99,14 @@ class LigneRapportBl {
     required this.ecart,
   });
 
+  @override
   bool get controlee => compte != null;
+  @override
   bool get enEcart => (ecart ?? 0) != 0;
 }
 
 /// Une ligne du rapport de contrôle de réception.
-class LigneRapportReception {
+class LigneRapportReception extends LignePointee {
   final String cip;
   final String designation;
   final String zone;
@@ -84,7 +122,9 @@ class LigneRapportReception {
     required this.ecart,
   });
 
+  @override
   bool get controlee => recu != null;
+  @override
   bool get enEcart => (ecart ?? 0) != 0;
 }
 
@@ -149,6 +189,42 @@ class PdfService {
 
   String _n(int v) => _nombre.format(v);
 
+  static String _lignes(int n) => '$n ligne${n > 1 ? 's' : ''}';
+
+  /// 5.15.0 — Tableau en trois parties (écarts, conformes, non contrôlées), chacune précédée de son intertitre ; les
+  /// parties vides sont omises. [lignes] : couples (emplacement, ligne) dans l'ordre de l'écran.
+  /// Mode [groupe] : écarts toutes zones confondues avec la colonne Zone, puis conformes et non contrôlées groupés par
+  /// emplacement (sous-intertitre, sans colonne Zone), comme avant.
+  static List<pw.Widget> _parties<L extends LignePointee>({
+    required List<(String, L)> lignes,
+    required bool groupe,
+    required bool sansZone,
+    required pw.Widget Function(List<L> lignes, {required bool sansZone}) table,
+  }) {
+    final widgets = <pw.Widget>[];
+    for (final MapEntry(key: partie, value: part) in partiesRapport<(String, L)>(lignes, (e) => e.$2).entries) {
+      if (part.isEmpty) continue;
+      final enTete = groupe && partie == PartieRapport.ecarts;
+      widgets.add(PdfStyle.intertitrePartie('${partie.titre} (${part.length})${enTete ? ' · toutes zones' : ''}'));
+      if (!groupe || enTete) {
+        widgets.add(table([for (final e in part) e.$2], sansZone: groupe ? false : sansZone));
+        continue;
+      }
+      // Emplacements dans l'ordre de l'écran (déjà triés) : groupBy garde l'ordre d'apparition.
+      for (final MapEntry(key: emplacement, value: zone) in groupBy(part, (e) => e.$1).entries) {
+        widgets
+          ..add(PdfStyle.sousIntertitre('Emplacement : $emplacement · ${_lignes(zone.length)}'))
+          ..add(table([for (final e in zone) e.$2], sansZone: true));
+      }
+    }
+    return widgets;
+  }
+
+  static const String _legendeOrdre = 'Lignes classées : écarts d\'abord, puis conformes, puis non contrôlées '
+      '(ordre de l\'écran dans chaque partie).';
+  static const String _legendeOrdreGroupe = 'Lignes classées : écarts d\'abord, toutes zones confondues (colonne Zone), '
+      'puis conformes et non contrôlées groupées par emplacement (emplacement puis nom).';
+
   // ===========================================================================
   // 1. RAPPORT DE POINTAGE BL
   // ===========================================================================
@@ -198,7 +274,22 @@ class PdfService {
     final modeStr = comparisonMode == 'machine' ? "Machine (stock actuel)" : "Théorique (avant + entrée)";
     final rappel = 'Rapport de pointage BL · BL n° ${bl.ref}';
 
-    final fixes = _largeurCip + (hideLocationColumn ? 0 : _largeurZone) + 5 * _largeurNombre;
+    // Ordre de l'écran : mode groupé = emplacement puis nom (comme avant) ; sinon l'ordre reçu.
+    final List<BonLivraisonItem> ordreEcran;
+    if (isGroupedMode) {
+      final groupedItems = groupBy(items, (BonLivraisonItem item) => item.zoneGeoName);
+      final sortedKeys = groupedItems.keys.toList()..sort();
+      ordreEcran = [
+        for (final location in sortedKeys) ...(groupedItems[location]!..sort((a, b) => a.nomProduit.compareTo(b.nomProduit))),
+      ];
+    } else {
+      ordreEcran = items;
+    }
+    final lignesEcran = lignesRapportBl(ordreEcran, checkedQuantities, comparisonMode);
+    // 5.15.0 : en mode groupé, la partie « Écarts » montre la colonne Zone.
+    final zoneVisible = !hideLocationColumn || (isGroupedMode && toutes.any((l) => l.partie == PartieRapport.ecarts));
+
+    final fixes = _largeurCip + (zoneVisible ? _largeurZone : 0) + 5 * _largeurNombre;
     final doc = pw.Document(compress: compress, title: 'Rapport de pointage BL ${bl.ref}');
 
     pw.Widget table(List<LigneRapportBl> lignes, {required bool sansZone}) {
@@ -268,23 +359,16 @@ class PdfService {
             ]),
             PdfStyle.legende('Écart = compté - stock ${comparisonMode == 'machine' ? 'machine' : 'théorique (avant + entrée)'} : '
                 '« + » en plus, « - » en moins ; lignes en écart en gras ; « - » dans Compté : ligne non contrôlée.'),
-            pw.SizedBox(height: 8),
+            PdfStyle.legende(isGroupedMode ? _legendeOrdreGroupe : _legendeOrdre),
+            pw.SizedBox(height: 4),
           ];
 
-          if (isGroupedMode) {
-            final groupedItems = groupBy(items, (BonLivraisonItem item) => item.zoneGeoName);
-            final sortedKeys = groupedItems.keys.toList()..sort();
-            for (var location in sortedKeys) {
-              final groupItems = groupedItems[location] ?? [];
-              groupItems.sort((a, b) => a.nomProduit.compareTo(b.nomProduit));
-              final lignes = lignesRapportBl(groupItems, checkedQuantities, comparisonMode);
-              content
-                ..add(PdfStyle.intertitre('Emplacement : $location · ${lignes.length} ligne${lignes.length > 1 ? 's' : ''}'))
-                ..add(table(lignes, sansZone: true));
-            }
-          } else {
-            content.add(table(toutes, sansZone: hideLocationColumn));
-          }
+          content.addAll(_parties<LigneRapportBl>(
+            lignes: [for (var i = 0; i < ordreEcran.length; i++) (ordreEcran[i].zoneGeoName, lignesEcran[i])],
+            groupe: isGroupedMode,
+            sansZone: hideLocationColumn,
+            table: table,
+          ));
           return content;
         },
       ),
@@ -358,7 +442,22 @@ class PdfService {
     final toutes = lignesRapportReception(items);
     final synthese = SyntheseRapport.de(toutes.map((l) => (controlee: l.controlee, ecart: l.ecart)));
     final rappel = 'Rapport de contrôle de réception · BL n° ${bon.ref}';
-    final fixes = _largeurCip + (hideLocationColumn ? 0 : _largeurZone) + 3 * _largeurNombre;
+
+    // Ordre de l'écran : mode groupé = emplacement puis nom (comme avant) ; sinon l'ordre reçu.
+    String emplacementDe(ReceptionItem item) => item.emplacement.isEmpty ? "Sans Emplacement" : item.emplacement;
+    final List<ReceptionItem> ordreEcran;
+    if (isGroupedMode) {
+      final groupedItems = groupBy(items, emplacementDe);
+      final sortedKeys = groupedItems.keys.toList()..sort();
+      ordreEcran = [
+        for (final location in sortedKeys) ...(groupedItems[location]!..sort((a, b) => a.nomProduit.compareTo(b.nomProduit))),
+      ];
+    } else {
+      ordreEcran = items;
+    }
+    final lignesEcran = lignesRapportReception(ordreEcran);
+    final zoneVisible = !hideLocationColumn || (isGroupedMode && toutes.any((l) => l.partie == PartieRapport.ecarts));
+    final fixes = _largeurCip + (zoneVisible ? _largeurZone : 0) + 3 * _largeurNombre;
     final doc = pw.Document(compress: compress, title: 'Rapport de contrôle de réception ${bon.ref}');
 
     pw.Widget table(List<LigneRapportReception> lignes, {required bool sansZone}) {
@@ -426,23 +525,16 @@ class PdfService {
             ]),
             PdfStyle.legende('Écart = reçu - quantité du BL : « + » en plus, « - » en moins ; lignes en écart en gras ; '
                 '« - » dans Reçu : ligne non contrôlée.'),
-            pw.SizedBox(height: 8),
+            PdfStyle.legende(isGroupedMode ? _legendeOrdreGroupe : _legendeOrdre),
+            pw.SizedBox(height: 4),
           ];
 
-          if (isGroupedMode) {
-            final groupedItems = groupBy(items, (ReceptionItem item) => item.emplacement.isEmpty ? "Sans Emplacement" : item.emplacement);
-            final sortedKeys = groupedItems.keys.toList()..sort();
-            for (var location in sortedKeys) {
-              final groupItems = groupedItems[location] ?? [];
-              groupItems.sort((a, b) => a.nomProduit.compareTo(b.nomProduit));
-              final lignes = lignesRapportReception(groupItems);
-              content
-                ..add(PdfStyle.intertitre('Emplacement : $location · ${lignes.length} ligne${lignes.length > 1 ? 's' : ''}'))
-                ..add(table(lignes, sansZone: true));
-            }
-          } else {
-            content.add(table(toutes, sansZone: hideLocationColumn));
-          }
+          content.addAll(_parties<LigneRapportReception>(
+            lignes: [for (var i = 0; i < ordreEcran.length; i++) (emplacementDe(ordreEcran[i]), lignesEcran[i])],
+            groupe: isGroupedMode,
+            sansZone: hideLocationColumn,
+            table: table,
+          ));
           return content;
         },
       ),

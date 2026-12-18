@@ -74,7 +74,13 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.14.0+67** (`pubspec.yaml`) : rapports PDF de pointage (Pointage
+Version en préparation (pas encore publiée) : **5.15.0+68** (`pubspec.yaml`) : rapports PDF du Pointage BL et du
+Contrôle de réception avec les lignes en écart en premier (« Écarts (n) », puis « Conformes (n) », puis « Non
+contrôlées (n) », ordre de l'écran dans chaque partie ; mode groupé : écarts toutes zones avec la colonne Zone, puis le
+reste groupé par emplacement) ; Pointage BL ouvert en « Tous (Groupés) » (par emplacement) à chaque BL (voir
+`docs/NOTE_VERSION_5.15.0.md`). Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.14.0+67** (`pubspec.yaml`) : rapports PDF de pointage (Pointage
 BL, Contrôle de réception, Produits périmés) sobres et lisibles : noir et gris seulement (imprimables en noir et blanc),
 en-tête avec bloc « Informations », synthèse (lignes, conformes, écarts en plus / en moins, totaux), tableau 9 pt à
 en-tête répété, écarts signés en gras, pied « Page x / y » ; présentation seule, mêmes lignes et mêmes quantités (voir

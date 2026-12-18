@@ -3,6 +3,7 @@
 // 5.10.0 (demande 81) : à côté de la quantité comptée, quantité vendue (« -5 », rouge) et quantité entrée (« +3 »,
 // vert) depuis la référence du stock comparé (paramètre « Comparaison »), si le serveur les donne et seulement si elles
 // ne sont pas nulles ; relues à l'ouverture et pour la ligne traitée (lib/reception/mouvements_pointage.dart).
+// 5.15.0 : ouverture de chaque BL en « Tous (Groupés) » (par emplacement) ; le rapport ouvert d'ici suit l'affichage.
 import 'dart:math' as math;
 
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
@@ -51,14 +52,18 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
   final Set<String> _confirming = {};
   bool _disposing = false;
 
+  static const String _groupAllKey = "__GROUP_ALL__";
+
   List<BonLivraisonItem> _filteredItems = [];
-  String? _selectedEmplacement;
+
+  /// 5.15.0 (demande du pharmacien : « à l'ouverture d'un BL, qu'il soit groupé par défaut ») : chaque BL s'ouvre en
+  /// « Tous (Groupés) » (par emplacement), comme le Contrôle Réception. Un autre choix vaut pour ce BL seulement
+  /// (état de l'écran, rien n'est enregistré) : le BL suivant repart en groupé. null : « Aucun (Liste plate) ».
+  String? _selectedEmplacement = _groupAllKey; // Par défaut : Groupé
 
   // Gardés pour l'enregistrement à la perte du focus (même pendant la fermeture de l'écran).
   late final BlControlProvider _provider;
   late final SettingsProvider _settings;
-
-  static const String _groupAllKey = "__GROUP_ALL__";
 
   @override
   void initState() {

@@ -4,7 +4,8 @@
 //  - noir et gris uniquement (toute couleur « r g b rg/RG » a r = g = b) ; aucune PdfColors colorée dans le code ;
 //  - police 8 pt minimum, corps du tableau en 9 pt ;
 //  - en-tête du tableau répété sur chaque page, pied « Page x / y » et date d'édition sur chaque page ;
-//  - mêmes lignes, dans le même ordre, mêmes quantités qu'avant (formules d'avant 5.14.0 recalculées ici) ;
+//  - mêmes lignes, mêmes quantités qu'avant (formules d'avant 5.14.0 recalculées ici) ; ordre : 5.15.0 (écarts
+//    d'abord, puis conformes, puis non contrôlées, ordre de l'écran dans chaque partie : test/pdf_ordre_5150_test.dart) ;
 //  - nom de fichier lisible, impression par le même chemin (une seule impression, octets PDF).
 // Échoue sur la 5.13.0 (bandeau bleu / rouge, texte 7 pt, pas de pied de page, pas de construireRapport*).
 import 'dart:convert';
@@ -162,7 +163,7 @@ void main() {
   });
 
   group('données inchangées (présentation seule)', () {
-    test('pointage BL : mêmes lignes, même ordre, mêmes quantités qu\'avant (Théorique et Machine)', () async {
+    test('pointage BL : mêmes lignes, mêmes quantités qu\'avant (Théorique et Machine) ; ordre 5.15.0 (écarts d\'abord)', () async {
       final b = blItemsFictifs(60);
       for (final mode in ['theorique', 'machine']) {
         final lignes = PdfService.lignesRapportBl(b.items, b.pointees, mode);
@@ -178,14 +179,18 @@ void main() {
           expect(lignes[i].compte, pointe ? b.pointees[it.id] : null);
           expect(lignes[i].ecart, pointe ? (b.pointees[it.id] ?? 0) - ref : null);
         }
-        // Le PDF reprend toutes les lignes, dans l'ordre de l'écran.
+        // Le PDF reprend toutes les lignes, une seule fois chacune ; 5.15.0 : écarts d'abord, puis conformes, puis non
+        // contrôlées, l'ordre de l'écran gardé dans chaque partie (avant : l'ordre de l'écran seul).
         final texte = _pages(await PdfService().construireRapportBl(
                 bl: blFictif, items: b.items, checkedQuantities: b.pointees, comparisonMode: mode, edition: _edition, compress: false))
             .join(' ');
+        final attendu = ordreRapport(lignes);
+        expect(attendu.map((l) => l.cip).toSet(), b.items.map((i) => i.cip).toSet());
         var pos = -1;
-        for (final it in b.items) {
-          final p = texte.indexOf('${it.cip} ', pos + 1);
-          expect(p, greaterThan(pos), reason: '${it.cip} absent ou hors ordre');
+        for (final l in attendu) {
+          final p = texte.indexOf('${l.cip} ', pos + 1);
+          expect(p, greaterThan(pos), reason: '${l.cip} absent ou hors ordre');
+          expect(texte.indexOf('${l.cip} ', p + 1), -1, reason: '${l.cip} imprimé deux fois');
           pos = p;
         }
       }
