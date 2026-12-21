@@ -61,6 +61,7 @@ import 'package:prestige_vente_app/ui/taille_ecran.dart';
 import 'package:prestige_vente_app/version_app.dart';
 import 'package:prestige_vente_app/connexion/changement_utilisateur.dart';
 import 'package:prestige_vente_app/messagerie/messagerie_scope.dart';
+import 'package:prestige_vente_app/reception/presence_bl.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -102,6 +103,8 @@ Future<void> main() async {
   // 5.16.0 : messagerie entre collègues (Prestige Mobile seulement : ni Prestige Pointage, ni PrestigePOS ; suspendue
   // quand la borne est ouverte). Rien n'est affiché tant que le serveur ne l'a pas (404 sur le profil).
   activerMessagerie();
+  // 5.17.0 : Pointage BL ouvert sur un seul terminal à la fois (présence v1/reception/{blId}/presence).
+  activerPresencePointageBl();
   runApp(const MyApp());
 }
 

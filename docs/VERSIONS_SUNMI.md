@@ -74,7 +74,13 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.16.0+70** (`pubspec.yaml`) : messagerie entre collègues (liste des
+Version en préparation (pas encore publiée) : **5.17.0+71** (`pubspec.yaml`) : Pointage BL ouvert sur un seul terminal
+à la fois (refus « Ce BL est déjà ouvert par X sur l'appareil Y depuis HH:MM. » avec Réessayer / Retour, signal toutes
+les 20 s, lecture seule si un autre terminal plus ancien apparaît ; vérification impossible : pointage comme avant,
+avis discret) avec les routes de présence existantes du serveur, et demande 88 au serveur (voir
+`docs/NOTE_VERSION_5.17.0.md`). Aucune permission ni bibliothèque ajoutée. Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.16.0+70** (`pubspec.yaml`) : messagerie entre collègues (liste des
 conversations, fil, nouveau message, pastille des non-lus dans l'accueil et l'écran de vente, bandeau des nouveaux
 messages au premier plan), en mode compatible avec le serveur actuel (voir `docs/NOTE_VERSION_5.16.0.md`). Aucune
 permission ni bibliothèque ajoutée. Prestige Pointage reste 1.5.3+13.

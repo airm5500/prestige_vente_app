@@ -1,0 +1,525 @@
+// lib/reception/presence_bl.dart
+// 5.17.0 — Pointage BL : un même BL n'est pas ouvert sur deux terminaux en même temps (demande du pharmacien).
+//
+// Ce que le serveur offre déjà (ReceptionMobileRessource / ReceptionMobileService, D16, table t_reception_session :
+// clé BL + utilisateur + appareil) :
+//   POST v1/reception/{blId}/presence {appareil, detailId?, numLot?} : enregistre / rafraîchit le signal (dernier_signal
+//     = maintenant ; `depuis` repart à maintenant si le signal précédent a plus de 120 s) ; 404 JSON « Ce BL n'existe
+//     pas. » pour un BL inconnu ; la réponse {verrou, verrouPar?, msg?} parle du verrou d'une ligne + lot, pas du BL :
+//     elle n'est pas lue ici ;
+//   GET v1/reception/{blId}/presence → data: [{utilisateurId, utilisateur, appareil, produitEnCours, detailId, numLot,
+//     depuis}], signaux de moins de 120 s seulement.
+//   Pas de route de libération (un terminal qui quitte le BL disparaît 120 s après son dernier signal).
+//
+// Règle de l'application (exclusion « douce », en attendant la demande 88 : réservation atomique côté serveur) :
+//  - ouverture d'un BL à pointer : POST puis GET ; si un AUTRE appareil (autre couple utilisateur + appareil, le même
+//    utilisateur sur un autre terminal compte) a un `depuis` antérieur au mien (égalité : départage par
+//    utilisateurId + appareil, le plus petit l'emporte), l'ouverture est refusée : aucune saisie possible,
+//    « Réessayer » et « Retour ». Les entrées de MON appareil avec un autre utilisateur sont d'anciennes sessions de ce
+//    même appareil (une seule session à la fois) : elles ne comptent pas ;
+//  - BL ouvert : signal (POST + GET) toutes les 20 s avec la ligne en cours (detailId), suspendu en arrière-plan,
+//    repris au retour avec revérification ; un autre terminal plus ancien qui apparaît (course, coupure) : lecture
+//    seule, les quantités déjà enregistrées restent ;
+//  - hors ligne, serveur sans ces routes (404 de route), BL inconnu du serveur, erreur réseau : le pointage n'est pas
+//    bloqué (comme avant), avis discret « Vérification des autres terminaux impossible » (404 : plus redemandé pour ce
+//    BL ; réseau, 5xx : nouvel essai au signal suivant, puis lecture seule si un autre terminal a pris le BL entre-temps) ; session absente (401) :
+//    traitement de session existant (IntercepteurSession), rien de plus ici.
+// Identifiant de l'appareil : l'empreinte de l'appareil (64 hexadécimaux, SHA-256 d'ANDROID_ID + paquet, calculée par
+// le code natif ; celle de X-Appareil de la messagerie, de la synchro des terminaux et de v1/appareil/nom), à défaut
+// l'identifiant du journal du terminal (T-XXXXXX, tiré une fois). Aucune donnée personnelle. Rien n'est journalisé :
+// ni nom d'utilisateur, ni identifiant d'appareil.
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:prestige_vente_app/api/dio_client.dart';
+import 'package:prestige_vente_app/api/utilisateur_session.dart';
+import 'package:prestige_vente_app/horsligne/horsligne.dart';
+import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
+import 'package:prestige_vente_app/services/fingerprint_service.dart';
+
+/// Durée de vie d'un signal côté serveur (au-delà, le terminal n'est plus compté).
+const Duration dureeVieSignalPresence = Duration(seconds: 120);
+
+/// Avis discret quand la vérification n'a pas pu se faire.
+const String avisPresenceImpossible = 'Vérification des autres terminaux impossible';
+
+// ---------------------------------------------------------------------------
+// Modèle et règles (sans réseau)
+// ---------------------------------------------------------------------------
+
+/// Un terminal présent sur le BL (entrée de GET v1/reception/{blId}/presence).
+@immutable
+class PresenceTerminal {
+  const PresenceTerminal({
+    required this.utilisateurId,
+    this.utilisateur = '',
+    required this.appareil,
+    this.produitEnCours = '',
+    this.detailId = '',
+    this.numLot = '',
+    this.depuis,
+  });
+
+  final String utilisateurId;
+  final String utilisateur;
+  final String appareil;
+  final String produitEnCours;
+  final String detailId;
+  final String numLot;
+
+  /// Début de la présence continue (heure du serveur) ; null : non donnée.
+  final DateTime? depuis;
+
+  /// Clé de départage (égalité de `depuis`).
+  String get cle => '$utilisateurId|$appareil';
+
+  static String _texte(Object? v) => v == null ? '' : '$v'.trim();
+
+  static PresenceTerminal? lire(Object? o) {
+    if (o is! Map) return null;
+    final appareil = _texte(o['appareil']);
+    if (appareil.isEmpty) return null;
+    return PresenceTerminal(
+      utilisateurId: _texte(o['utilisateurId']),
+      utilisateur: _texte(o['utilisateur']),
+      appareil: appareil,
+      produitEnCours: _texte(o['produitEnCours']),
+      detailId: _texte(o['detailId']),
+      numLot: _texte(o['numLot']),
+      depuis: lireDepuisPresence(o['depuis']),
+    );
+  }
+}
+
+/// `depuis` du serveur : millisecondes, ISO 8601 ou « AAAA-MM-JJ HH:MM:SS » (heure du serveur) ; null si illisible.
+DateTime? lireDepuisPresence(Object? v) {
+  if (v == null) return null;
+  if (v is num) return DateTime.fromMillisecondsSinceEpoch(v.toInt());
+  final t = '$v'.trim();
+  if (t.isEmpty) return null;
+  final n = int.tryParse(t);
+  if (n != null) return DateTime.fromMillisecondsSinceEpoch(n);
+  return DateTime.tryParse(t.contains('T') ? t : t.replaceFirst(' ', 'T'));
+}
+
+int _comparer(PresenceTerminal a, PresenceTerminal b) {
+  final da = a.depuis ?? DateTime.fromMillisecondsSinceEpoch(0);
+  final db = b.depuis ?? DateTime.fromMillisecondsSinceEpoch(0);
+  final c = da.compareTo(db);
+  return c != 0 ? c : a.cle.compareTo(b.cle);
+}
+
+/// Terminal qui tient le BL avant moi, ou null si c'est moi (ou personne d'autre).
+///
+/// [appareil] : identifiant de MON appareil. Les entrées de mon appareil sont les miennes (une seule session à la fois
+/// sur un appareil : une entrée d'un autre utilisateur de cet appareil est une ancienne session). Mon entrée absente
+/// de la liste (signal pas encore lu) : tout autre terminal présent est plus ancien que moi.
+PresenceTerminal? occupantPlusAncien(List<PresenceTerminal> liste, {required String appareil}) {
+  final autres = liste.where((p) => p.appareil != appareil).toList()..sort(_comparer);
+  if (autres.isEmpty) return null;
+  final miennes = liste.where((p) => p.appareil == appareil).toList()..sort(_comparer);
+  if (miennes.isEmpty) return autres.first;
+  // Ma présence : la plus récente de mon appareil (celle de la session en cours).
+  final moi = miennes.last;
+  return _comparer(autres.first, moi) < 0 ? autres.first : null;
+}
+
+/// Libellé de l'appareil d'un autre terminal : son nom (v1/appareil/nom) s'il est connu ; sinon l'identifiant du
+/// journal (T-XXXXXX) tel quel ; sinon les 6 derniers caractères seulement (l'empreinte n'est jamais affichée entière).
+String libelleAppareilPresence(String appareil, {String? nom}) {
+  final n = (nom ?? '').trim();
+  if (n.isNotEmpty) return n;
+  final a = appareil.trim();
+  if (a.isEmpty) return 'inconnu';
+  if (RegExp(r'^T-[0-9A-Z]{6}$').hasMatch(a)) return a;
+  return 'terminal …${a.substring(a.length > 6 ? a.length - 6 : 0).toUpperCase()}';
+}
+
+String _deuxChiffres(int n) => n.toString().padLeft(2, '0');
+
+/// « Ce BL est déjà ouvert par X sur l'appareil Y depuis HH:MM. »
+String messageBlOccupe(PresenceTerminal o, {String? nomAppareil}) {
+  final qui = o.utilisateur.trim().isEmpty ? 'un autre utilisateur' : o.utilisateur.trim();
+  final d = o.depuis?.toLocal();
+  final depuis = d == null ? '' : ' depuis ${_deuxChiffres(d.hour)}:${_deuxChiffres(d.minute)}';
+  return 'Ce BL est déjà ouvert par $qui sur l\'appareil ${libelleAppareilPresence(o.appareil, nom: nomAppareil)}$depuis.';
+}
+
+// ---------------------------------------------------------------------------
+// Client HTTP
+// ---------------------------------------------------------------------------
+
+/// Issue d'un appel aux routes de présence.
+enum IssuePresence {
+  ok,
+
+  /// 404 JSON du serveur : « Ce BL n'existe pas. »
+  blInconnu,
+
+  /// Route absente (404 de Payara / HTML, 405, 501) : serveur sans ces routes.
+  routeAbsente,
+
+  /// Session absente (401 après le traitement de session existant).
+  session,
+
+  /// Réseau, délai, 5xx, réponse illisible.
+  erreur,
+}
+
+/// Routes de présence d'un BL (remplaçable pour les tests).
+abstract class PresenceBlApi {
+  Future<IssuePresence> signaler(String blId, {required String appareil, String? detailId, String? numLot});
+  Future<({IssuePresence issue, List<PresenceTerminal> presents})> lire(String blId);
+
+  /// Nom d'un appareil (v1/appareil/nom, empreinte de 64 hexadécimaux seulement) ; null : inconnu.
+  Future<String?> nomAppareil(String appareil);
+}
+
+/// Client de la session (cookies, X-Prestige-Utilisateur, session expirée : intercepteurs existants).
+class DioPresenceBlApi implements PresenceBlApi {
+  DioPresenceBlApi([Dio Function()? dio]) : _dio = dio ?? (() => DioClient.session);
+  final Dio Function() _dio;
+
+  static const Duration delai = Duration(seconds: 8);
+
+  static Options get _options => Options(validateStatus: (_) => true, sendTimeout: delai, receiveTimeout: delai);
+
+  static String _chemin(String blId) => '/reception/${Uri.encodeComponent(blId)}/presence';
+
+  /// Issue d'une réponse autre que 200.
+  static IssuePresence issueDe(int statut, Object? corps) {
+    if (statut == 200) return IssuePresence.ok;
+    if (statut == 401) return IssuePresence.session;
+    if (statut == 404) {
+      // 404 du service (« Ce BL n'existe pas. ») : BL inconnu ; page de Payara, réponse vide ou autre message : route
+      // absente. Dans les deux cas, plus rien n'est demandé pour ce BL (le pointage n'est pas bloqué).
+      final j = corpsJson(corps);
+      final m = j == null ? '' : '${j['msg'] ?? j['message'] ?? ''}';
+      return RegExp(r'\bBL\b').hasMatch(m) ? IssuePresence.blInconnu : IssuePresence.routeAbsente;
+    }
+    if (statut == 405 || statut == 501) return IssuePresence.routeAbsente;
+    return IssuePresence.erreur;
+  }
+
+  @override
+  Future<IssuePresence> signaler(String blId, {required String appareil, String? detailId, String? numLot}) async {
+    try {
+      final r = await _dio().post<dynamic>(_chemin(blId),
+          data: {
+            'appareil': appareil,
+            if (detailId != null && detailId.isNotEmpty) 'detailId': detailId,
+            if (numLot != null && numLot.isNotEmpty) 'numLot': numLot,
+          },
+          options: _options);
+      return issueDe(r.statusCode ?? 0, r.data);
+    } catch (_) {
+      return IssuePresence.erreur;
+    }
+  }
+
+  @override
+  Future<({IssuePresence issue, List<PresenceTerminal> presents})> lire(String blId) async {
+    try {
+      final r = await _dio().get<dynamic>(_chemin(blId), options: _options);
+      final s = r.statusCode ?? 0;
+      if (s != 200) return (issue: issueDe(s, r.data), presents: const <PresenceTerminal>[]);
+      final j = corpsJson(r.data);
+      final d = j?['data'];
+      if (d is! List) return (issue: IssuePresence.erreur, presents: const <PresenceTerminal>[]);
+      return (issue: IssuePresence.ok, presents: d.map(PresenceTerminal.lire).whereType<PresenceTerminal>().toList());
+    } catch (_) {
+      return (issue: IssuePresence.erreur, presents: const <PresenceTerminal>[]);
+    }
+  }
+
+  @override
+  Future<String?> nomAppareil(String appareil) async {
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(appareil)) return null;
+    try {
+      final r = await _dio().get<dynamic>('/appareil/nom', queryParameters: {'empreinte': appareil}, options: _options);
+      final j = corpsJson(r.data);
+      if (r.statusCode != 200 || j == null || j['success'] != true) return null;
+      final n = j['nom'];
+      return n is String && n.trim().isNotEmpty ? n.trim() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Réglage de l'application
+// ---------------------------------------------------------------------------
+
+/// Branchement de la vérification (lib/main.dart). Non branchée (tests d'autres écrans, autres saveurs) : le Pointage
+/// BL s'ouvre comme avant, sans requête de plus.
+class PresencePointageBl {
+  PresencePointageBl._();
+
+  /// Fabrique du client ; null : vérification non branchée.
+  static PresenceBlApi Function()? api;
+
+  /// Identifiant stable de cet appareil ; null : inconnu (vérification impossible).
+  static Future<String?> Function() appareil = identifiantAppareilPresence;
+
+  /// Intervalle du signal (BL ouvert, premier plan).
+  static Duration intervalle = const Duration(seconds: 20);
+
+  /// Hors ligne (mode hors ligne de l'application) : rien n'est demandé au serveur.
+  static bool Function() horsLigne = () => HorsLigne.instance.offline;
+
+  @visibleForTesting
+  static void reinitialiser() {
+    api = null;
+    appareil = identifiantAppareilPresence;
+    intervalle = const Duration(seconds: 20);
+    horsLigne = () => HorsLigne.instance.offline;
+    _empreinte = null;
+  }
+
+  static String? _empreinte;
+}
+
+/// Branche la vérification sur le client de la session (Prestige Mobile, lib/main.dart).
+void activerPresencePointageBl() {
+  PresencePointageBl.api = () => DioPresenceBlApi();
+}
+
+/// Empreinte de l'appareil (lue une fois), à défaut identifiant du journal du terminal ; null : aucun.
+Future<String?> identifiantAppareilPresence() async {
+  var e = PresencePointageBl._empreinte;
+  if (e == null) {
+    try {
+      e = await FingerprintService.empreinteAppareil().timeout(const Duration(seconds: 3), onTimeout: () => null);
+    } catch (_) {
+      e = null;
+    }
+    if (e != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(e)) PresencePointageBl._empreinte = e;
+  }
+  final emp = PresencePointageBl._empreinte;
+  if (emp != null) return emp;
+  final t = JournalTerminal.instance.terminalId.trim();
+  return t.isEmpty || t == 'terminal' ? null : t;
+}
+
+// ---------------------------------------------------------------------------
+// Garde d'un BL ouvert
+// ---------------------------------------------------------------------------
+
+enum EtatPresenceBl {
+  /// Première vérification en cours : saisie pas encore possible.
+  verification,
+
+  /// Personne d'autre (ou je suis le plus ancien) : saisie possible.
+  libre,
+
+  /// Un autre terminal tenait le BL avant moi à l'ouverture : aucune saisie.
+  refuse,
+
+  /// Un autre terminal plus ancien est apparu BL ouvert (course) : lecture seule, saisies enregistrées gardées.
+  lectureSeule,
+
+  /// Vérification impossible (hors ligne, routes absentes, BL inconnu, réseau) : saisie possible, avis discret.
+  indisponible,
+}
+
+/// Présence de ce terminal sur un BL ouvert en pointage.
+class GardePresenceBl extends ChangeNotifier {
+  GardePresenceBl({
+    required this.blId,
+    required PresenceBlApi api,
+    Future<String?> Function()? appareil,
+    Duration? intervalle,
+    bool Function()? horsLigne,
+  })  : _api = api,
+        _appareil = appareil ?? PresencePointageBl.appareil,
+        intervalle = intervalle ?? PresencePointageBl.intervalle,
+        _horsLigne = horsLigne ?? PresencePointageBl.horsLigne;
+
+  final String blId;
+  final PresenceBlApi _api;
+  final Future<String?> Function() _appareil;
+  final bool Function() _horsLigne;
+  final Duration intervalle;
+
+  EtatPresenceBl _etat = EtatPresenceBl.verification;
+  EtatPresenceBl get etat => _etat;
+
+  PresenceTerminal? _occupant;
+
+  /// Terminal qui tient le BL (refus, lecture seule).
+  PresenceTerminal? get occupant => _occupant;
+
+  final Map<String, String?> _noms = {};
+
+  /// Message du refus / de la lecture seule ; null sinon.
+  String? get message {
+    final o = _occupant;
+    if (o == null || (_etat != EtatPresenceBl.refuse && _etat != EtatPresenceBl.lectureSeule)) return null;
+    return messageBlOccupe(o, nomAppareil: _noms[o.appareil]);
+  }
+
+  /// Aucune saisie possible.
+  bool get saisieBloquee =>
+      _etat == EtatPresenceBl.verification || _etat == EtatPresenceBl.refuse || _etat == EtatPresenceBl.lectureSeule;
+
+  /// Passage en lecture seule pas encore signalé à l'utilisateur (fenêtre d'avertissement, une fois).
+  bool courseASignaler = false;
+
+  /// Ligne en cours de saisie (detailId envoyé avec le signal).
+  String? ligneEnCours;
+
+  /// Diagnostic (tests) : signaux envoyés, lectures faites.
+  int signaux = 0;
+  int lectures = 0;
+
+  Timer? _timer;
+  bool _premierPlan = true;
+  bool _ferme = false;
+  bool _enCours = false;
+  bool _routeAbsente = false;
+  bool _sessionAbsente = false;
+
+  /// Le signal périodique tourne.
+  bool get signalActif => _timer != null;
+
+  /// Ouverture du BL.
+  Future<void> ouvrir() => _verifier(ouverture: true);
+
+  /// « Réessayer » (refus ou lecture seule).
+  Future<void> reessayer() {
+    if (_etat == EtatPresenceBl.refuse) _definir(EtatPresenceBl.verification);
+    return _verifier(ouverture: true);
+  }
+
+  /// Application au premier plan ou non (cycle de vie) : signal suspendu en arrière-plan, revérifié au retour.
+  void premierPlan(bool visible) {
+    if (_ferme || visible == _premierPlan) return;
+    _premierPlan = visible;
+    if (!visible) {
+      _arreter();
+    } else if (_etat == EtatPresenceBl.libre || _etat == EtatPresenceBl.indisponible) {
+      unawaited(_verifier(ouverture: false));
+    }
+  }
+
+  void _definir(EtatPresenceBl e, {PresenceTerminal? occupant}) {
+    _etat = e;
+    _occupant = occupant;
+    if (!_ferme) notifyListeners();
+  }
+
+  void _arreter() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  void _planifier() {
+    final actif = !_ferme &&
+        _premierPlan &&
+        !_routeAbsente &&
+        !_sessionAbsente &&
+        (_etat == EtatPresenceBl.libre || _etat == EtatPresenceBl.indisponible);
+    if (!actif) {
+      _arreter();
+    } else {
+      _timer ??= Timer.periodic(intervalle, (_) {
+        if (!_enCours) unawaited(_verifier(ouverture: false));
+      });
+    }
+  }
+
+  void _impossible() {
+    if (_etat != EtatPresenceBl.lectureSeule && _etat != EtatPresenceBl.refuse) _definir(EtatPresenceBl.indisponible);
+  }
+
+  Future<void> _verifier({required bool ouverture}) async {
+    if (_ferme || _enCours) return;
+    _enCours = true;
+    try {
+      // Jamais de notification pendant l'appel (initState de l'écran) : la suite part au prochain tour.
+      await Future<void>.value();
+      await _verification(ouverture: ouverture);
+    } finally {
+      _enCours = false;
+      _planifier();
+    }
+  }
+
+  bool _traiterIssue(IssuePresence i) {
+    switch (i) {
+      case IssuePresence.ok:
+        return true;
+      case IssuePresence.session:
+        // Traitement de session existant (reconnexion ou écran de connexion) : plus de signal.
+        _sessionAbsente = true;
+        if (_etat == EtatPresenceBl.verification) _definir(EtatPresenceBl.indisponible);
+        return false;
+      case IssuePresence.routeAbsente:
+      case IssuePresence.blInconnu:
+        // Réponse définitive (serveur sans ces routes, BL inconnu du serveur) : plus redemandé pour ce BL.
+        _routeAbsente = true;
+        _impossible();
+        return false;
+      case IssuePresence.erreur:
+        _impossible();
+        return false;
+    }
+  }
+
+  Future<void> _verification({required bool ouverture}) async {
+    if (_horsLigne() || _routeAbsente) {
+      _impossible();
+      return;
+    }
+    String? app;
+    try {
+      app = await _appareil();
+    } catch (_) {
+      app = null;
+    }
+    if (_ferme) return;
+    if (app == null || app.isEmpty) {
+      _impossible();
+      return;
+    }
+    _sessionAbsente = false;
+    final s = await _api.signaler(blId, appareil: app, detailId: ligneEnCours);
+    signaux++;
+    if (_ferme || !_traiterIssue(s)) return;
+    final l = await _api.lire(blId);
+    lectures++;
+    if (_ferme || !_traiterIssue(l.issue)) return;
+    final o = occupantPlusAncien(l.presents, appareil: app);
+    if (o == null) {
+      courseASignaler = false;
+      _definir(EtatPresenceBl.libre);
+      return;
+    }
+    final avant = _etat;
+    if (ouverture && (avant == EtatPresenceBl.verification || avant == EtatPresenceBl.refuse)) {
+      _definir(EtatPresenceBl.refuse, occupant: o);
+    } else {
+      if (avant != EtatPresenceBl.lectureSeule) courseASignaler = true;
+      _definir(EtatPresenceBl.lectureSeule, occupant: o);
+    }
+    unawaited(_resoudreNom(o.appareil));
+  }
+
+  Future<void> _resoudreNom(String appareil) async {
+    if (_noms.containsKey(appareil)) return;
+    _noms[appareil] = null;
+    final n = await _api.nomAppareil(appareil);
+    if (_ferme || n == null) return;
+    _noms[appareil] = n;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _ferme = true;
+    _arreter();
+    super.dispose();
+  }
+}

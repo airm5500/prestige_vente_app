@@ -374,6 +374,10 @@
     "test/messagerie_5160_ergonomie_test.dart": "ergonomie",
     "test/performance/messagerie_5160_perf_test.dart": "performance",
     "test/reseau/messagerie_5160_reseau_test.dart": "reseau",
-    "test/garde_5160_test.dart": "non_regression"
+    "test/garde_5160_test.dart": "non_regression",
+    "test/presence_bl_5170_test.dart": "unitaires",
+    "test/presence_bl_5170_ecrans_test.dart": "ecrans",
+    "test/presence_bl_5170_integration_test.dart": "integration",
+    "test/garde_5170_test.dart": "non_regression"
   }
 }

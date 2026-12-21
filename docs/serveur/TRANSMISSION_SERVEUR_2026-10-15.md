@@ -2399,6 +2399,95 @@ automatique n'est fait (pas d'anti-doublon), le fil est lu en entier (500 dernie
 réellement affichés. Les tests de l'application tournent contre un faux serveur qui reproduit ce code
 (`test/outils/faux_serveur_messagerie.dart`).
 
+### Demande 88 — Pointage BL : ouverture exclusive d'un BL en pointage (réservation atomique, libération, reprise) (P2, demande du pharmacien du 21/12)
+
+Demande du pharmacien : « Pointage BL : ne pas permettre d'ouvrir un même BL sur deux terminaux différents. »
+
+**Ce que l'application fait dès Prestige Mobile V3 5.17.0+71 (et PrestigePOS 1.30.0+57, code partagé), avec les routes
+existantes** (`ReceptionMobileRessource` / `ReceptionMobileService`, D16, table `t_reception_session`, relues en
+lecture seule sur `integration/recette-2026-10-29`) :
+
+- à l'ouverture d'un BL à pointer : `POST v1/reception/{blId}/presence` `{appareil}` puis
+  `GET v1/reception/{blId}/presence` ; si un **autre appareil** (autre couple utilisateur + appareil ; le même
+  utilisateur sur un autre terminal compte) a un `depuis` antérieur au sien (égalité : départage par
+  `utilisateurId` + `appareil`), l'ouverture est refusée : « Ce BL est déjà ouvert par X sur l'appareil Y depuis
+  HH:MM. », « Réessayer », « Retour », aucune saisie ;
+- BL ouvert : signal toutes les 20 s (avec `detailId` de la ligne en cours), suspendu en arrière-plan, revérifié au
+  retour ; un autre terminal plus ancien qui apparaît (course) fait passer le BL en lecture seule sur ce terminal ;
+- `appareil` = empreinte de l'appareil (64 hexadécimaux, celle de `X-Appareil` et de `v1/appareil/nom`), à défaut
+  l'identifiant du journal du terminal (`T-XXXXXX`) ; le nom affiché vient de `GET v1/appareil/nom` ;
+- hors ligne, routes absentes (404 de route), BL inconnu, erreur réseau : pointage non bloqué (comme avant), avis
+  discret « Vérification des autres terminaux impossible ».
+
+**Limites de cette exclusion « côté application »**, qui justifient la demande :
+
+1. **Pas d'atomicité** : `POST presence` enregistre toujours le signal et `GET presence` est une lecture séparée. Deux
+   terminaux qui ouvrent le même BL dans la même seconde se départagent bien (même règle des deux côtés), mais un
+   signal perdu (coupure Wi-Fi > 120 s, application en arrière-plan) laisse un autre terminal prendre le BL : le
+   premier ne le découvre qu'à la revérification suivante (lecture seule, mais des quantités ont pu être saisies des
+   deux côtés entre-temps).
+2. **Pas de libération** : un terminal qui quitte le BL reste « présent » jusqu'à 120 s après son dernier signal ; le
+   collègue qui veut le reprendre aussitôt est refusé pendant ce délai.
+3. **Pas de contrôle à l'écriture** : `POST v1/commande/bon/items/checked-quantities` accepte la quantité de n'importe
+   quel terminal ; un terminal ancien (avant 5.17.0), le web ou un terminal hors ligne qui resynchronise écrit sans
+   rien demander.
+4. **Pas de reprise** : un terminal oublié allumé sur le BL (au comptoir, en réserve) bloque tout le monde tant qu'il
+   signale ; personne ne peut reprendre la main.
+
+#### 88.1 — Réservation atomique à l'ouverture
+
+`POST v1/reception/{blId}/reservation` (ou `POST …/presence` avec `{"reserver": true}`, au choix du serveur) corps
+`{appareil, detailId?}` :
+
+- dans **une seule transaction** (verrou de ligne sur le BL, ou contrainte d'unicité « un détenteur vivant par BL ») :
+  si aucun autre couple utilisateur + appareil n'a de signal de moins de 120 s sur ce BL, ou si le détenteur est
+  le même couple → réservation accordée (ou prolongée), `200 {success:true, detenteur:true, depuis}` ;
+- sinon **409** `{success:false, code:"BL_OCCUPE", utilisateurId, utilisateur, appareil, nomAppareil?, depuis,
+  msg:"Ce BL est déjà ouvert par … sur l'appareil … depuis HH:MM."}` (nom de l'appareil par l'empreinte, comme
+  `v1/appareil/nom`, pour éviter une seconde lecture) ;
+- le signal périodique (toutes les 20 s) passe par la même route et **prolonge** la réservation du détenteur ; un
+  non-détenteur reçoit 409 (c'est ce qui remplace la « course » de l'application) ;
+- 404 « Ce BL n'existe pas. » inchangé ; 401 sans session comme aujourd'hui (filtre) ; aucun journal du nom ni de
+  l'appareil.
+
+#### 88.2 — Libération explicite à la fermeture
+
+`DELETE v1/reception/{blId}/presence` (corps ou paramètre `appareil`) : retire le signal (et la réservation) de ce
+couple utilisateur + appareil ; `200 {success:true}` même s'il n'y avait rien (idempotent) ; jamais celui d'un autre
+couple. L'application l'appellera en quittant l'écran du BL (Retour, rapport validé, déconnexion) ; en cas d'échec
+(réseau), l'expiration prend le relais.
+
+#### 88.3 — Expiration conservée à 120 s
+
+Un détenteur sans signal depuis plus de 120 s perd la réservation (terminal éteint, application tuée, Wi-Fi coupé) ;
+même règle que `GET presence` aujourd'hui. Merci de garder `depuis` qui repart à zéro après une interruption de plus
+de 120 s, et d'indiquer si la durée devient un paramètre (`KEY_…`) : l'application lit alors la valeur annoncée
+(88.6) pour son intervalle de signal (un tiers de la durée).
+
+#### 88.4 — Contrôle à l'écriture (recommandé)
+
+`POST v1/commande/bon/items/checked-quantities` (et l'écriture groupée si elle existe) : si une réservation vivante
+d'un **autre** couple existe sur le BL de la ligne → **409** `{success:false, code:"BL_OCCUPE", …}` (mêmes champs que
+88.1) sans écrire. Sans réservation vivante (web, ancien terminal, BL jamais ouvert en pointage) : écriture comme
+aujourd'hui. L'application garde la quantité comme « non enregistrée » et affiche le message.
+
+#### 88.5 — « Reprendre » pour un responsable (facultatif)
+
+`POST v1/reception/{blId}/reservation/reprendre` `{appareil}` : réservée à un droit (ex. nouveau
+`P_BL_REPRENDRE_POINTAGE`, listé dans `GET v1/user/droits`) ; transfère la réservation au demandeur, l'ancien
+détenteur reçoit 409 à son signal suivant (son écran passe en lecture seule avec « Repris par X à HH:MM »). Trace dans
+le journal d'audit du serveur (qui, quand, BL), sans nom d'appareil en clair. Sans droit : 403 `{interdit:true, msg}`.
+
+#### 88.6 — Annonce
+
+Capacité dans `GET v1/reception/parametres` : `"reservationBl": true` (et `"dureeReservationBlSecondes": 120` si elle
+devient un paramètre). **L'application bascule sur 88.1 à 88.5 dès que la capacité est annoncée** (ou, à défaut, quand
+le serveur annonce une version qui les contient) ; sans elle, elle garde le comportement 5.17.0 décrit ci-dessus.
+Aucune nouvelle version de l'application n'est nécessaire pour un serveur qui n'a pas encore la demande.
+
+Tests de l'application : faux serveur qui reproduit `t_reception_session` (signal, `depuis`, 120 s ;
+`test/outils/presence_bl_fictive.dart`), données fictives.
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes
@@ -2444,5 +2533,6 @@ réellement affichés. Les tests de l'application tournent contre un faux serveu
 | 84 | Mise à jour de l'emplacement (`POST v1/fichearticle/produit/update-lite-info`) : 84.1 privilège vérifié (403, nouveau `P_MAJ_EMPLACEMENT` recommandé, donné par migration aux profils actuels, listé dans `GET v1/user/droits`) ; 84.2 produit inconnu → 404 au lieu de 500 ; 84.3 `rayonId` inconnu (dont `ALL` de `common/rayons`) → 400 sans écriture au lieu de vider l'emplacement | Mobile, PrestigePOS | P2 / P3 |
 | 86 | Recherche « contient » (retour du pharmacien du 18/12) : 86.1 `GET v1/vente/search` avec `%` dans `query` : chaque mot dans n'importe quel ordre (`AND` de `OR LIKE '%mot%'`), même paramètre ; 86.2 `GET v1/client/all` avec `mode=contient` : idem (prénom avant ou après le nom, numéro sans séparateurs) ; accents et casse ignorés à confirmer ; 86.3 sécurité : motif de recherche passé en paramètre lié dans `OrderServiceImpl.fetchListBonsDetails` / `getListBonsDetailsCount` (`commande/bon/items`) et `buildQuery` (`commande/list`, `list/passees`) au lieu d'être collé dans la requête | Mobile, PrestigePOS | P3 ; P2 (86.3) |
 | 87 | Messagerie entre collègues sur le mobile (précisions au cahier du 21/12, lot S1) : 87.1 champ `extrait` (80 points de code du dernier message) dans `GET v1/messages-internes/conversations` (question 7 validée, absent du § 6.2) ; 87.2 champ `destinataires` (membres actifs sans l'utilisateur de la session) dans `GET v1/messages-internes/destinataires` pour un groupe | Mobile, PrestigePOS | P3 |
+| 88 | Pointage BL : ouverture exclusive d'un BL (demande du pharmacien du 21/12) : 88.1 réservation atomique à l'ouverture et au signal (409 `BL_OCCUPE` avec utilisateur, appareil, `depuis`) ; 88.2 libération `DELETE v1/reception/{blId}/presence` ; 88.3 expiration gardée à 120 s ; 88.4 409 à l'écriture des quantités si un autre terminal tient le BL (recommandé) ; 88.5 « reprendre » réservé à un droit (facultatif) ; 88.6 capacité `reservationBl` dans `GET v1/reception/parametres` (l'application bascule dessus) | Mobile, PrestigePOS | P2 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.
