@@ -14,8 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 String _lire(String p) => File(p).readAsStringSync();
 
 void main() {
-  test('version 5.9.0+62 puis 5.10.0+63 puis 5.11.0+64 puis 5.12.0+65 puis 5.13.0+66 puis 5.14.0+67 puis 5.15.0+68 puis 5.15.1+69 puis 5.16.0+70 (pubspec.yaml) ; note ; Prestige Pointage 1.5.2+12 puis 1.5.3+13 ; demande TestFlight Mobile inchangée', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.16.0+70');
+  test('version 5.9.0+62 puis 5.10.0+63 puis 5.11.0+64 puis 5.12.0+65 puis 5.13.0+66 puis 5.14.0+67 puis 5.15.0+68 puis 5.15.1+69 puis 5.16.0+70 puis 5.17.0+71 (pubspec.yaml) ; note ; Prestige Pointage 1.5.2+12 puis 1.5.3+13 ; demande TestFlight Mobile inchangée', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.17.0+71');
     expect(File('docs/NOTE_VERSION_5.9.0.md').existsSync(), isTrue);
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.9.0+62**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.8.1+61**'));

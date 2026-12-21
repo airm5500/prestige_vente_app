@@ -24,11 +24,11 @@ bool _sarcelle(img.Pixel p) => p.a > 200 && p.g > p.r + 60 && p.g >= p.b - 10 &&
 bool _ambre(img.Pixel p) => p.a > 200 && p.r > 200 && p.g > 100 && p.g < 200 && p.b < 80;
 
 void main() {
-  test('versions : Prestige Pointage 1.5.3+13 ; Prestige Mobile V3 5.9.0+62 inchangée puis 5.10.0+63 puis 5.11.0+64 puis 5.12.0+65 puis 5.13.0+66 puis 5.14.0+67 puis 5.15.0+68 puis 5.15.1+69 puis 5.16.0+70 ; note de version', () {
+  test('versions : Prestige Pointage 1.5.3+13 ; Prestige Mobile V3 5.9.0+62 inchangée puis 5.10.0+63 puis 5.11.0+64 puis 5.12.0+65 puis 5.13.0+66 puis 5.14.0+67 puis 5.15.0+68 puis 5.15.1+69 puis 5.16.0+70 puis 5.17.0+71 ; note de version', () {
     final p = _lire('android/app/prestigepointage-version.properties');
     expect(RegExp(r'^nomVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '1.5.3');
     expect(RegExp(r'^codeVersion=(.+)$', multiLine: true).firstMatch(p)!.group(1)!.trim(), '13');
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.16.0+70');
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.17.0+71');
     final note = _lire('docs/prestigepointage/NOTE_VERSION_1.5.3.md');
     expect(note, contains('1.5.3+13'));
     expect(note, contains('vérification bêta'));

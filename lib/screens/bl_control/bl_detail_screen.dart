@@ -4,10 +4,16 @@
 // vert) depuis la référence du stock comparé (paramètre « Comparaison »), si le serveur les donne et seulement si elles
 // ne sont pas nulles ; relues à l'ouverture et pour la ligne traitée (lib/reception/mouvements_pointage.dart).
 // 5.15.0 : ouverture de chaque BL en « Tous (Groupés) » (par emplacement) ; le rapport ouvert d'ici suit l'affichage.
+// 5.17.0 : un même BL n'est pas ouvert sur deux terminaux (lib/reception/presence_bl.dart) : refus à l'ouverture si un
+// autre terminal le tient (« Réessayer », « Retour », aucune saisie), signal toutes les 20 s au premier plan, lecture
+// seule si un autre terminal plus ancien apparaît ; vérification impossible : pointage comme avant, avis discret.
+// Consultation seule (toutes les lignes pointées sans droit de modifier) : aucune vérification.
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
+import 'package:prestige_vente_app/reception/presence_bl.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -40,7 +46,7 @@ class BlDetailScreen extends StatefulWidget {
   State<BlDetailScreen> createState() => _BlDetailScreenState();
 }
 
-class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware {
+class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware, WidgetsBindingObserver {
   @override
   ListPresentation? get forcedPresentation => widget.presentation;
 
@@ -65,6 +71,12 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
   late final BlControlProvider _provider;
   late final SettingsProvider _settings;
 
+  /// 5.17.0 : présence de ce terminal sur le BL ; null : vérification non branchée ou consultation seule.
+  GardePresenceBl? _garde;
+
+  /// Saisie impossible : un autre terminal tient le BL (ou vérification en cours).
+  bool get _saisieBloquee => _garde?.saisieBloquee ?? false;
+
   @override
   void initState() {
     super.initState();
@@ -80,12 +92,70 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
     });
     _filteredItems = _provider.items;
     _initializeControllers(_provider);
+    _brancherPresence();
 
     _searchController.addListener(_onSearchChanged);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) FocusScope.of(context).requestFocus(_searchFocusNode);
     });
+  }
+
+  /// 5.17.0 : vérification des autres terminaux à l'ouverture d'un BL à pointer.
+  void _brancherPresence() {
+    final fabrique = PresencePointageBl.api;
+    final bl = _provider.selectedBonLivraison;
+    if (fabrique == null || bl == null || bl.id.isEmpty) return;
+    // Consultation seule : toutes les lignes pointées et modification non permise.
+    final items = _provider.items;
+    final consultation = !_settings.canEditBlControl &&
+        items.isNotEmpty &&
+        items.every((i) => _provider.checkedQuantities.containsKey(i.id));
+    if (consultation) return;
+    final g = GardePresenceBl(blId: bl.id, api: fabrique());
+    _garde = g;
+    g.addListener(_presenceChangee);
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(g.ouvrir());
+  }
+
+  void _presenceChangee() {
+    if (!mounted || _disposing) return;
+    final g = _garde;
+    if (g != null && g.saisieBloquee) {
+      // Plus de saisie : la case en cours est enregistrée à la perte du focus (quantité déjà tapée gardée).
+      final f = FocusManager.instance.primaryFocus;
+      if (f != null && _itemFocusNodes.containsValue(f)) f.unfocus();
+    }
+    setState(() {});
+    if (g != null && g.courseASignaler) {
+      g.courseASignaler = false;
+      _signalerCourse(g);
+    }
+  }
+
+  Future<void> _signalerCourse(GardePresenceBl g) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(Icons.devices_other, color: Colors.orange.shade800, size: 40),
+        title: const Text('BL ouvert sur un autre terminal'),
+        content: Text('${g.message ?? ''}\n\n'
+            'Ce BL passe en lecture seule sur ce terminal. Les quantités déjà enregistrées sont conservées.'),
+        actions: [ElevatedButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Compris'))],
+      ),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final g = _garde;
+    if (g == null) return;
+    if (state == AppLifecycleState.resumed) {
+      g.premierPlan(true);
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached) {
+      g.premierPlan(false);
+    }
   }
 
   void _initializeControllers(BlControlProvider provider) {
@@ -101,6 +171,15 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
         final focusNode = FocusNode();
 
         focusNode.addListener(() {
+          // 5.17.0 : ligne en cours envoyée avec le signal de présence.
+          final g = _garde;
+          if (g != null) {
+            if (focusNode.hasFocus) {
+              g.ligneEnCours = item.id;
+            } else if (g.ligneEnCours == item.id) {
+              g.ligneEnCours = null;
+            }
+          }
           if (focusNode.hasFocus) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               controller.selection = TextSelection(
@@ -128,6 +207,12 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
     _disposing = true;
     for (final item in _provider.items) {
       if (_itemFocusNodes[item.id]?.hasFocus ?? false) _commitField(item);
+    }
+    final g = _garde;
+    if (g != null) {
+      WidgetsBinding.instance.removeObserver(this);
+      g.removeListener(_presenceChangee);
+      g.dispose();
     }
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -251,6 +336,15 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
   }
 
   void _onSearchSubmitted(String value) {
+    if (_filteredItems.length == 1 && _saisieBloquee) {
+      Constants.showSnackBar(
+          context,
+          _garde?.etat == EtatPresenceBl.verification
+              ? 'Vérification des autres terminaux en cours…'
+              : 'Saisie impossible : ce BL est ouvert sur un autre terminal.',
+          isError: true);
+      return;
+    }
     if (_filteredItems.length == 1) {
       _showQuickScanDialog(_filteredItems.first);
     } else if (value.trim().isNotEmpty && _filteredItems.isEmpty) {
@@ -282,6 +376,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
     final existingQty = _provider.checkedQuantities[item.id];
     final String initialValue = (existingQty != null && existingQty > 0) ? existingQty.toString() : "";
 
+    _garde?.ligneEnCours = item.id;
     final int? result = await showDialog<int>(
       context: context,
       barrierDismissible: false,
@@ -290,8 +385,14 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
         initialValue: initialValue,
       ),
     );
+    if (_garde?.ligneEnCours == item.id) _garde?.ligneEnCours = null;
 
     if (result == null || !mounted) return;
+    if (_saisieBloquee) {
+      // Un autre terminal plus ancien est apparu pendant la saisie : rien n'est envoyé.
+      Constants.showSnackBar(context, 'Quantité non enregistrée : ce BL est ouvert sur un autre terminal.', isError: true);
+      return;
+    }
     if (isSuspiciousBlCount(counted: result, reference: _reference(item)) && !await _confirmEcart(item, result)) {
       if (mounted) _searchFocusNode.requestFocus();
       return;
@@ -391,7 +492,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
           ]),
           header: [
             // Clavier ouvert : en-tête allégé pour laisser la place à la saisie.
-            if (style == ListPresentation.dashboard && !keyboardOpen)
+            if (style == ListPresentation.dashboard && !keyboardOpen && _garde?.etat != EtatPresenceBl.refuse)
               Row(children: [
                 Expanded(child: KpiTile('$checked/$total', 'pointés')),
                 const SizedBox(width: 8),
@@ -406,20 +507,25 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
             _buildProgress(checked, total, dark: false),
             const SizedBox(height: 8),
             _buildScanBar(dark: false),
-            const SizedBox(height: 8),
-            _buildFilterBar(provider.isLoading, provider.emplacements),
+            if (_garde?.etat != EtatPresenceBl.refuse) ...[
+              const SizedBox(height: 8),
+              _buildFilterBar(provider.isLoading, provider.emplacements),
+            ],
           ],
           body: Column(
             children: [
-              if (!compact)
+              if (!compact && _garde?.etat != EtatPresenceBl.refuse)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
                   child: _buildFilterBar(provider.isLoading, provider.emplacements),
                 ),
               if (provider.isLoading) const LinearProgressIndicator(minHeight: 2),
               UnsyncedBanner(count: provider.unsyncedCount, retrying: provider.isRetrying, onRetry: _retryUnsynced),
+              ..._bandeauPresence(),
               Expanded(
-                child: itemsToDisplay.isEmpty
+                child: _garde?.etat == EtatPresenceBl.refuse
+                    ? _refusPresence(_garde!)
+                    : itemsToDisplay.isEmpty
                     ? _empty(provider.isLoading)
                     : ListView.builder(
                         padding: EdgeInsets.fromLTRB(compact ? 0 : 12, 6, compact ? 0 : 12, 16),
@@ -436,7 +542,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
                           }
 
                           final isChecked = provider.checkedQuantities.containsKey(item.id);
-                          final bool isEnabled = canEdit || !isChecked;
+                          final bool isEnabled = (canEdit || !isChecked) && !_saisieBloquee;
 
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -496,6 +602,92 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware 
       },
     );
   }
+
+  /// 5.17.0 : vérification en cours, lecture seule ou vérification impossible (refus : [_refusPresence]).
+  List<Widget> _bandeauPresence() {
+    final g = _garde;
+    if (g == null) return const [];
+    switch (g.etat) {
+      case EtatPresenceBl.verification:
+        return const [
+          LinearProgressIndicator(minHeight: 2),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 6, 16, 2),
+            child: Text('Vérification des autres terminaux…', style: TextStyle(fontSize: 12, color: Pal.muted)),
+          ),
+        ];
+      case EtatPresenceBl.indisponible:
+        return const [
+          Padding(
+            key: Key('presence_impossible'),
+            padding: EdgeInsets.fromLTRB(16, 6, 16, 2),
+            child: Row(children: [
+              Icon(Icons.cloud_off, size: 14, color: Pal.muted),
+              SizedBox(width: 6),
+              Expanded(
+                child: Text(avisPresenceImpossible,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Pal.muted)),
+              ),
+            ]),
+          ),
+        ];
+      case EtatPresenceBl.lectureSeule:
+        return [
+          Container(
+            key: const Key('presence_lecture_seule'),
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF4E0),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFF0B45A)),
+            ),
+            child: Row(children: [
+              Icon(Icons.lock_outline, color: Colors.orange.shade800),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Lecture seule. ${g.message ?? ''}',
+                    maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Pal.ink)),
+              ),
+              TextButton(onPressed: () => g.reessayer(), child: const Text('Réessayer')),
+            ]),
+          ),
+        ];
+      case EtatPresenceBl.libre:
+      case EtatPresenceBl.refuse:
+        return const [];
+    }
+  }
+
+  /// 5.17.0 : un autre terminal tient le BL : aucune saisie, « Réessayer » et « Retour ».
+  Widget _refusPresence(GardePresenceBl g) => SingleChildScrollView(
+        key: const Key('presence_refus'),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Icon(Icons.devices_other, size: 40, color: Pal.navy),
+          const SizedBox(height: 8),
+          Text(g.message ?? '', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: Pal.ink, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          const Text('Un même BL ne peut pas être pointé sur deux terminaux en même temps.',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Pal.muted)),
+          const SizedBox(height: 20),
+          Wrap(alignment: WrapAlignment.center, spacing: 12, runSpacing: 8, children: [
+            SizedBox(
+              height: 48,
+              child: OutlinedButton.icon(onPressed: _leave, icon: const Icon(Icons.arrow_back), label: const Text('Retour')),
+            ),
+            SizedBox(
+              height: 48,
+              child: ElevatedButton.icon(
+                style: navyButton,
+                onPressed: () => g.reessayer(),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Réessayer'),
+              ),
+            ),
+          ]),
+        ]),
+      );
 
   Widget _empty(bool loading) => ListView(children: [
         Padding(
