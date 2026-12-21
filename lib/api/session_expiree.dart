@@ -104,12 +104,20 @@ bool routeSansSession(String path) {
 }
 
 /// Réponse du filtre de connexion : 401, ou 403 « Veuillez vous connecter » (texte).
+/// 5.16.0 : routes de la messagerie (v1/messages-internes) : la session absente y répond 200
+/// `{success:false, deconnecte:true}` au lieu d'un 401 — même traitement (reconnexion, requête rejouée, sinon
+/// retour à la connexion), jamais un succès. Les autres routes sont inchangées.
 bool refusDeSession(Response<dynamic>? r) {
   if (r == null) return false;
   if (r.statusCode == 401) return true;
   if (r.statusCode == 403) {
     final d = r.data;
     return d is String && d.toLowerCase().contains('vous connecter');
+  }
+  if (r.statusCode == 200 && r.requestOptions.uri.path.contains('/messages-internes/')) {
+    final d = r.data;
+    if (d is Map) return d['deconnecte'] == true;
+    if (d is String) return RegExp(r'"deconnecte"\s*:\s*true').hasMatch(d);
   }
   return false;
 }

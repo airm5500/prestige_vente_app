@@ -2365,6 +2365,40 @@ Côté application : Prestige Mobile 5.13.0 / PrestigePOS 1.26.0 affichent déj�
 concernée. Le menu n'est **pas** masqué selon `P_MAJ_EMPLACEMENT` : un serveur qui n'a pas encore la migration ne le
 liste pour personne, et le masquer ferait disparaître le menu pour tous les comptes.
 
+### Demande 87 — Messagerie entre collègues sur le mobile : deux précisions au cahier du 21/12 (`extrait` des conversations, nombre de destinataires d'un groupe) (P3, constat de l'équipe mobile du 21/12)
+
+Le cahier `docs/serveur/CAHIER_MESSAGERIE_MOBILE_2026-12-21.md` sert de demande pour le lot serveur **S1** (§ 6 : `version`
+du profil, pagination et curseur du fil, `X-Client-Ref` sur `envoyer`, `a-signaler?canal=mobile`, 401 avec
+`X-Appareil`, `non-lus`, `depuis`, annonce dans les capacités). Le pharmacien a validé toutes les recommandations du
+§ 12. Prestige Mobile V3 5.16.0+70 (et PrestigePOS 1.29.0+56, code partagé) livre le lot **M1 en mode compatible** avec
+le serveur actuel (branche `integration/recette-2026-10-29`, fusion `14295e191`), relu en lecture seule. En vérifiant
+chaque forme de réponse du § 2.2 contre `MessagesInternesRessource.java` et `MessageInterneService.java`, deux points
+manquent au § 6 du cahier :
+
+#### 87.1 — `GET v1/messages-internes/conversations` : champ `extrait` (question 7, validée)
+
+La question 7 (§ 12) est validée : « ajout d'un champ `extrait` de 80 caractères à `conversations` », mais le champ
+n'est pas repris dans le tableau du § 6.2. Aujourd'hui `conversations` rend `avec`, `nom`, `dernier`, `total`,
+`nonLus` seulement. Demandé : `extrait` = les 80 premiers **points de code** du dernier message échangé avec ce
+collègue (envoyé ou reçu ; « … » si coupé, comme `MessagesInternes.extrait`), jamais journalisé. Sans lui, la liste
+des conversations (E1) affiche le nombre de messages, et le bandeau du mode compatible « Awa : 2 nouveaux
+messages » sans aucun texte. L'application l'affiche déjà s'il est présent (aucune nouvelle version à attendre).
+
+#### 87.2 — `GET v1/messages-internes/destinataires` : nombre de personnes qui recevront un message de groupe
+
+Pour un groupe, `membres` compte les membres actifs **y compris l'utilisateur de la session**
+(`COUNT(*) … JOIN t_user … 'enable'`), alors que `envoyer` n'écrit pas à l'expéditeur (`MessagesInternes.destinataires`).
+L'écran « Nouveau message » annonce donc « 3 membres » pour un message qui partira à 2 personnes. Demandé, sans
+toucher à `membres` (le web le lit) : un champ en plus `destinataires` = membres actifs **sans** l'utilisateur de la
+session, le nombre que rendra `envoyer`. L'application l'affichera s'il est présent (« part à 2 personnes »), sinon
+« 3 membres » comme aujourd'hui.
+
+Rien d'autre ne manque pour le mode compatible : `deconnecte:true` est traité comme un 401 (reconnexion, requête
+rejouée, sinon retour à la connexion), `a-signaler` n'est jamais appelé (il volerait le toast du poste), aucun envoi
+automatique n'est fait (pas d'anti-doublon), le fil est lu en entier (500 derniers) et `lus` ne reçoit que les messages
+réellement affichés. Les tests de l'application tournent contre un faux serveur qui reproduit ce code
+(`test/outils/faux_serveur_messagerie.dart`).
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes
@@ -2409,5 +2443,6 @@ liste pour personne, et le masquer ferait disparaître le menu pour tous les com
 | 81 | Pointage BL et contrôle réserve : quantités vendue et entrée par ligne depuis la référence du stock comparé (`GET v1/commande/bon/{blId}/mouvements?reference=THEORIQUE\|MACHINE`, capacité `mouvementsPointageBl` ; `GET v1/suggestion-reserve/{id}/mouvements?depuis=`, `mouvements` + `dt_LECTURE` dans l'entête du pointage) ; « Total vente » dessiné sur le ticket de prévente assurance / carnet (`ConversionTicket.prevente`), capacité `ticketPreventeTotal` | Mobile | P2 |
 | 84 | Mise à jour de l'emplacement (`POST v1/fichearticle/produit/update-lite-info`) : 84.1 privilège vérifié (403, nouveau `P_MAJ_EMPLACEMENT` recommandé, donné par migration aux profils actuels, listé dans `GET v1/user/droits`) ; 84.2 produit inconnu → 404 au lieu de 500 ; 84.3 `rayonId` inconnu (dont `ALL` de `common/rayons`) → 400 sans écriture au lieu de vider l'emplacement | Mobile, PrestigePOS | P2 / P3 |
 | 86 | Recherche « contient » (retour du pharmacien du 18/12) : 86.1 `GET v1/vente/search` avec `%` dans `query` : chaque mot dans n'importe quel ordre (`AND` de `OR LIKE '%mot%'`), même paramètre ; 86.2 `GET v1/client/all` avec `mode=contient` : idem (prénom avant ou après le nom, numéro sans séparateurs) ; accents et casse ignorés à confirmer ; 86.3 sécurité : motif de recherche passé en paramètre lié dans `OrderServiceImpl.fetchListBonsDetails` / `getListBonsDetailsCount` (`commande/bon/items`) et `buildQuery` (`commande/list`, `list/passees`) au lieu d'être collé dans la requête | Mobile, PrestigePOS | P3 ; P2 (86.3) |
+| 87 | Messagerie entre collègues sur le mobile (précisions au cahier du 21/12, lot S1) : 87.1 champ `extrait` (80 points de code du dernier message) dans `GET v1/messages-internes/conversations` (question 7 validée, absent du § 6.2) ; 87.2 champ `destinataires` (membres actifs sans l'utilisateur de la session) dans `GET v1/messages-internes/destinataires` pour un groupe | Mobile, PrestigePOS | P3 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.

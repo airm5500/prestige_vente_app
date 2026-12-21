@@ -1,4 +1,5 @@
 // lib/screens/home/home_screen.dart
+import 'package:prestige_vente_app/widgets/emplacement_messages.dart';
 import 'package:prestige_vente_app/identite_appli.dart';
 import 'dart:async';
 import 'package:prestige_vente_app/screens/retour_frs/retour_home_screen.dart';
@@ -316,6 +317,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         title: const Text(nomAppli),
         actions: [
           IconButton(icon: const Icon(Icons.info_outline), onPressed: _showInfoPopup, tooltip: 'Tâches en attente'),
+          // 5.16.0 : « Messages » avec la pastille des non-lus (rien si le serveur n'a pas la messagerie).
+          const EmplacementMessages(),
 
           // CORRECTION ICI : Accès direct SANS Code PIN aux Settings
           IconButton(

@@ -98,7 +98,7 @@ void main() {
     expect(ci, contains("application-label:'PrestigePOS'"));
     expect(ci, contains("launchable-activity: name='com.dici.prestigepos.PosActivity'"));
     expect(ci, contains('grep -qE "prestigemobile|Prestige Mobile|com.dici.prestige_vente_app.MainActivity"'));
-    expect(ci, contains('REFERENCE_MOBILE: 12f9bcd0890a41c296b5d7dc442bf0802c969372'), reason: 'référence : Prestige Mobile V3 5.15.1+69 (PrestigePOS 1.28.1)');
+    expect(ci, contains('REFERENCE_MOBILE: 646c1bc832e6fe3f691295b51754628f192450bf'), reason: 'référence : Prestige Mobile V3 5.16.0+70 (PrestigePOS 1.29.0)');
     expect(ci, contains(r"""grep -qE "^application: .*icon='[^']*\.xml'"""), reason: '1.13.4 : icône adaptative de PrestigePOS inchangée');
   });
 }

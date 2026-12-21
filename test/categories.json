@@ -366,6 +366,14 @@
     "test/bl_groupe_5150_test.dart": "ecrans",
     "test/garde_5150_test.dart": "non_regression",
     "test/pdf_sauts_page_5151_test.dart": "unitaires",
-    "test/garde_5151_test.dart": "non_regression"
+    "test/garde_5151_test.dart": "non_regression",
+    "test/messagerie_5160_test.dart": "unitaires",
+    "test/messagerie_5160_ecrans_test.dart": "ecrans",
+    "test/messagerie_5160_integration_test.dart": "integration",
+    "test/messagerie_5160_e2e_test.dart": "e2e",
+    "test/messagerie_5160_ergonomie_test.dart": "ergonomie",
+    "test/performance/messagerie_5160_perf_test.dart": "performance",
+    "test/reseau/messagerie_5160_reseau_test.dart": "reseau",
+    "test/garde_5160_test.dart": "non_regression"
   }
 }
