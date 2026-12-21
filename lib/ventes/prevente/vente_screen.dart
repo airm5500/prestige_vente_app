@@ -7,6 +7,7 @@
 // (PROVISOIRE) », ticket « PROVISOIRE — HL-0007 » ; vente commencée en ligne : « Terminer hors ligne ».
 import 'dart:async';
 
+import 'package:prestige_vente_app/widgets/emplacement_messages.dart';
 import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/api/api_service.dart';
 import 'package:prestige_vente_app/droits/droits_vente.dart';
@@ -601,6 +602,8 @@ class _VenteViewState extends State<_VenteView> with PresentationAware {
         title: 'Vente',
         subtitle: subtitle,
         actions: (col) => [
+          // 5.16.0 : messagerie ouverte PAR-DESSUS la vente (la vente et son panier restent dessous).
+          EmplacementMessages(couleur: col),
           IconButton(
             icon: Icon(Icons.receipt_long_outlined, color: col),
             tooltip: 'Préventes à encaisser',

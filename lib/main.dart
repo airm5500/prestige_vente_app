@@ -60,6 +60,7 @@ import 'package:prestige_vente_app/support/support_file.dart';
 import 'package:prestige_vente_app/ui/taille_ecran.dart';
 import 'package:prestige_vente_app/version_app.dart';
 import 'package:prestige_vente_app/connexion/changement_utilisateur.dart';
+import 'package:prestige_vente_app/messagerie/messagerie_scope.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -98,6 +99,9 @@ Future<void> main() async {
   // 5.4.0 : « Contraste d'impression » (renforcé par défaut) et ventes faites sur ce terminal (réédition).
   await ReglageContraste.charger();
   await VentesDuTerminal.instance.charger();
+  // 5.16.0 : messagerie entre collègues (Prestige Mobile seulement : ni Prestige Pointage, ni PrestigePOS ; suspendue
+  // quand la borne est ouverte). Rien n'est affiché tant que le serveur ne l'a pas (404 sur le profil).
+  activerMessagerie();
   runApp(const MyApp());
 }
 
@@ -247,7 +251,9 @@ class MyApp extends StatelessWidget {
           builder: (context, child) => CharteNouvelleInterface(
             nouvelle: InterfaceVersion.useNew,
             child: HorsLigneScope(
-                bandeauRetour: false, child: ConnexionToasts(child: ResponsiveTheme(child: child ?? const SizedBox.shrink()))),
+                bandeauRetour: false,
+                // 5.16.0 : messagerie (démarrée à la connexion, bandeau des nouveaux messages au-dessus des écrans).
+                child: ConnexionToasts(child: MessagerieScope(child: ResponsiveTheme(child: child ?? const SizedBox.shrink())))),
           ),
           home: const SplashScreen(),
         ),

@@ -7,6 +7,7 @@
 // Conserve tout l'accueil d'origine (lib/screens/home/home_screen.dart, inchangé) : mêmes menus,
 // mêmes écrans, Ajustement protégé par code, ordre / menus masqués (SettingsProvider), contrôle de
 // la licence au retour au premier plan et toutes les 15 min, rappels de licence, tâches en attente.
+import 'package:prestige_vente_app/widgets/emplacement_messages.dart';
 import 'package:prestige_vente_app/identite_appli.dart';
 import 'package:prestige_vente_app/prestigepointage/lanceur_pointage.dart';
 import 'dart:async';
@@ -758,6 +759,8 @@ class _AccueilScreenState extends State<AccueilScreen> with WidgetsBindingObserv
 
   List<Widget> _actions(Color c) => [
         if (_estAdmin) PresentationMenuButton(value: style, onChanged: _setStyle, color: c),
+        // 5.16.0 : « Messages » avec la pastille des non-lus (rien si le serveur n'a pas la messagerie).
+        EmplacementMessages(couleur: c),
         _cloche(c),
         PopupMenuButton<String>(
           tooltip: 'Plus d\'actions',

@@ -16,6 +16,24 @@ import 'package:prestige_vente_app/services/ticket_serveur.dart';
 // la réponse du repli est rendue telle quelle (404, ou 401 « expire » de l'API à jeton = capacité absente).
 // Toute autre réponse du nouveau chemin (401 de session, 500…) est rendue sans repli : « indéterminé ».
 
+/// 5.16.0 — Annonce de la messagerie dans GET v1/app-vente/capacites (lot serveur S1, cahier § 6.2) :
+/// `messagerie: true|false`, `messagerieVersion: 1`. Absente (serveur actuel) : `annoncee` nul, la lecture du profil
+/// de la messagerie décide.
+abstract final class AnnonceMessagerie {
+  static final Map<String, ({bool? annoncee, int version})> _annonces = {};
+
+  static void noter(String serveur, Object? corps) {
+    if (corps is! Map) return;
+    final m = corps['messagerie'];
+    final v = corps['messagerieVersion'];
+    _annonces[serveur] = (annoncee: m is bool ? m : null, version: v is num ? v.toInt() : 0);
+  }
+
+  static ({bool? annoncee, int version}) pour(String serveur) => _annonces[serveur] ?? (annoncee: null, version: 0);
+
+  static void vider() => _annonces.clear();
+}
+
 /// Lecture brute d'une route (code HTTP et corps, sans lever d'exception pour un 401 / 404).
 typedef LectureRoute = Future<({int status, Object? body})> Function(String chemin);
 
@@ -56,6 +74,7 @@ abstract final class RoutesAppVente {
   static void vider() {
     _prefixes.clear();
     _lues.clear();
+    AnnonceMessagerie.vider();
   }
 
   /// Capacités de [serveur] : nouveau chemin, puis l'ancien si le nouveau répond 404. Retient le préfixe trouvé.
@@ -71,6 +90,8 @@ abstract final class RoutesAppVente {
       SynchroOfficine.instance.noterCapacites(serveur, a.body);
       // 5.10.0 : total dans le ticket de prévente assurance du serveur (demande 81, point B) ; sinon gabarit local.
       TicketServeur.noterCapacites(serveur, a.body);
+      // 5.16.0 : annonce éventuelle de la messagerie (cahier § 6.2 : `messagerie`, `messagerieVersion`).
+      AnnonceMessagerie.noter(serveur, a.body);
       _lues[serveur] = DateTime.now();
       return (status: a.status, body: a.body, prefixe: prefixe);
     }

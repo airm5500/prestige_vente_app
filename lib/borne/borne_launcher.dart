@@ -35,6 +35,10 @@ import 'package:provider/provider.dart';
 class BorneLauncher {
   BorneLauncher._();
 
+  /// 5.16.0 : bornes ouvertes sur cet appareil (hôte de la borne affiché) : la messagerie de Prestige Mobile est
+  /// suspendue tant qu'il y en a une (ni icône, ni bandeau, ni interrogation : borne tournée vers les clients).
+  static final ValueNotifier<int> bornesOuvertes = ValueNotifier<int>(0);
+
   /// La borne doit s'ouvrir au démarrage (mode actif et utilisateur borne renseigné).
   static bool get auDemarrage {
     final c = BorneReglages.courant.value;
@@ -103,6 +107,7 @@ class _BorneHoteState extends State<BorneHote> {
   @override
   void initState() {
     super.initState();
+    BorneLauncher.bornesOuvertes.value++;
     // Session de l'utilisateur borne expirée : reconnexion de CET utilisateur (identifiants de la borne), puis
     // requête rejouée ; si impossible : borne indisponible avec la cause, nouvel essai — jamais l'écran de
     // connexion de l'appli sur une borne épinglée.
@@ -112,6 +117,7 @@ class _BorneHoteState extends State<BorneHote> {
 
   @override
   void dispose() {
+    BorneLauncher.bornesOuvertes.value--;
     _session.reconnecter = _reconnecterAppli;
     _session.versConnexion = _versConnexionAppli;
     super.dispose();
