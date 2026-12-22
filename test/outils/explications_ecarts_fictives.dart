@@ -1,8 +1,9 @@
 // Explications des écarts du pointage BL fictives (5.19.0) : imitation de la demande 89 au serveur pour les tests.
-//  - une explication par ligne de BL (motif d'une liste fermée, ligne confondue facultative, commentaire ≤ 120,
+//  - une explication par ligne de BL (motif d'une liste fermée, ligne confondue facultative, commentaire ≤ 200 (5.20.0),
 //    auteur = utilisateur de la session, date du serveur) ;
 //  - X-Client-Ref : même clé = même réponse, rien n'est rejoué (compteur [appliquees]) ;
-//  - BL clos : 409 `BL_CLOS` ; motif inconnu ou commentaire trop long : 400 ; BL inconnu : 404 JSON.
+//  - BL clos : 409 `BL_CLOS` ; motif inconnu ou commentaire trop long : 400 ; BL inconnu : 404 JSON ;
+//  - 5.20.0 : BL tenu par un autre terminal : 409 `BL_OCCUPE` (champs de la demande 88) ; appareil reçu noté.
 // Données fictives uniquement (BL, lignes, utilisateurs).
 import 'dart:convert';
 
@@ -21,6 +22,10 @@ class TableExplicationsFictive {
   final Set<String> bls = {'bl1'};
   final Set<String> clos = {};
 
+  /// 5.20.0 — BL tenus par un autre terminal (409 BL_OCCUPE) ; appareils reçus (corps du PUT, URL du DELETE).
+  final Set<String> occupes = {};
+  final List<String?> appareils = [];
+
   /// BL → ligne → explication au format du serveur.
   final Map<String, Map<String, Map<String, dynamic>>> table = {};
 
@@ -31,8 +36,24 @@ class TableExplicationsFictive {
   int appliquees = 0;
   final List<String> refs = [];
 
+  static const _occupe = (409, {
+    'success': false,
+    'code': 'BL_OCCUPE',
+    'utilisateurId': 'U-FICT-2',
+    'utilisateur': 'AGENT FICTIF DEUX',
+    'appareil': 'empreinte-fictive-2',
+    'nomAppareil': 'TERMINAL FICTIF 2',
+    'depuis': '2026-12-22T10:00:00Z',
+    'msg': 'Ce BL est ouvert sur un autre terminal.',
+  });
+
   (int, Map<String, dynamic>) _une(String ref, (int, Map<String, dynamic>) Function() f) {
     if (ref.isNotEmpty) refs.add(ref);
+    if (occupes.isNotEmpty) {
+      // Refus sans effet : jamais mémorisé pour la clé (le renvoi, une fois le BL libre, est appliqué).
+      final r = f();
+      return r;
+    }
     if (ref.isNotEmpty && _deja.containsKey(ref)) return _deja[ref]!;
     final r = f();
     if (ref.isNotEmpty) _deja[ref] = r;
@@ -47,6 +68,7 @@ class TableExplicationsFictive {
   (int, Map<String, dynamic>) ecrire(String bl, String detail, Map<String, dynamic> corps, String ref) => _une(ref, () {
         if (!bls.contains(bl)) return (404, {'success': false, 'msg': 'Ce BL n\'existe pas.'});
         if (clos.contains(bl)) return (409, {'success': false, 'code': 'BL_CLOS', 'msg': 'Ce BL est clos.'});
+        if (occupes.contains(bl)) return _occupe;
         final motif = MotifEcart.deCode(corps['motif']);
         final commentaire = '${corps['commentaire'] ?? ''}';
         if (motif == null) return (400, {'success': false, 'code': 'MOTIF', 'msg': 'Motif inconnu.'});
@@ -67,6 +89,7 @@ class TableExplicationsFictive {
   (int, Map<String, dynamic>) supprimer(String bl, String detail, String ref) => _une(ref, () {
         if (!bls.contains(bl)) return (404, {'success': false, 'msg': 'Ce BL n\'existe pas.'});
         if (clos.contains(bl)) return (409, {'success': false, 'code': 'BL_CLOS', 'msg': 'Ce BL est clos.'});
+        if (occupes.contains(bl)) return _occupe;
         appliquees++;
         table[bl]?.remove(detail);
         return (200, {'success': true});
@@ -82,9 +105,13 @@ class TableExplicationsFictive {
       for (final d in details) {
       srv.routes['$m /reception/$bl/explications/${Uri.encodeComponent(d)}'] = (r) {
         final detail = Uri.decodeComponent(r.chemin.split('/').last);
-        final (s, c) = m == 'PUT'
-            ? ecrire(bl, detail, r.corps.isEmpty ? const {} : Map<String, dynamic>.from(jsonDecode(r.corps) as Map), r.clientRef)
-            : supprimer(bl, detail, r.clientRef);
+        if (m == 'DELETE' && r.corps.isNotEmpty) {
+          // Payara refuse un DELETE avec corps.
+          return const ReponseLocale({'success': false, 'msg': 'DELETE avec corps refusé.'}, statut: 400);
+        }
+        final corps = m == 'PUT' && r.corps.isNotEmpty ? Map<String, dynamic>.from(jsonDecode(r.corps) as Map) : const <String, dynamic>{};
+        appareils.add(m == 'PUT' ? corps['appareil'] as String? : r.query['appareil']);
+        final (s, c) = m == 'PUT' ? ecrire(bl, detail, corps, r.clientRef) : supprimer(bl, detail, r.clientRef);
         return ReponseLocale(c, statut: s);
       };
       }
@@ -109,7 +136,7 @@ class FauxExplicationsApi implements ExplicationsEcartsApi {
         : d is List
             ? d.map(ExplicationEcart.lire).whereType<ExplicationEcart>().toList()
             : [if (ExplicationEcart.lire(d) case final e?) e];
-    return (issue: issue, explications: liste, message: r.$2['msg'] as String?);
+    return (issue: issue, explications: liste, message: issue == IssueExplication.blOccupe ? messageBlOccupe(r.$2) : r.$2['msg'] as String?);
   }
 
   ReponseExplications _forcee() => (issue: force!, explications: const <ExplicationEcart>[], message: null);
@@ -121,15 +148,17 @@ class FauxExplicationsApi implements ExplicationsEcartsApi {
   }
 
   @override
-  Future<ReponseExplications> ecrire(String blId, ExplicationEcart e, {required String clientRef}) async {
+  Future<ReponseExplications> ecrire(String blId, ExplicationEcart e, {required String clientRef, String? appareil}) async {
     appels.add('PUT $blId/${e.detailId} $clientRef');
+    table.appareils.add(appareil);
     if (force != null) return _forcee();
     return _rep(table.ecrire(blId, e.detailId, {'motif': e.motif.code, 'detailConfonduId': e.detailConfonduId, 'commentaire': e.commentaire}, clientRef));
   }
 
   @override
-  Future<ReponseExplications> supprimer(String blId, String detailId, {required String clientRef}) async {
+  Future<ReponseExplications> supprimer(String blId, String detailId, {required String clientRef, String? appareil}) async {
     appels.add('DELETE $blId/$detailId $clientRef');
+    table.appareils.add(appareil);
     return force != null ? _forcee() : _rep(table.supprimer(blId, detailId, clientRef));
   }
 }

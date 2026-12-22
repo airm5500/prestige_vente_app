@@ -1,0 +1,258 @@
+// lib/ventes/assurance/prix_reference.dart
+// 5.20.0 — Prix et taux de référence en vente assurance (transmission du 22/12/2026) : règles PURES et contrat serveur.
+//
+// Règle d'or : le téléphone ne calcule AUCUNE part. Il contrôle la saisie (bornes du § 4.2), décide quelles routes
+// appeler et dans quel ordre (§ 3.3, 3.4, 5.3), puis affiche ce que le serveur rend (net, références, `parts`).
+//
+// Routes (serveur integration/recette-2026-10-29, PrixReferenceRessource, lues le 22/12/2026) :
+//  - GET  v1/app-params/value/{clé} → {success, data:"1"|"0"|""} : KEY_PRIX_REF_CAISSE, KEY_PRISE_EN_CHARGE_TOTALE,
+//    KEY_PRIX_REF_BASE_PAR_TP. Lus seulement quand une ligne porte `referencesTp` (le serveur ne l'envoie que si
+//    KEY_PRIX_REF_CAISSE = 1 et vente assurance) : avec la fonction inactive, AUCUN appel de plus (§ 6.10, § 8).
+//  - références : `referencesTp` des lignes de GET v1/vente/deatails (aucun appel de plus) ;
+//  - PUT v1/prix-reference/vente/{venteId}/ligne/{detailId} {tiersPayantId, valeur, taux, remiseId, tierspayants}
+//    → 200 {success, reference, net} | {success, reference, msgNet} | 400 {msg} | 403 (inactive) | 401 ;
+//  - PUT …/ligne/{detailId}/premier (même corps) → 200 {success, net} | 400 (autre assurance déjà en premier) | 403 ;
+//  - § 7, en essai (branche serveur non livrée) : `parts` dans la réponse du PUT, POST …/ligne/{detailId}/parts
+//    (lecture seule) → {avant, parts}. Absents ou 404 : affichage simple, sans erreur.
+// Journaux : ni nom de patient, ni numéro de bon, ni montant (rien n'est journalisé ici).
+import 'package:prestige_vente_app/api/models/assurance_sale_summary.dart';
+import 'package:prestige_vente_app/api/models/reference_tp.dart';
+import 'package:prestige_vente_app/utils/constants.dart';
+import 'package:prestige_vente_app/ventes/core/vente_gateway.dart';
+import 'package:prestige_vente_app/ventes/core/vente_result.dart';
+
+/// Clés des paramètres de l'officine (§ 3.1).
+abstract final class ClesPrixReference {
+  static const caisse = 'KEY_PRIX_REF_CAISSE';
+  static const priseEnChargeTotale = 'KEY_PRISE_EN_CHARGE_TOTALE';
+  static const baseParTp = 'KEY_PRIX_REF_BASE_PAR_TP';
+}
+
+/// Bornes du § 4.2 (les mêmes que le serveur, ReferenceCaisse).
+abstract final class BornesPrixReference {
+  static const valeurMini = 5;
+  static const tauxMini = 5;
+  static const tauxMaxi = 100;
+}
+
+/// Réglages lus à l'ouverture de l'écran de vente (aucun cache durable). Lecture impossible = fonction inactive.
+class ReglagesPrixReference {
+  final bool caisse;
+  final bool priseEnChargeTotale;
+
+  /// Chaque assurance calculée sur sa propre base : n'influe que sur les montants rendus, jamais utilisé pour calculer.
+  final bool baseParTp;
+  const ReglagesPrixReference({this.caisse = false, this.priseEnChargeTotale = false, this.baseParTp = false});
+
+  static const inactifs = ReglagesPrixReference();
+}
+
+/// Réponse 200 d'une écriture (§ 3.3 / 3.4).
+class ReponseSaisieReference {
+  /// Net rendu par le serveur (même forme que net/assurance) ; null : absent.
+  final AssuranceSaleSummary? net;
+
+  /// Saisie enregistrée mais net non calculé : message à afficher, puis net redemandé par le chemin habituel.
+  final String? msgNet;
+
+  /// § 7 (en essai) : parts de chaque assurance sur la ligne ; null si le serveur ne les renvoie pas.
+  final List<PartLigneTp>? parts;
+  const ReponseSaisieReference({this.net, this.msgNet, this.parts});
+}
+
+/// Codes de refus propres à ces routes.
+abstract final class RefusPrixReference {
+  /// 403 : fonction inactive (KEY_PRIX_REF_CAISSE ou KEY_PRISE_EN_CHARGE_TOTALE à 0).
+  static const inactive = 'prixRefInactive';
+
+  /// 404 : route absente (serveur ancien).
+  static const absente = 'prixRefAbsente';
+
+  /// 401 : session absente.
+  static const session = 'prixRefSession';
+
+  static bool fonctionAbsente(VenteResult<dynamic> r) =>
+      r is VenteRefused && (r.code == inactive || r.code == absente || r.code == VenteRefused.codeInterdit);
+}
+
+/// Accès serveur des prix de référence. Interface à part (comme [ClientVenteGateway]) : une passerelle qui ne
+/// l'implémente pas n'affiche rien de cette fonction.
+abstract class PrixReferenceGateway {
+  /// GET v1/app-params/value/{clé} : true si `data` vaut "1" ; false sinon ou en cas d'échec (jamais d'exception).
+  Future<bool> parametreActif(String cle);
+
+  /// PUT v1/prix-reference/vente/{venteId}/ligne/{detailId}.
+  Future<VenteResult<ReponseSaisieReference>> enregistrerReference({
+    required String venteId,
+    required String detailId,
+    required String tiersPayantId,
+    required int valeur,
+    required int taux,
+    required List<VenteTp> tierspayants,
+  });
+
+  /// PUT v1/prix-reference/vente/{venteId}/ligne/{detailId}/premier (même corps ; seul `tiersPayantId` compte).
+  Future<VenteResult<ReponseSaisieReference>> passerEnPremier({
+    required String venteId,
+    required String detailId,
+    required String tiersPayantId,
+    required int valeur,
+    required int taux,
+    required List<VenteTp> tierspayants,
+  });
+
+  /// § 7 (en essai) : POST …/ligne/{detailId}/parts → (avant, parts) ; null si la route n'existe pas ou échoue.
+  Future<({List<PartLigneTp> avant, List<PartLigneTp> parts})?> partsSiPremier({
+    required String venteId,
+    required String detailId,
+    required String tiersPayantId,
+    required int valeur,
+    required List<VenteTp> tierspayants,
+  });
+}
+
+/// Corps commun des écritures (§ 3.3) : `tierspayants` = TOUTES les assurances de la vente, comme net/assurance
+/// (taux DE LA VENTE). `remiseId` null : comme le calcul habituel du net de l'application (POST net/assurance), le
+/// serveur lit alors la remise posée sur la vente — mêmes montants que le chemin habituel.
+Map<String, dynamic> corpsSaisieReference({
+  required String tiersPayantId,
+  required int valeur,
+  required int taux,
+  required List<VenteTp> tierspayants,
+}) =>
+    {
+      'tiersPayantId': tiersPayantId,
+      'valeur': valeur,
+      'taux': taux,
+      'remiseId': null,
+      'tierspayants': [for (final tp in tierspayants) {'cmu': 'false', 'compteTp': tp.compteTp, 'numBon': tp.numBon, 'taux': tp.taux}],
+    };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Saisie : contrôle et plan d'envoi (pur)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Saisie d'une assurance dans le panneau (texte brut des deux champs).
+typedef SaisieTp = ({String valeur, String taux});
+
+int? _entier(String s) {
+  final t = s.trim();
+  if (t.isEmpty || !RegExp(r'^\d{1,9}$').hasMatch(t)) return null;
+  return int.parse(t);
+}
+
+/// La saisie diffère-t-elle de ce qui est affiché par le serveur ? (champ vide = changé).
+bool saisieModifiee(ReferenceTp ref, SaisieTp s) => s.valeur.trim() != '${ref.valeur}' || s.taux.trim() != '${ref.taux}';
+
+/// Motif de refus d'une saisie modifiée (§ 4.2, mêmes textes que le serveur), ou null.
+String? motifSaisie(SaisieTp s, {required int prixVente}) {
+  final v = _entier(s.valeur), t = _entier(s.taux);
+  if (v == null || t == null) {
+    if (s.valeur.trim().isEmpty || s.taux.trim().isEmpty) return 'Le prix de référence et le taux sont obligatoires.';
+    return 'Le prix de référence et le taux doivent être des nombres entiers.';
+  }
+  if (v < BornesPrixReference.valeurMini) {
+    return 'Le prix de référence ($v) doit être d\'au moins ${BornesPrixReference.valeurMini}.';
+  }
+  if (prixVente > 0 && v > prixVente) {
+    return 'Le prix de référence (${Constants.formatNumber(v)}) dépasse le prix de vente (${Constants.formatNumber(prixVente)}).';
+  }
+  if (t < BornesPrixReference.tauxMini || t > BornesPrixReference.tauxMaxi) {
+    return 'Le taux ($t) doit être compris entre ${BornesPrixReference.tauxMini} et ${BornesPrixReference.tauxMaxi}.';
+  }
+  return null;
+}
+
+/// Une étape d'envoi : saisie (§ 3.3) ou « passe en premier » (§ 3.4).
+class EtapeReference {
+  final ReferenceTp ref;
+  final bool premier;
+  final int valeur;
+  final int taux;
+  const EtapeReference.saisie(this.ref, {required this.valeur, required this.taux}) : premier = false;
+  const EtapeReference.premier(this.ref, {required this.valeur}) : premier = true, taux = 100;
+
+  @override
+  String toString() => premier ? 'premier(${ref.tpId})' : 'saisie(${ref.tpId}, $valeur, $taux)';
+}
+
+/// Plan d'envoi des assurances MODIFIÉES, dans l'ordre affiché, l'une après l'autre.
+class PlanReference {
+  final List<EtapeReference> etapes;
+
+  /// Premier motif de refus local (rien n'est envoyé), préfixé du nom de l'assurance.
+  final String? refus;
+
+  /// Assurance à confirmer (taux mis à 100 avec KEY_PRISE_EN_CHARGE_TOTALE = 1) : rien n'est envoyé avant.
+  final ReferenceTp? aConfirmer;
+  const PlanReference({this.etapes = const [], this.refus, this.aConfirmer});
+
+  bool get vide => etapes.isEmpty && refus == null;
+}
+
+/// Construit le plan (§ 4, § 5.2, § 5.3) :
+///  - valeur ET taux inchangés : rien (une valeur par défaut ne devient jamais une vraie référence) ;
+///  - sinon `valeur` et `taux` partent ensemble par § 3.3 ;
+///  - taux mis à 100 avec [priseEnChargeTotale] sur une assurance qui ne passe pas déjà en premier : confirmation ;
+///    puis, si le prix a changé, § 3.3 avec le taux D'AVANT, et enfin `premier` (100 jamais envoyé par § 3.3) ;
+///  - sans [priseEnChargeTotale], 100 est un taux comme un autre (§ 3.3).
+PlanReference planReference(List<ReferenceTp> refs, Map<String, SaisieTp> saisies, {required int prixVente, required bool priseEnChargeTotale}) {
+  final etapes = <EtapeReference>[];
+  ReferenceTp? aConfirmer;
+  for (final ref in refs) {
+    final s = saisies[ref.tpId];
+    if (s == null || !saisieModifiee(ref, s)) continue;
+    final motif = motifSaisie(s, prixVente: prixVente);
+    if (motif != null) return PlanReference(refus: refs.length > 1 ? '${ref.nom} : $motif' : motif);
+    final v = _entier(s.valeur)!, t = _entier(s.taux)!;
+    if (priseEnChargeTotale && t == 100 && !ref.premier && ref.taux != 100) {
+      aConfirmer ??= ref;
+      if (v != ref.valeur) etapes.add(EtapeReference.saisie(ref, valeur: v, taux: ref.taux));
+      etapes.add(EtapeReference.premier(ref, valeur: v));
+    } else {
+      etapes.add(EtapeReference.saisie(ref, valeur: v, taux: t));
+    }
+  }
+  return PlanReference(etapes: etapes, aConfirmer: aConfirmer);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Textes
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Petite ligne sous le produit (§ 5.1) ; null si toutes les assurances sont aux valeurs par défaut.
+String? resumeReferences(List<ReferenceTp> refs) {
+  final premier = refs.where((r) => r.premier).firstOrNull;
+  final parts = <String>[
+    if (premier != null) '${premier.nom} passe en premier',
+    for (final r in refs)
+      if (!r.defaut && !r.premier) '${r.nom} ${r.taux} % sur ${Constants.formatNumber(r.valeur)}',
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
+/// § 7 : avertissement quand l'assurance saisie demande plus que ce qui reste de la ligne (montants du serveur).
+String? avertissementParts(List<PartLigneTp>? parts, ReferenceTp ref, int taux, {bool avecNom = false}) {
+  final p = parts?.where((x) => x.tiersPayantId == ref.tpId).firstOrNull;
+  if (p == null || p.demande <= p.part) return null;
+  final nom = avecNom ? '${ref.nom} : ' : '';
+  final plafond = p.plafonne ? ' avant son plafond' : '';
+  return '$nom$taux % demandé, soit ${Constants.formatNumber(p.demande)}, mais il ne reste que '
+      '${Constants.formatNumber(p.part)} à payer sur cette ligne$plafond.';
+}
+
+/// § 7 : ce que la confirmation peut annoncer (« MUGEFCI ne paiera plus rien (800 avant) ») ; vide sans `parts`.
+List<String> effetsPremier(({List<PartLigneTp> avant, List<PartLigneTp> parts})? p, ReferenceTp choisie, List<ReferenceTp> refs) {
+  if (p == null) return const [];
+  final lignes = <String>[];
+  for (final r in refs) {
+    if (r.tpId == choisie.tpId) continue;
+    final a = p.avant.where((x) => x.tiersPayantId == r.tpId).firstOrNull;
+    final n = p.parts.where((x) => x.tiersPayantId == r.tpId).firstOrNull;
+    if (a == null || n == null || n.part >= a.part) continue;
+    lignes.add(n.part == 0
+        ? '${r.nom} ne paiera plus rien (${Constants.formatNumber(a.part)} avant)'
+        : '${r.nom} paiera ${Constants.formatNumber(n.part)} (${Constants.formatNumber(a.part)} avant)');
+  }
+  return lignes;
+}

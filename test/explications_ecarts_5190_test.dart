@@ -1,5 +1,5 @@
 // UNITAIRES — Prestige Mobile V3 5.19.0 : « Expliquer l'écart » du pointage BL (lib/reception/explications_ecarts.dart).
-//  - modèle : motifs (liste fermée), commentaire nettoyé (120 caractères, sans retour à la ligne), lecture tolérante ;
+//  - modèle : motifs (liste fermée), commentaire nettoyé (200 caractères depuis 5.20.0, sans retour à la ligne), lecture tolérante ;
 //  - terminal (serveur sans la demande 89) : clé = serveur + officine + BL + ligne (empreintes), chiffrement par le
 //    coffre (flutter_secure_storage), effacement : BL clos, 60 jours, autre serveur / officine, changement de serveur ;
 //  - serveur avec la demande 89 (faux serveur en mémoire) : lecture / écriture / suppression sur le serveur ; hors
@@ -29,7 +29,8 @@ void main() {
   late DebugPrintCallback avant;
 
   ExplicationsEcarts service({bool capacite = false, bool horsLigne = false, ExplicationsEcartsApi? api}) =>
-      ExplicationsEcarts(coffre: coffre, horloge: () => maintenant, capacite: () => capacite, horsLigne: () => horsLigne)
+      ExplicationsEcarts(
+          coffre: coffre, horloge: () => maintenant, capacite: () => capacite, horsLigne: () => horsLigne, appareil: () async => 'empreinte-fictive-1')
         ..api = api == null ? null : () => api;
 
   setUp(() {
@@ -64,9 +65,12 @@ void main() {
       expect(MotifEcart.deCode('INCONNU'), isNull);
     });
 
-    test('commentaire : retours à la ligne et contrôles retirés, espaces réduites, 120 caractères au plus', () {
+    test('commentaire : retours à la ligne et contrôles retirés, espaces réduites, 200 caractères au plus (5.20.0)', () {
       expect(normaliserCommentaireEcart('  carton\n\tabîmé  '), 'carton abîmé');
-      expect(normaliserCommentaireEcart('é' * 130).runes.length, 120);
+      expect(normaliserCommentaireEcart('é' * 230).runes.length, 200);
+      // 5.20.0 — cas limites : 200 gardés tels quels, 201 tronqués à 200 (comportement d'avant : troncature).
+      expect(normaliserCommentaireEcart('a' * 200), 'a' * 200);
+      expect(normaliserCommentaireEcart('a' * 201), 'a' * 200);
       expect(normaliserCommentaireEcart(''), '');
     });
 
@@ -127,9 +131,9 @@ void main() {
 
     test('motif autre que confusion : pas de produit confondu gardé ; commentaire nettoyé', () async {
       final s = service();
-      final r = await s.enregistrer(_ctx, 'bl1', _e('d1', motif: MotifEcart.autre, confondu: 'd2', commentaire: 'a\nb ${'x' * 200}'));
+      final r = await s.enregistrer(_ctx, 'bl1', _e('d1', motif: MotifEcart.autre, confondu: 'd2', commentaire: 'a\nb ${'x' * 300}'));
       expect(r.explication!.detailConfonduId, isNull);
-      expect(r.explication!.commentaire.runes.length, 120);
+      expect(r.explication!.commentaire.runes.length, 200);
       expect(r.explication!.commentaire, startsWith('a b x'));
     });
 

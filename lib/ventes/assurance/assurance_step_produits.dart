@@ -17,6 +17,9 @@ import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:provider/provider.dart';
 import 'package:prestige_vente_app/droits/droits_vente.dart';
 import 'package:prestige_vente_app/ventes/core/taux_affiches.dart';
+import 'package:prestige_vente_app/api/models/sale.dart';
+import 'package:prestige_vente_app/ventes/assurance/prise_en_charge_panel.dart';
+import 'package:prestige_vente_app/ventes/common/vente_dialogs.dart' show LigneSupplement;
 
 class AssuranceStepProduits extends StatefulWidget {
   /// Présentation et en-tête communs.
@@ -118,6 +121,9 @@ class AssuranceStepProduitsState extends State<AssuranceStepProduits> {
                 reload: c.reload,
                 updateLine: c.updateLine,
                 removeLine: c.removeLine,
+                // 5.20.0 : prix et taux de référence, seulement si la fonction est active (sinon : panier d'avant).
+                sousLigne: c.prixReferenceActif ? c.resumePriseEnCharge : null,
+                supplement: c.prixReferenceActif ? (item) => _priseEnCharge(c, item) : null,
               ),
               onDone: focusSearch,
               style: f.style,
@@ -127,6 +133,20 @@ class AssuranceStepProduitsState extends State<AssuranceStepProduits> {
         ]),
     );
     return side == null ? cart : VenteSplitBody(panelKey: const ValueKey('assurance-panneau-client'), side: side, main: cart);
+  }
+
+  /// 5.20.0 — action « Prise en charge » de la fenêtre « Modifier » (désactivée hors ligne).
+  LigneSupplement? _priseEnCharge(AssuranceController c, SaleItemDetail item) {
+    if (!c.priseEnChargeProposee(item)) return null;
+    return LigneSupplement(
+      label: 'Prise en charge',
+      icon: Icons.health_and_safety_outlined,
+      indisponible: c.priseEnChargeIndisponible,
+      ouvrir: () async {
+        if (!mounted) return;
+        await showPriseEnChargePanel(context, c, item.lgPREENREGISTREMENTDETAILID);
+      },
+    );
   }
 
   Widget _split(String label, String value) => Padding(

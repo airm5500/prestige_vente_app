@@ -29,6 +29,13 @@ class CartSource {
   final Future<VenteResult<void>> Function(SaleItemDetail item, int qty, int price) updateLine;
   final Future<VenteResult<void>> Function(SaleItemDetail item) removeLine;
 
+  /// 5.20.0 (vente assurance, prix de référence actifs) : petite ligne sous le produit (« CNAM 80 % sur 800 ») ;
+  /// null = rien (panier exactement comme avant).
+  final String? Function(SaleItemDetail item)? sousLigne;
+
+  /// 5.20.0 : action de plus dans la fenêtre « Modifier » de la ligne (« Prise en charge ») ; null = aucune.
+  final LigneSupplement? Function(SaleItemDetail item)? supplement;
+
   const CartSource({
     required this.items,
     required this.cartError,
@@ -38,6 +45,8 @@ class CartSource {
     required this.reload,
     required this.updateLine,
     required this.removeLine,
+    this.sousLigne,
+    this.supplement,
   });
 }
 
@@ -96,7 +105,8 @@ class VenteCartList extends StatelessWidget {
   });
 
   Future<void> _edit(BuildContext context, CartSource c, SaleItemDetail item) async {
-    final v = await showEditLineDialog(context, name: item.strNAME, qty: item.intQUANTITY, price: item.intPRICEUNITAIR);
+    final v = await showEditLineDialog(context,
+        name: item.strNAME, qty: item.intQUANTITY, price: item.intPRICEUNITAIR, supplement: c.supplement?.call(item));
     if (v == null || !context.mounted) {
       onDone?.call();
       return;
@@ -169,7 +179,7 @@ class VenteCartList extends StatelessWidget {
             );
           }
           final item = items[i];
-          final row = _DenseRow(item: item, over: _over(items, item), onEdit: edit, onDelete: delete);
+          final row = _DenseRow(item: item, over: _over(items, item), onEdit: edit, onDelete: delete, sousLigne: c.sousLigne?.call(item));
           if (locked) return row;
           return Dismissible(
             key: ValueKey('ligne-${item.lgPREENREGISTREMENTDETAILID}'),
@@ -206,10 +216,33 @@ class VenteCartList extends StatelessWidget {
           band: guided ? (over ? Pal.amber : Pal.green) : null,
           onEdit: edit,
           onDelete: delete,
+          sousLigne: c.sousLigne?.call(item),
         );
       },
     );
   }
+}
+
+/// 5.20.0 — petite ligne de prise en charge sous le produit (« CNAM 80 % sur 800 », « CNAM passe en premier »).
+class _SousLigne extends StatelessWidget {
+  final String texte;
+  const _SousLigne(this.texte);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Row(children: [
+          const Icon(Icons.health_and_safety_outlined, size: 14, color: Pal.navy),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(texte,
+                key: const ValueKey('ligne-prise-en-charge'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Pal.navy, fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      );
 }
 
 /// Bouton carré libellé par une infobulle (≥ 44 px).
@@ -245,7 +278,8 @@ class _CartCard extends StatelessWidget {
   final Color? band;
   final void Function(SaleItemDetail)? onEdit;
   final void Function(SaleItemDetail)? onDelete;
-  const _CartCard({required this.item, this.stock, required this.over, this.band, this.onEdit, this.onDelete});
+  final String? sousLigne;
+  const _CartCard({required this.item, this.stock, required this.over, this.band, this.onEdit, this.onDelete, this.sousLigne});
 
   @override
   Widget build(BuildContext context) {
@@ -262,6 +296,7 @@ class _CartCard extends StatelessWidget {
               Text(item.strNAME, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: Pal.ink)),
               if (details.isNotEmpty)
                 Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Pal.muted)),
+              if (sousLigne case final t?) _SousLigne(t),
             ]),
           ),
           const SizedBox(width: 8),
@@ -311,7 +346,8 @@ class _DenseRow extends StatelessWidget {
   final bool over;
   final void Function(SaleItemDetail)? onEdit;
   final void Function(SaleItemDetail)? onDelete;
-  const _DenseRow({required this.item, required this.over, this.onEdit, this.onDelete});
+  final String? sousLigne;
+  const _DenseRow({required this.item, required this.over, this.onEdit, this.onDelete, this.sousLigne});
 
   @override
   Widget build(BuildContext context) => Material(
@@ -328,6 +364,7 @@ class _DenseRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12.5, color: over ? const Color(0xFF9A3412) : Pal.muted)),
+                  if (sousLigne case final t?) _SousLigne(t),
                 ]),
               ),
               const SizedBox(width: 8),

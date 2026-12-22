@@ -34,12 +34,33 @@ Future<bool> showForceStockDialog(BuildContext context, {required int stock, req
 
 /// Modification d'une ligne du panier : quantité (1-9 999) et prix (libre, 0-999 999 999, 0 confirmé).
 /// Renvoie null si annulé ou inchangé.
+///
+/// 5.20.0 : [supplement] (vente assurance, prix de référence actifs) ajoute une action à la fenêtre (« Prise en
+/// charge ») ; la toucher ferme la fenêtre sans rien modifier puis ouvre l'action. Sans [supplement], la fenêtre est
+/// exactement celle d'avant.
 Future<({int qty, int price})?> showEditLineDialog(BuildContext context,
-    {required String name, required int qty, required int price, bool priceEditable = true}) {
-  return showDialog<({int qty, int price})>(
+    {required String name, required int qty, required int price, bool priceEditable = true, LigneSupplement? supplement}) async {
+  var ouvrir = false;
+  final r = await showDialog<({int qty, int price})>(
     context: context,
-    builder: (_) => _EditLineDialog(name: name, qty: qty, price: price, priceEditable: priceEditable),
+    builder: (_) => _EditLineDialog(
+        name: name, qty: qty, price: price, priceEditable: priceEditable, supplement: supplement, onSupplement: () => ouvrir = true),
   );
+  if (ouvrir && supplement != null) await supplement.ouvrir();
+  return r;
+}
+
+/// 5.20.0 — action de plus d'une ligne du panier, dans la fenêtre « Modifier » (jamais un bouton permanent).
+class LigneSupplement {
+  final String label;
+  final IconData icon;
+
+  /// Raison pour laquelle l'action est désactivée (ex. « Connexion nécessaire ») ; null = disponible.
+  final String? indisponible;
+
+  /// Ouverture de l'action (après fermeture de la fenêtre).
+  final Future<void> Function() ouvrir;
+  const LigneSupplement({required this.label, required this.icon, this.indisponible, required this.ouvrir});
 }
 
 class _EditLineDialog extends StatefulWidget {
@@ -47,7 +68,10 @@ class _EditLineDialog extends StatefulWidget {
   final int qty;
   final int price;
   final bool priceEditable;
-  const _EditLineDialog({required this.name, required this.qty, required this.price, required this.priceEditable});
+  final LigneSupplement? supplement;
+  final VoidCallback? onSupplement;
+  const _EditLineDialog(
+      {required this.name, required this.qty, required this.price, required this.priceEditable, this.supplement, this.onSupplement});
 
   @override
   State<_EditLineDialog> createState() => _EditLineDialogState();
@@ -116,6 +140,34 @@ class _EditLineDialogState extends State<_EditLineDialog> {
     Navigator.of(context).pop((qty: q, price: p));
   }
 
+  /// 5.20.0 : action de plus (« Prise en charge »), désactivée avec sa raison (« Connexion nécessaire »).
+  Widget _supplement(LigneSupplement sup) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          OutlinedButton.icon(
+            key: const ValueKey('ligne-supplement'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 46),
+              foregroundColor: Pal.navy,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: sup.indisponible != null || _busy
+                ? null
+                : () {
+                    widget.onSupplement?.call();
+                    Navigator.of(context).pop();
+                  },
+            icon: Icon(sup.icon, size: 20),
+            label: Text(sup.label),
+          ),
+          if (sup.indisponible case final raison?)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(raison, key: const ValueKey('ligne-supplement-raison'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Pal.muted)),
+            ),
+        ]),
+      );
+
   /// Même présentation que la fenêtre de quantité (− / +, raccourcis, total en direct) + prix unitaire.
   @override
   Widget build(BuildContext context) {
@@ -147,6 +199,7 @@ class _EditLineDialogState extends State<_EditLineDialog> {
               validator: widget.priceEditable ? VenteInput.priceError : null,
               onFieldSubmitted: (_) => _submit(),
             ),
+            if (widget.supplement case final sup?) _supplement(sup),
           ]),
         ),
       ),

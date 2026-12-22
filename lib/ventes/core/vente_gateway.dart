@@ -3,11 +3,14 @@
 // mêmes URL et mêmes données que lib/api/api_service.dart (copiées à l'identique),
 // mais chaque appel renvoie un VenteResult : le message du serveur n'est jamais perdu
 // et une panne n'est jamais confondue avec « aucun résultat ».
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:prestige_vente_app/services/search_mode.dart';
 import 'package:prestige_vente_app/ventes/core/gs1_vente.dart';
+import 'package:prestige_vente_app/ventes/assurance/prix_reference.dart';
+import 'package:prestige_vente_app/api/models/reference_tp.dart';
 import 'package:prestige_vente_app/ventes/common/remise_vente.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
 import 'package:prestige_vente_app/api/api_service.dart';
@@ -221,7 +224,8 @@ bool rechercheClientPossible(String texte) {
   return t.replaceAll(RegExp(r'\s+'), ' ').length >= 3;
 }
 
-class DioVenteGateway implements VenteGateway, ClientRefGateway, ClientVenteGateway, RemiseVenteGateway, RemiseVenteNetGateway {
+class DioVenteGateway
+    implements VenteGateway, ClientRefGateway, ClientVenteGateway, RemiseVenteGateway, RemiseVenteNetGateway, PrixReferenceGateway {
   final ApiService _api;
 
   /// H4 : clé client envoyée (en-tête `X-Client-Ref`) sur la création de la vente (1ᵉʳ article) ; null = aucune.
@@ -1160,5 +1164,140 @@ class DioVenteGateway implements VenteGateway, ClientRefGateway, ClientVenteGate
       write: true,
     );
     return _closeResult(r);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5.20.0 — prix et taux de référence en vente assurance (lib/ventes/assurance/prix_reference.dart)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<bool> parametreActif(String cle) async {
+    try {
+      final r = await _dio.get<dynamic>('/app-params/value/$cle',
+          options: Options(validateStatus: (_) => true, receiveTimeout: const Duration(seconds: 8)));
+      final j = r.data is String ? jsonDecode(r.data as String) : r.data;
+      return r.statusCode == 200 && j is Map && j['success'] == true && '${j['data'] ?? ''}'.trim() == '1';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Écriture d'une référence : 400 = refus (motif `msg`), 403 = fonction inactive, 404 = route absente, 401 =
+  /// session absente (rien d'écrit, jamais « peut-être appliqué ») ; délai de réponse dépassé = peut-être appliquée.
+  Future<VenteResult<ReponseSaisieReference>> _ecrireReference(String chemin, Map<String, dynamic> corps, String what) async {
+    VenteResult<ReponseSaisieReference>? refusHttp(int? code, Object? data) {
+      final msg = data is Map ? '${data['msg'] ?? data['message'] ?? ''}'.trim() : '';
+      switch (code) {
+        case 400:
+          return VenteRefused(msg.isEmpty ? 'Le serveur a refusé : $what.' : msg);
+        case 401:
+          return VenteRefused(msg.isEmpty ? 'Veuillez vous connecter.' : msg, code: RefusPrixReference.session);
+        case 403:
+          // Le serveur répond 403 `interdit` « paramètre KEY_… » : fonction inactive (aucun droit dédié, § 4.7).
+          return VenteRefused(msg, code: RefusPrixReference.inactive);
+        case 404:
+          return VenteRefused(msg, code: RefusPrixReference.absente);
+      }
+      return null;
+    }
+
+    try {
+      final r = await _dio.put<dynamic>(chemin, data: corps);
+      final code = r.statusCode ?? 0;
+      final securite = _refusSecurite(code, r.data);
+      if (securite != null) return securite.map((_) => const ReponseSaisieReference());
+      final body = r.data is String && !(r.data as String).trim().startsWith('<') ? _jsonOuNull(r.data as String) : r.data;
+      if (code != 200 || body is! Map) {
+        return VenteFailed('Réponse inattendue du serveur ($what).', maybeApplied: true);
+      }
+      if (body['success'] != true) {
+        final msg = '${body['msg'] ?? ''}'.trim();
+        return VenteRefused(msg.isEmpty ? 'Le serveur a refusé : $what.' : msg);
+      }
+      AssuranceSaleSummary? net;
+      final n = body['net'];
+      if (n is Map && n['success'] != false && n['data'] is Map) {
+        try {
+          net = AssuranceSaleSummary.fromNetResponse(Map<String, dynamic>.from(n));
+        } catch (_) {
+          net = null; // net illisible : redemandé par le chemin habituel
+        }
+      }
+      final msgNet = '${body['msgNet'] ?? ''}'.trim();
+      return VenteOk(ReponseSaisieReference(net: net, msgNet: msgNet.isEmpty ? null : msgNet, parts: PartLigneTp.listeDepuis(body['parts'])));
+    } on DioException catch (e) {
+      final rep = e.response;
+      if (rep != null && !reponseIndisponible(rep)) {
+        final refus = refusHttp(rep.statusCode, rep.data is String ? _jsonOuNull(rep.data as String) : rep.data);
+        if (refus != null) return refus;
+      }
+      final securite = _refusSecurite(rep?.statusCode, rep?.data);
+      if (securite != null) return securite.map((_) => const ReponseSaisieReference());
+      return VenteFailed(_networkMessage(e, what), maybeApplied: _mayHaveReached(e));
+    } catch (e) {
+      return VenteFailed('Impossible de $what : $e', maybeApplied: true);
+    }
+  }
+
+  static Object? _jsonOuNull(String s) {
+    try {
+      return jsonDecode(s);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<VenteResult<ReponseSaisieReference>> enregistrerReference({
+    required String venteId,
+    required String detailId,
+    required String tiersPayantId,
+    required int valeur,
+    required int taux,
+    required List<VenteTp> tierspayants,
+  }) =>
+      _ecrireReference(
+        '/prix-reference/vente/${Uri.encodeComponent(venteId)}/ligne/${Uri.encodeComponent(detailId)}',
+        corpsSaisieReference(tiersPayantId: tiersPayantId, valeur: valeur, taux: taux, tierspayants: tierspayants),
+        'enregistrer la prise en charge',
+      );
+
+  @override
+  Future<VenteResult<ReponseSaisieReference>> passerEnPremier({
+    required String venteId,
+    required String detailId,
+    required String tiersPayantId,
+    required int valeur,
+    required int taux,
+    required List<VenteTp> tierspayants,
+  }) =>
+      _ecrireReference(
+        '/prix-reference/vente/${Uri.encodeComponent(venteId)}/ligne/${Uri.encodeComponent(detailId)}/premier',
+        corpsSaisieReference(tiersPayantId: tiersPayantId, valeur: valeur, taux: taux, tierspayants: tierspayants),
+        'faire passer l\'assurance en premier',
+      );
+
+  @override
+  Future<({List<PartLigneTp> avant, List<PartLigneTp> parts})?> partsSiPremier({
+    required String venteId,
+    required String detailId,
+    required String tiersPayantId,
+    required int valeur,
+    required List<VenteTp> tierspayants,
+  }) async {
+    try {
+      final r = await _dio.post<dynamic>(
+        '/prix-reference/vente/${Uri.encodeComponent(venteId)}/ligne/${Uri.encodeComponent(detailId)}/parts',
+        data: corpsSaisieReference(tiersPayantId: tiersPayantId, valeur: valeur, taux: 100, tierspayants: tierspayants),
+        options: Options(validateStatus: (_) => true, receiveTimeout: const Duration(seconds: 8)),
+      );
+      final j = r.data is String ? _jsonOuNull(r.data as String) : r.data;
+      if (r.statusCode != 200 || j is! Map || j['success'] != true) return null;
+      final avant = PartLigneTp.listeDepuis(j['avant']), parts = PartLigneTp.listeDepuis(j['parts']);
+      if (avant == null || parts == null) return null;
+      return (avant: avant, parts: parts);
+    } catch (_) {
+      return null;
+    }
   }
 }

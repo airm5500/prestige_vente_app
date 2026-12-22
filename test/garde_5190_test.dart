@@ -17,8 +17,8 @@ String _lire(String p) => File(p).readAsStringSync();
 final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|JournalTerminal');
 
 void main() {
-  test('version 5.19.0+73 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.19.0+73');
+  test('version 5.19.0+73 puis 5.20.0+74 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.20.0+74');
     expect(_lire('docs/NOTE_VERSION_5.19.0.md'), startsWith('# Prestige Mobile V3 5.19.0+73'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.19.0+73**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.18.0+72**'));
@@ -68,7 +68,7 @@ void main() {
     final x = _lire('lib/reception/explications_ecarts.dart');
     expect(x, contains('const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true))'));
     expect(x, contains('const Duration dureeConservationExplications = Duration(days: 60);'));
-    expect(x, contains('const int longueurMaxCommentaireEcart = 120;'));
+    expect(x, contains('const int longueurMaxCommentaireEcart = 200;')); // 5.20.0 : 120 → 200
     expect(x, contains("'X-Client-Ref': clientRef"));
     expect(x, isNot(contains('package:shared_preferences')), reason: 'jamais en clair');
     expect(_lire('lib/providers/settings_provider.dart'), contains('ExplicationsEcarts.instance.toutEffacer()'));
@@ -83,8 +83,10 @@ void main() {
     expect(d, lessThan(t.indexOf('## 5. Récapitulatif')));
     expect(t, contains('\n| 89 | Pointage BL : explication des écarts'));
     final section = t.substring(d, t.indexOf('## 5. Récapitulatif'));
-    for (final m in ['GET    v1/reception/{blId}/explications', 'X-Client-Ref', 'BL_CLOS', 'explicationsEcarts', '120 caractères',
-        'v1/reception/anomalies', 'Qui écrit, qui relit', 'figée à la clôture', 'Où côté web', 'après la fusion des demandes 86 à 88']) {
+    // 5.20.0 (réponse du serveur du 22/12) : « figée à la clôture / 409 BL_CLOS » remplacé par « modifiable et effaçable
+    // après entrée en stock » ; 409 BL_OCCUPE et `appareil` ajoutés.
+    for (final m in ['GET    v1/reception/{blId}/explications', 'X-Client-Ref', 'BL_OCCUPE', 'explicationsEcarts', '200 caractères',
+        'v1/reception/anomalies', 'Qui écrit, qui relit', 'modifiable et effaçable après entrée en stock', 'Où côté web', 'après la fusion des demandes 86 à 88']) {
       expect(section, contains(m), reason: m);
     }
     expect(section, isNot(contains('Reprendre')));

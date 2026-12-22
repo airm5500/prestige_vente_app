@@ -2,7 +2,7 @@
 // 5.19.0 — Pointage BL : fenêtre « Expliquer l'écart » d'une ligne en écart (demande du pharmacien du 22/12).
 // Motif parmi la liste fermée (MotifEcart) ; motif « Confusion avec un autre produit » : choix d'une autre ligne du BL,
 // la suggestion (écart qui se compense peut-être) en tête, recherche par nom ou CIP ; commentaire court facultatif
-// (120 caractères, « pas de nom de patient »). Modifier, supprimer. Aucune quantité n'est modifiée.
+// (200 caractères depuis 5.20.0, « pas de nom de patient »). Modifier, supprimer. Aucune quantité n'est modifiée.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';

@@ -3,7 +3,7 @@
 //     contraste vérifié ; rien sans mouvement ; 360 × 640 et paysage, texte × 1 et × 1,3, sans débordement ;
 //  B. écarts qui se compensent peut-être : « Peut-être confondu avec B (+1) » sous les deux lignes ; le toucher fait
 //     défiler jusqu'à B (recherche levée si B est masqué) ; jamais de correction ;
-//  C. « Expliquer l'écart » : motif, produit confondu (suggestion en tête, recherche), commentaire 120 caractères ;
+//  C. « Expliquer l'écart » : motif, produit confondu (suggestion en tête, recherche), commentaire 200 caractères (5.20.0) ;
 //     motif affiché sous la ligne ; modifier, supprimer ; pas d'action sans droit de modifier ni en lecture seule
 //     (verrou multi-terminal de la 5.17.0) ;
 //  D. « Rapport » dans la barre du haut : visible et touchable clavier ouvert (portrait, paysage, texte × 1,3) ; plus
@@ -159,7 +159,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     ControleBlServeur.instance.oublier();
     _coffre = CoffreExplicationsMemoire();
-    ExplicationsEcarts.reinitialiser(coffre: _coffre);
+    ExplicationsEcarts.reinitialiser(coffre: _coffre, appareil: () async => 'empreinte-fictive-1');
     JournalTerminal.instance = JournalTerminal();
   });
   tearDown(() {
@@ -279,7 +279,7 @@ void main() {
       expect(find.text('Avec : DOLIFICTIF 1000MG CPR'), findsOneWidget);
       expect(find.text(indicationCommentaireEcart), findsOneWidget);
       final champ = t.widget<TextField>(find.byKey(const Key('explication_commentaire')));
-      expect(champ.maxLength, 120);
+      expect(champ.maxLength, 200);
       await t.enterText(find.byKey(const Key('explication_commentaire')), commentaireFictifSecret);
       await _toucher(t, find.byKey(const Key('explication_enregistrer')));
       await t.pumpAndSettle();
