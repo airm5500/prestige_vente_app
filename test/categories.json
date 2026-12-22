@@ -387,6 +387,13 @@
     "test/explications_ecarts_5190_integration_test.dart": "integration",
     "test/pdf_ecarts_5190_test.dart": "unitaires",
     "test/pointage_ecarts_5190_ecrans_test.dart": "ecrans",
-    "test/garde_5190_test.dart": "non_regression"
+    "test/garde_5190_test.dart": "non_regression",
+    "test/prix_reference_5200_test.dart": "unitaires",
+    "test/prix_reference_5200_integration_test.dart": "integration",
+    "test/prix_reference_5200_ecrans_test.dart": "ecrans",
+    "test/reseau/prix_reference_5200_reseau_test.dart": "reseau",
+    "test/commentaire_200_5200_test.dart": "unitaires",
+    "test/explications_89_5200_test.dart": "integration",
+    "test/garde_5200_test.dart": "non_regression"
   }
 }

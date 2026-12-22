@@ -2,7 +2,7 @@
 // 5.19.0 — Pointage BL : « Expliquer l'écart » (demande du pharmacien du 22/12).
 //
 // Sur une ligne en écart, un motif parmi une liste fermée ([MotifEcart]), le produit confondu (motif « Confusion avec
-// un autre produit » : une autre ligne du même BL) et un commentaire court facultatif (120 caractères, « pas de nom de
+// un autre produit » : une autre ligne du même BL) et un commentaire court facultatif (200 caractères depuis 5.20.0, « pas de nom de
 // patient »). Modifiable et supprimable. Affiché sous la ligne et dans le rapport PDF (colonne « Motif », section
 // « Remarques du pointage »).
 //
@@ -10,13 +10,21 @@
 //  - serveur SANS la demande 89 (cas actuel : aucune route ne garde une explication de ligne de pointage ; la route
 //    v1/reception/anomalies de la réception, D13, n'a ni modification, ni suppression, ni ligne de BL) : sur le
 //    TERMINAL, chiffré (flutter_secure_storage : Keystore Android), une entrée par ligne, clé = empreinte SHA-256 de
-//    serveur + officine + BL + ligne ([cleExplication]) ; effacée quand le BL est clos (refus « BL clos » du serveur,
-//    statut de clôture), après [dureeConservationExplications] (60 jours), et au changement de serveur ou d'officine ;
+//    serveur + officine + BL + ligne ([cleExplication]) ; effacée après [dureeConservationExplications] (60 jours), au
+//    changement de serveur ou d'officine, et dès que le serveur (demande 89) a répondu 200 à son envoi. 5.20.0
+//    (réponse du serveur du 22/12) : une explication reste MODIFIABLE et EFFAÇABLE après l'entrée en stock (aucun
+//    `pointageClos`) ; un 409 `BL_CLOS` (que le serveur n'enverra pas) garde par prudence l'effacement des copies du BL ;
+//    les statuts CLOS / CLOTURE / VALIDE d'un BL (aucun aujourd'hui) aussi ;
 //  - serveur AVEC la demande 89 (capacité `explicationsEcarts: true` dans GET v1/reception/parametres, lue par
 //    ControleBlServeur) : lecture et écriture sur le serveur ([DioExplicationsEcartsApi]) :
 //      GET    v1/reception/{blId}/explications
-//      PUT    v1/reception/{blId}/explications/{detailId}  {motif, detailConfonduId?, commentaire}  + X-Client-Ref
-//      DELETE v1/reception/{blId}/explications/{detailId}                                         + X-Client-Ref
+//      PUT    v1/reception/{blId}/explications/{detailId}  {motif, detailConfonduId?, commentaire, appareil}  + X-Client-Ref
+//      DELETE v1/reception/{blId}/explications/{detailId}?appareil=…  (SANS corps : Payara le refuse)  + X-Client-Ref
+//    `appareil` (5.20.0) : même identifiant que la présence du pointage BL (5.17.0, identifiantAppareilPresence :
+//    empreinte FingerprintService.empreinteAppareil), aussi pour les renvois en attente. Clé `X-Client-Ref` neuve à
+//    chaque modification ou suppression, la même à chaque renvoi d'une entrée en attente. 409 `BL_OCCUPE` (BL tenu par
+//    un autre terminal, demande 88) : refus affiché « BL ouvert sur un autre terminal », RIEN effacé, l'entrée en
+//    attente reste en attente ; autre 409 sans code reconnu : refus sans effacement.
 //    hors ligne ou serveur injoignable : enregistrement local en secours (même chiffrement), envoyé ensuite avec la
 //    même clé `X-Client-Ref` (idempotente : un nouvel essai ne crée jamais un doublon) ; route absente (404 / 405 /
 //    501) : retour au stockage du terminal.
@@ -33,10 +41,11 @@ import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
 import 'package:prestige_vente_app/horsligne/horsligne.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
+import 'package:prestige_vente_app/reception/presence_bl.dart' show identifiantAppareilPresence;
 import 'package:uuid/uuid.dart';
 
 /// Longueur maximale du commentaire (caractères).
-const int longueurMaxCommentaireEcart = 120;
+const int longueurMaxCommentaireEcart = 200; // 5.20.0 : 120 → 200 (décision du pharmacien)
 
 /// Durée de conservation d'une explication sur le terminal.
 const Duration dureeConservationExplications = Duration(days: 60);
@@ -244,8 +253,14 @@ enum IssueExplication {
   /// Route absente (404 sans JSON du service, 405, 501) : serveur sans la demande 89.
   routeAbsente,
 
-  /// 409 `BL_CLOS` : le BL est clos, plus d'explication possible.
+  /// 409 `BL_CLOS` : le BL est clos, plus d'explication possible (le serveur dit qu'il ne l'enverra jamais).
   blClos,
+
+  /// 5.20.0 — 409 `BL_OCCUPE` : BL tenu par un autre terminal (demande 88) ; rien n'est effacé.
+  blOccupe,
+
+  /// 5.20.0 — 409 sans code reconnu : refus, rien n'est effacé.
+  conflit,
 
   /// 403 : droit manquant (mêmes droits que le pointage).
   interdit,
@@ -265,8 +280,21 @@ typedef ReponseExplications = ({IssueExplication issue, List<ExplicationEcart> e
 /// Routes de la demande 89 (remplaçables pour les tests).
 abstract class ExplicationsEcartsApi {
   Future<ReponseExplications> lire(String blId);
-  Future<ReponseExplications> ecrire(String blId, ExplicationEcart e, {required String clientRef});
-  Future<ReponseExplications> supprimer(String blId, String detailId, {required String clientRef});
+  /// [appareil] (5.20.0) : identifiant du terminal, dans le corps.
+  Future<ReponseExplications> ecrire(String blId, ExplicationEcart e, {required String clientRef, String? appareil});
+
+  /// [appareil] (5.20.0) : identifiant du terminal, en paramètre d'URL ; jamais de corps.
+  Future<ReponseExplications> supprimer(String blId, String detailId, {required String clientRef, String? appareil});
+}
+
+/// 5.20.0 — message d'un 409 `BL_OCCUPE` (utilisateur et appareil du détenteur s'ils sont donnés).
+String messageBlOccupe(Object? corps) {
+  final j = corpsJson(corps);
+  String t(Object? v) => v == null || '$v' == 'null' ? '' : '$v'.trim();
+  final qui = t(j?['utilisateur']);
+  final ou = t(j?['nomAppareil']).isNotEmpty ? t(j?['nomAppareil']) : '';
+  final detail = [if (qui.isNotEmpty) qui, if (ou.isNotEmpty) 'appareil $ou'].join(', ');
+  return 'BL ouvert sur un autre terminal${detail.isEmpty ? '' : ' ($detail)'} : explication non enregistrée.';
 }
 
 /// Client de la session (cookies, X-Prestige-Utilisateur, session expirée : intercepteurs existants).
@@ -291,7 +319,12 @@ class DioExplicationsEcartsApi implements ExplicationsEcartsApi {
     if (statut == 200 || statut == 201 || statut == 204) return j != null && j['success'] == false ? IssueExplication.erreur : IssueExplication.ok;
     if (statut == 401) return IssueExplication.session;
     if (statut == 403) return IssueExplication.interdit;
-    if (statut == 409) return IssueExplication.blClos;
+    if (statut == 409) {
+      final code = '${j?['code'] ?? ''}'.trim().toUpperCase();
+      if (code == 'BL_CLOS') return IssueExplication.blClos;
+      if (code == 'BL_OCCUPE') return IssueExplication.blOccupe;
+      return IssueExplication.conflit;
+    }
     if (statut == 400) return IssueExplication.refusee;
     if (statut == 404) {
       // 404 du service (« Ce BL n'existe pas. », ligne inconnue) : refus ; page de Payara, réponse vide ou autre
@@ -325,7 +358,8 @@ class DioExplicationsEcartsApi implements ExplicationsEcartsApi {
       if (lecture && issue == IssueExplication.ok && corpsJson(r.data)?['data'] is! List) {
         return (issue: IssueExplication.erreur, explications: const <ExplicationEcart>[], message: null);
       }
-      return (issue: issue, explications: issue == IssueExplication.ok ? _liste(r.data) : const <ExplicationEcart>[], message: _message(r.data));
+      final message = issue == IssueExplication.blOccupe ? messageBlOccupe(r.data) : _message(r.data);
+      return (issue: issue, explications: issue == IssueExplication.ok ? _liste(r.data) : const <ExplicationEcart>[], message: message);
     } catch (_) {
       return (issue: IssueExplication.erreur, explications: const <ExplicationEcart>[], message: null);
     }
@@ -335,18 +369,22 @@ class DioExplicationsEcartsApi implements ExplicationsEcartsApi {
   Future<ReponseExplications> lire(String blId) => _appel(() => _dio().get<dynamic>(chemin(blId), options: _options()), lecture: true);
 
   @override
-  Future<ReponseExplications> ecrire(String blId, ExplicationEcart e, {required String clientRef}) => _appel(() => _dio().put<dynamic>(
+  Future<ReponseExplications> ecrire(String blId, ExplicationEcart e, {required String clientRef, String? appareil}) => _appel(() => _dio().put<dynamic>(
       chemin(blId, e.detailId),
       data: {
         'motif': e.motif.code,
         if (e.detailConfonduId != null) 'detailConfonduId': e.detailConfonduId,
         'commentaire': e.commentaire,
+        if (appareil != null && appareil.isNotEmpty) 'appareil': appareil,
       },
       options: _options(clientRef)));
 
+  /// DELETE sans corps (Payara refuse un DELETE avec corps : 400) ; l'appareil part en paramètre d'URL.
   @override
-  Future<ReponseExplications> supprimer(String blId, String detailId, {required String clientRef}) =>
-      _appel(() => _dio().delete<dynamic>(chemin(blId, detailId), options: _options(clientRef)));
+  Future<ReponseExplications> supprimer(String blId, String detailId, {required String clientRef, String? appareil}) => _appel(() => _dio().delete<dynamic>(
+      chemin(blId, detailId),
+      queryParameters: {if (appareil != null && appareil.isNotEmpty) 'appareil': appareil},
+      options: _options(clientRef)));
 }
 
 // ---------------------------------------------------------------------------
@@ -367,15 +405,17 @@ enum IssueEnregistrement {
   /// Enregistrée sur ce terminal en attendant le serveur (hors ligne, réseau) : envoyée plus tard.
   enAttente,
 
-  /// Refusée (BL clos, droit manquant, saisie refusée) : rien n'est gardé.
+  /// Refusée (BL clos, BL ouvert sur un autre terminal, droit manquant, saisie refusée) : rien n'est gardé.
   refusee,
 }
 
 typedef ResultatExplication = ({IssueEnregistrement issue, ExplicationEcart? explication, String? message});
 
 class ExplicationsEcarts {
-  ExplicationsEcarts({CoffreExplications? coffre, this.api, DateTime Function()? horloge, bool Function()? capacite, bool Function()? horsLigne})
+  ExplicationsEcarts(
+      {CoffreExplications? coffre, this.api, DateTime Function()? horloge, bool Function()? capacite, bool Function()? horsLigne, Future<String?> Function()? appareil})
       : coffre = coffre ?? const CoffreExplicationsSecurise(),
+        appareil = appareil ?? identifiantAppareilPresence,
         horloge = horloge ?? DateTime.now,
         capacite = capacite ?? (() => ControleBlServeur.instance.explicationsEcarts),
         horsLigne = horsLigne ?? (() => HorsLigne.instance.offline);
@@ -388,6 +428,9 @@ class ExplicationsEcarts {
   /// Fabrique du client du serveur ; null : routes de la demande 89 non branchées (terminal seulement).
   ExplicationsEcartsApi Function()? api;
   DateTime Function() horloge;
+
+  /// 5.20.0 — identifiant du terminal envoyé au serveur (même que la présence du pointage BL, 5.17.0).
+  Future<String?> Function() appareil;
   bool Function() capacite;
   bool Function() horsLigne;
 
@@ -470,6 +513,14 @@ class ExplicationsEcarts {
 
   void _routeAbsente() => ControleBlServeur.instance.explicationsAbsentes();
 
+  Future<String?> _appareil() async {
+    try {
+      return await appareil();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Explications du BL (ligne → explication). Serveur avec la demande 89 : envoi des enregistrements en attente,
   /// puis lecture du serveur (les entrées encore en attente l'emportent) ; sinon (ou en échec) : celles du terminal.
   Future<Map<String, ExplicationEcart>> charger(ContexteExplications ctx, String blId) async {
@@ -509,7 +560,7 @@ class ExplicationsEcarts {
     );
     if (_serveurPossible) {
       appelsServeur++;
-      final r = await api!().ecrire(blId, x, clientRef: x.clientRef);
+      final r = await api!().ecrire(blId, x, clientRef: x.clientRef, appareil: await _appareil());
       switch (r.issue) {
         case IssueExplication.ok:
           await _oublierLocale(ctx, blId, x.detailId);
@@ -518,6 +569,10 @@ class ExplicationsEcarts {
         case IssueExplication.blClos:
           await effacerBl(ctx, blId);
           return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'Ce BL est clos : explication refusée.');
+        case IssueExplication.blOccupe:
+        case IssueExplication.conflit:
+          // 5.20.0 : rien n'est effacé, rien n'est gardé de cette saisie.
+          return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'BL ouvert sur un autre terminal : explication non enregistrée.');
         case IssueExplication.interdit:
           return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'Action non autorisée pour ce compte.');
         case IssueExplication.refusee:
@@ -549,7 +604,7 @@ class ExplicationsEcarts {
     final ref = nouvelleCleExplication();
     if (_serveurPossible) {
       appelsServeur++;
-      final r = await api!().supprimer(blId, detailId, clientRef: ref);
+      final r = await api!().supprimer(blId, detailId, clientRef: ref, appareil: await _appareil());
       switch (r.issue) {
         case IssueExplication.ok:
           await _oublierLocale(ctx, blId, detailId);
@@ -557,6 +612,8 @@ class ExplicationsEcarts {
         case IssueExplication.blClos:
           await effacerBl(ctx, blId);
           return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'Ce BL est clos : suppression refusée.');
+        case IssueExplication.blOccupe:
+        case IssueExplication.conflit:
         case IssueExplication.interdit:
         case IssueExplication.refusee:
           return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'Suppression refusée par le serveur.');
@@ -584,7 +641,10 @@ class ExplicationsEcarts {
       final ref = l.clientRef.isEmpty ? nouvelleCleExplication() : l.clientRef;
       if (l.clientRef.isEmpty) await _garderLocale(ctx, blId, l.copie(clientRef: ref, aEnvoyer: true));
       appelsServeur++;
-      final r = l.supprimee ? await api!().supprimer(blId, l.detailId, clientRef: ref) : await api!().ecrire(blId, l, clientRef: ref);
+      final app = await _appareil();
+      final r = l.supprimee
+          ? await api!().supprimer(blId, l.detailId, clientRef: ref, appareil: app)
+          : await api!().ecrire(blId, l, clientRef: ref, appareil: app);
       switch (r.issue) {
         case IssueExplication.ok:
         case IssueExplication.refusee:
@@ -595,6 +655,10 @@ class ExplicationsEcarts {
         case IssueExplication.blClos:
           await effacerBl(ctx, blId);
           return 0;
+        case IssueExplication.blOccupe:
+        case IssueExplication.conflit:
+          // 5.20.0 : BL tenu par un autre terminal (ou conflit inconnu) : rien n'est effacé, l'entrée reste en attente.
+          return restant;
         case IssueExplication.routeAbsente:
           _routeAbsente();
           return restant;
@@ -622,8 +686,8 @@ class ExplicationsEcarts {
   }
 
   @visibleForTesting
-  static void reinitialiser({CoffreExplications? coffre, ExplicationsEcartsApi Function()? api, DateTime Function()? horloge}) {
-    instance = ExplicationsEcarts(coffre: coffre ?? CoffreExplicationsMemoire(), horloge: horloge)..api = api;
+  static void reinitialiser({CoffreExplications? coffre, ExplicationsEcartsApi Function()? api, DateTime Function()? horloge, Future<String?> Function()? appareil}) {
+    instance = ExplicationsEcarts(coffre: coffre ?? CoffreExplicationsMemoire(), horloge: horloge, appareil: appareil)..api = api;
   }
 }
 
@@ -634,6 +698,7 @@ void activerExplicationsEcarts() {
 }
 
 /// Statuts de BL qui valent clôture du pointage (aucun aujourd'hui sur le serveur : TERMINE = toutes les lignes
-/// pointées, encore modifiables ; demande 89 : `pointageClos`).
+/// pointées, encore modifiables). 5.20.0 (réponse du serveur du 22/12) : pas de `pointageClos`, l'explication reste
+/// modifiable après l'entrée en stock ; [pointageClos] est gardé pour compatibilité (jamais envoyé par le serveur).
 bool blClosPourExplications({required String statutTraitement, bool pointageClos = false}) =>
     pointageClos || const {'CLOS', 'CLOTURE', 'VALIDE'}.contains(statutTraitement.trim().toUpperCase());

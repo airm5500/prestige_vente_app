@@ -74,7 +74,14 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.19.0+73** (`pubspec.yaml`) : Pointage BL, trois demandes du
+Version en préparation (pas encore publiée) : **5.20.0+74** (`pubspec.yaml`) : prix et taux de référence en vente
+assurance (transmission du serveur du 22/12/2026) — action « Prise en charge » dans la fenêtre « Modifier » d'une ligne,
+panneau par assurance (prix de référence, taux), « passe en premier » confirmé dans le bouton même, petite ligne sous le
+produit ; rien ne change sans la fonction (KEY_PRIX_REF_CAISSE à 0, serveur ancien) ; commentaire « Expliquer l'écart »
+du pointage BL porté à 200 caractères (voir `docs/NOTE_VERSION_5.20.0.md`). Aucune permission ni bibliothèque ajoutée,
+aucune demande serveur nouvelle. Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.19.0+73** (`pubspec.yaml`) : Pointage BL, trois demandes du
 pharmacien — pastilles « Vendu n » (rouge) / « Entré n » (verte) sous la quantité comptée ; écarts qui se compensent
 peut-être (« Peut-être confondu avec B (+1) », section du PDF) ; « Expliquer l'écart » (motif, produit confondu,
 commentaire 120 caractères, gardé chiffré sur le terminal en attendant la demande 89 au serveur ; colonne « Motif » et

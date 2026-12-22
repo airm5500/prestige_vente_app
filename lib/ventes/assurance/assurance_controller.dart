@@ -32,6 +32,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:prestige_vente_app/droits/droits_vente.dart';
 import 'package:prestige_vente_app/ventes/common/remise_vente.dart';
 import 'package:prestige_vente_app/paiements/prevente_payee.dart';
+import 'package:prestige_vente_app/api/models/reference_tp.dart';
+import 'package:prestige_vente_app/ventes/assurance/prix_reference.dart';
 
 enum AssuranceStep { clientSearch, bonAndAyantDroit, productSearch }
 
@@ -373,6 +375,7 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
       _cartError = null;
       final ref = value.where((i) => i.strREF.isNotEmpty).firstOrNull?.strREF;
       if (ref != null) _reference = ref;
+      _voirReferences(value);
     } else {
       _cartError = details.message ?? 'Panier non relu.';
     }
@@ -853,6 +856,162 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
       });
 
   // ---------------------------------------------------------------------------
+  // 5.20.0 — prix et taux de référence (transmission du 22/12/2026, lib/ventes/assurance/prix_reference.dart)
+  // ---------------------------------------------------------------------------
+  //
+  // Rien ne s'affiche et aucun appel n'est fait tant qu'aucune ligne ne porte `referencesTp` (le serveur ne l'envoie
+  // qu'avec KEY_PRIX_REF_CAISSE = 1 en vente assurance) : les réglages sont alors lus UNE fois pour cet écran (aucun
+  // cache durable), lecture impossible = fonction inactive. Aucune copie locale des références : elles viennent
+  // toujours des lignes relues. Aucune part calculée ici : le net affiché est celui rendu par le serveur.
+
+  ReglagesPrixReference _reglagesRef = ReglagesPrixReference.inactifs;
+  Future<void>? _lectureReglagesRef;
+
+  /// 403 / 404 reçu sur une écriture : la fonction disparaît pour cet écran, sans message (§ 6.1).
+  bool _refAbsente = false;
+
+  PrixReferenceGateway? get _refGw => gateway is PrixReferenceGateway ? gateway as PrixReferenceGateway : null;
+
+  ReglagesPrixReference get reglagesPrixReference => _reglagesRef;
+
+  /// Fonction active pour cet écran (réglage lu à 1, serveur qui a les routes).
+  bool get prixReferenceActif => !_refAbsente && _reglagesRef.caisse && _refGw != null;
+
+  /// Lecture des réglages en cours (tests) : attendre sa fin.
+  Future<void> reglagesPrixReferenceLus() => _lectureReglagesRef ?? Future.value();
+
+  void _voirReferences(List<SaleItemDetail> lignes) {
+    if (_lectureReglagesRef != null || _refGw == null) return;
+    if (!lignes.any((l) => l.referencesTp != null)) return;
+    final gw = _refGw!;
+    _lectureReglagesRef = () async {
+      final r = await Future.wait([
+        gw.parametreActif(ClesPrixReference.caisse),
+        gw.parametreActif(ClesPrixReference.priseEnChargeTotale),
+        gw.parametreActif(ClesPrixReference.baseParTp),
+      ]);
+      _reglagesRef = ReglagesPrixReference(caisse: r[0], priseEnChargeTotale: r[1], baseParTp: r[2]);
+      _notify();
+    }();
+  }
+
+  /// Références affichables d'une ligne (vide : fonction inactive, ligne au comptant, serveur sans le champ).
+  List<ReferenceTp> referencesDe(SaleItemDetail item) =>
+      prixReferenceActif && !item.comptant && _hl == null ? (item.referencesTp ?? const []) : const [];
+
+  /// Petite ligne sous le produit (§ 5.1) ; null : rien de plus sur la ligne.
+  String? resumePriseEnCharge(SaleItemDetail item) => resumeReferences(referencesDe(item));
+
+  /// L'action « Prise en charge » est proposée pour cette ligne (§ 4.1, 4.6).
+  bool priseEnChargeProposee(SaleItemDetail item) => _venteId != null && !_finished && referencesDe(item).isNotEmpty;
+
+  /// Raison pour laquelle l'action est désactivée (§ 6.3) ; null = disponible.
+  String? get priseEnChargeIndisponible => serveurHorsLigne ? 'Connexion nécessaire' : null;
+
+  /// Ligne relue du panier (null : plus dans le panier).
+  SaleItemDetail? ligne(String detailId) => _items.where((i) => i.lgPREENREGISTREMENTDETAILID == detailId).firstOrNull;
+
+  /// § 7 (en essai) : parts si [ref] passait en premier ; null sans la route.
+  Future<({List<PartLigneTp> avant, List<PartLigneTp> parts})?> partsSiPremier(String detailId, ReferenceTp ref, int valeur) async {
+    final gw = _refGw, id = _venteId;
+    if (gw == null || id == null || !prixReferenceActif || serveurHorsLigne) return null;
+    return gw.partsSiPremier(venteId: id, detailId: detailId, tiersPayantId: ref.tpId, valeur: valeur, tierspayants: _tpPayload);
+  }
+
+  /// La relecture montre-t-elle l'étape [e] appliquée ? (réponse perdue, § 6.4)
+  bool _etapeAppliquee(String detailId, EtapeReference e) {
+    final r = ligne(detailId)?.referencesTp?.where((x) => x.tpId == e.ref.tpId).firstOrNull;
+    if (r == null) return false;
+    if (e.premier) return r.premier;
+    return !r.defaut && r.valeur == e.valeur && (r.taux == e.taux || r.premier);
+  }
+
+  /// Envoie les [etapes] du panneau, l'une après l'autre (jamais en même temps) ; au premier refus, arrêt avec le
+  /// `msg` du serveur. Après une écriture, le net d'avant ne peut plus servir : « Terminer » reste bloqué jusqu'au net
+  /// rendu par le serveur (réponse) ou relu par le chemin habituel (`msgNet`, net absent, réponse perdue).
+  Future<ResultatPriseEnCharge> enregistrerPriseEnCharge(String detailId, List<EtapeReference> etapes, {bool avecNom = false}) => _run(() async {
+        final gw = _refGw, id = _venteId;
+        if (gw == null || !prixReferenceActif) return const ResultatPriseEnCharge(succes: false, fermer: true);
+        if (id == null || _finished) return const ResultatPriseEnCharge(succes: false, message: 'Aucune vente en cours.');
+        if (_hl != null || serveurHorsLigne) return const ResultatPriseEnCharge(succes: false, message: 'Connexion nécessaire.');
+        if (ligne(detailId) == null) return const ResultatPriseEnCharge(succes: false, message: 'Cette ligne n\'est plus dans le panier.', fermer: true);
+        if (etapes.isEmpty) return const ResultatPriseEnCharge(succes: true);
+        final epoch = _epoch;
+        AssuranceSaleSummary? net;
+        String? msgNet;
+        var ecrit = false, relu = false;
+        String? arret;
+        var fermer = false;
+        final avertissements = <String>[];
+        for (final e in etapes) {
+          final r = e.premier
+              ? await gw.passerEnPremier(venteId: id, detailId: detailId, tiersPayantId: e.ref.tpId, valeur: e.valeur, taux: e.taux, tierspayants: _tpPayload)
+              : await gw.enregistrerReference(venteId: id, detailId: detailId, tiersPayantId: e.ref.tpId, valeur: e.valeur, taux: e.taux, tierspayants: _tpPayload);
+          if (epoch != _epoch || id != _venteId) return const ResultatPriseEnCharge(succes: false, message: 'La vente a changé.', fermer: true);
+          if (r case VenteOk(:final value)) {
+            ecrit = true;
+            relu = false;
+            _changes++;
+            net = value.net;
+            msgNet = value.msgNet;
+            if (!e.premier) {
+              final a = avertissementParts(value.parts, e.ref, e.taux, avecNom: avecNom);
+              if (a != null) avertissements.add(a);
+            }
+            continue;
+          }
+          if (RefusPrixReference.fonctionAbsente(r)) {
+            // Fonction coupée entre-temps ou serveur sans la route : plus rien n'est affiché, sans message.
+            _refAbsente = true;
+            fermer = true;
+            break;
+          }
+          if (r.uncertain) {
+            // Pas de réponse : ne pas supposer l'échec. Relecture, comparaison, puis l'utilisateur peut recommencer.
+            ecrit = true;
+            _changes++;
+            await _reload();
+            relu = true;
+            net = null;
+            if (_cartError == null && _etapeAppliquee(detailId, e)) continue;
+            arret = _cartError != null
+                ? 'Pas de réponse du serveur : vérification impossible. Relisez la vente puis recommencez si besoin '
+                    '(renvoyer la même saisie est sans danger).'
+                : 'Pas de réponse du serveur : la saisie n\'apparaît pas sur la vente. Vous pouvez recommencer.';
+            break;
+          }
+          arret = r.message ?? 'Le serveur a refusé la saisie.';
+          break;
+        }
+        if (ecrit && !relu) {
+          final n = net;
+          if (n != null && msgNet == null) {
+            // Net rendu par le serveur, affiché tel quel ; lignes relues (références à jour), sans second calcul.
+            _summary = n;
+            _netError = null;
+            _netAt = _changes;
+            final details = await gateway.saleDetails(id);
+            if (id == _venteId) {
+              if (details case VenteOk(:final value)) {
+                _items = value;
+                _cartError = null;
+              } else {
+                _cartError = details.message ?? 'Panier non relu.';
+              }
+            }
+          } else {
+            await _reload();
+          }
+        }
+        if (ecrit) await _remember();
+        _notify();
+        if (arret != null) return ResultatPriseEnCharge(succes: false, message: arret);
+        if (fermer) return const ResultatPriseEnCharge(succes: false, fermer: true);
+        final messages = [if (msgNet != null) msgNet, ...avertissements];
+        return ResultatPriseEnCharge(succes: true, message: messages.isEmpty ? null : messages.join('\n'), avertissement: messages.isNotEmpty);
+      });
+
+  // ---------------------------------------------------------------------------
   // Fin de vente
   // ---------------------------------------------------------------------------
 
@@ -1189,4 +1348,20 @@ class AssuranceSaleData {
       strSEXE: '',
     );
   }
+}
+
+/// 5.20.0 — issue d'un envoi du panneau « Prise en charge ».
+class ResultatPriseEnCharge {
+  /// Toutes les assurances modifiées ont été enregistrées.
+  final bool succes;
+
+  /// Refus (motif du serveur), avertissement (§ 7) ou `msgNet` ; null : rien à dire.
+  final String? message;
+
+  /// [message] est un avertissement (saisie gardée), pas un refus.
+  final bool avertissement;
+
+  /// Le panneau doit se fermer (fonction absente, ligne disparue, vente changée).
+  final bool fermer;
+  const ResultatPriseEnCharge({required this.succes, this.message, this.avertissement = false, this.fermer = false});
 }

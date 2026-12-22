@@ -2506,11 +2506,11 @@ serveur** :
   autre terminal (5.17.0, demande 88) ;
 - motif parmi une **liste fermée** : `CONFUSION` (Confusion avec un autre produit : choix d'une autre ligne du même
   BL), `ERREUR_VENTE` (Erreur à la vente), `ERREUR_LIVRAISON` (Erreur de livraison / réception), `CASSE_PERIME`
-  (Casse ou périmé), `AUTRE` ; commentaire court facultatif (**120 caractères**, indication « pas de nom de patient »,
+  (Casse ou périmé), `AUTRE` ; commentaire court facultatif (**200 caractères**, indication « pas de nom de patient »,
   sans retour à la ligne) ; modifiable et supprimable ; affiché sous la ligne et dans le PDF du rapport (colonne
   « Motif », section « Remarques du pointage ») ;
 - stockage **sur le terminal** en attendant : chiffré (Keystore Android), clé = serveur + officine + BL + ligne,
-  effacé après 60 jours, au changement de serveur ou d'officine, et dès que le serveur répond « BL clos » ; il n'est
+  effacé après 60 jours, au changement de serveur ou d'officine, et dès que le serveur a répondu 200 à son envoi ; il n'est
   donc vu ni par les autres terminaux, ni par le web ;
 - « Écarts qui se compensent peut-être » : calcul fait par l'application seule (noms, emplacement, prix, quantités
   vendues / entrées de la demande 81) ; **rien n'est demandé au serveur pour cela**, et rien n'est jamais corrigé
@@ -2539,7 +2539,7 @@ Par ligne de BL (`lg_BON_LIVRAISON_DETAIL`), **au plus une** explication :
 | `detailId` | ligne du BL (obligatoire) |
 | `motif` | `CONFUSION` \| `ERREUR_VENTE` \| `ERREUR_LIVRAISON` \| `CASSE_PERIME` \| `AUTRE` (liste fermée ; autre valeur : 400) |
 | `detailConfonduId` | autre ligne **du même BL**, seulement avec `CONFUSION` (facultatif ; ignoré pour les autres motifs ; ligne d'un autre BL : 400) |
-| `commentaire` | texte, **120 caractères au plus** (au-delà : 400, rien d'enregistré ; vide permis) ; caractères de contrôle et retours à la ligne refusés ou remplacés par une espace ; émojis : même traitement que la demande 85 |
+| `commentaire` | texte, **200 caractères au plus** (au-delà : 400, rien d'enregistré ; vide permis) ; caractères de contrôle et retours à la ligne refusés ou remplacés par une espace ; émojis : même traitement que la demande 85 |
 | `auteur` | utilisateur de la **session** (prénom nom), jamais lu dans le corps |
 | `le` | date et heure du serveur (ISO 8601) de la dernière écriture |
 
@@ -2549,22 +2549,28 @@ Par ligne de BL (`lg_BON_LIVRAISON_DETAIL`), **au plus une** explication :
 GET    v1/reception/{blId}/explications
        → 200 {success:true, data:[{detailId, motif, detailConfonduId|null, commentaire, auteur, le}]}
 PUT    v1/reception/{blId}/explications/{detailId}     en-tête X-Client-Ref
-       corps {motif, detailConfonduId?, commentaire}
+       corps {motif, detailConfonduId?, commentaire, appareil}
        → 200 {success:true, data:{detailId, motif, detailConfonduId, commentaire, auteur, le}}  (crée ou remplace)
-DELETE v1/reception/{blId}/explications/{detailId}     en-tête X-Client-Ref
+DELETE v1/reception/{blId}/explications/{detailId}?appareil=…     en-tête X-Client-Ref, SANS corps
        → 200 {success:true}  (aucune explication : 200 aussi)
 ```
 
+- **Identifiant du terminal** (Prestige Mobile 5.20.0) : `appareil` dans le corps du `PUT`, en paramètre d'URL
+  `?appareil=…` du `DELETE` (toujours sans corps : Payara refuse un `DELETE` avec corps, 400) ; même identifiant que la
+  présence du pointage BL (5.17.0, empreinte de l'appareil) ; envoyé aussi par les renvois en attente.
 - **Idempotence** : `X-Client-Ref` (même service que `retour-manquants`, `MobileClientRefService.uneFois`) : même clé =
   même réponse, rien n'est rejoué. L'application garde la clé d'une écriture faite hors ligne et la renvoie telle
-  quelle au nouvel essai.
+  quelle au nouvel essai. Chaque modification ou suppression part avec une clé neuve.
 - **Refus** (JSON `{success:false, code, msg}`, `msg` affiché tel quel) : 401 session ; 403 `{interdit:true}` droit
   manquant ; 400 motif / commentaire / ligne confondue invalides ; 404 JSON « Ce BL n'existe pas. » ou ligne inconnue ;
-  **409 `BL_CLOS`** sur un BL clos. L'application distingue ce 404 JSON d'un 404 de route (serveur sans la demande).
+  **409 `BL_OCCUPE`** (mêmes champs qu'à la demande 88 : `utilisateurId`, `utilisateur`, `appareil`, `nomAppareil?`,
+  `depuis`) quand le BL est tenu par un autre terminal. L'application distingue ce 404 JSON d'un 404 de route (serveur
+  sans la demande).
 - **Droits** : les mêmes que le pointage — écrire et effacer avec `P_BL_MODIFIER_POINTAGE` (comme
   `POST v1/commande/bon/items/checked-quantities`) ; lire avec la session (tout compte qui ouvre le pointage).
-- Si la demande 88 est en place : 409 `BL_OCCUPE` quand un autre terminal tient le BL (même règle qu'à l'écriture des
-  quantités, 88.4).
+- 409 `BL_OCCUPE` (même règle qu'à l'écriture des quantités, 88.4) : l'application affiche « BL ouvert sur un autre
+  terminal », n'efface RIEN et garde en attente une explication enregistrée hors ligne. Un 409 sans code reconnu est
+  un refus sans effacement.
 
 #### 89.3 — Réponses aux questions de la session serveur
 
@@ -2572,13 +2578,11 @@ DELETE v1/reception/{blId}/explications/{detailId}     en-tête X-Client-Ref
   enregistré comme auteur par la session ; la relisent le pharmacien et les responsables sur le web et dans le rapport,
   et tout terminal qui rouvre le BL (lecture avec la session).
 - **À quel moment** : pendant le pointage, après la saisie de la quantité, sur une ligne en écart ; modifiable ou
-  effaçable tant que le BL n'est pas clos ; relue à chaque ouverture du BL et juste avant l'édition du rapport.
-- **Après la clôture du BL** : **non modifiable ni effaçable — figée à la clôture** (proposition acceptée côté
-  application) : `PUT` / `DELETE` → 409 `BL_CLOS`, `GET` reste permis (lecture seule). À préciser par le serveur :
-  ce qu'est la « clôture » du pointage (aujourd'hui `statutTraitement = TERMINE` signifie seulement « toutes les lignes
-  pointées », encore modifiables) ; idéalement un indicateur `pointageClos: true` sur le BL dans
-  `GET v1/commande/bon/list` pour que l'application efface aussitôt ses copies locales.
-- **Longueur du commentaire** : **120 caractères au plus** (même limite que l'application, vérifiée des deux côtés).
+  effaçable, y compris après l'entrée en stock ; relue à chaque ouverture du BL et juste avant l'édition du rapport.
+- **Après l'entrée en stock** : **modifiable et effaçable après entrée en stock (décision serveur du 22/12)** ; aucun
+  indicateur de clôture du pointage n'est ajouté à `GET v1/commande/list-bons`. L'application efface sa copie locale
+  dès que le serveur a répondu 200.
+- **Longueur du commentaire** : **200 caractères au plus** (même limite que l'application, vérifiée des deux côtés).
 - **Où côté web** : dans l'écran web du pointage / contrôle des BL (celui qui montre la quantité pointée par ligne) :
   une colonne « Motif » et, au survol ou dans le détail de la ligne, le produit confondu, le commentaire, l'auteur et
   l'heure ; un filtre « Lignes expliquées » serait utile ; et dans le rapport de pointage du serveur s'il en édite un
@@ -2643,6 +2647,6 @@ journaux non plus (seulement en base).
 | 86 | Recherche « contient » (retour du pharmacien du 18/12) : 86.1 `GET v1/vente/search` avec `%` dans `query` : chaque mot dans n'importe quel ordre (`AND` de `OR LIKE '%mot%'`), même paramètre ; 86.2 `GET v1/client/all` avec `mode=contient` : idem (prénom avant ou après le nom, numéro sans séparateurs) ; accents et casse ignorés à confirmer ; 86.3 sécurité : motif de recherche passé en paramètre lié dans `OrderServiceImpl.fetchListBonsDetails` / `getListBonsDetailsCount` (`commande/bon/items`) et `buildQuery` (`commande/list`, `list/passees`) au lieu d'être collé dans la requête | Mobile, PrestigePOS | P3 ; P2 (86.3) |
 | 87 | Messagerie entre collègues sur le mobile (précisions au cahier du 21/12, lot S1) : 87.1 champ `extrait` (80 points de code du dernier message) dans `GET v1/messages-internes/conversations` (question 7 validée, absent du § 6.2) ; 87.2 champ `destinataires` (membres actifs sans l'utilisateur de la session) dans `GET v1/messages-internes/destinataires` pour un groupe | Mobile, PrestigePOS | P3 |
 | 88 | Pointage BL : ouverture exclusive d'un BL (demande du pharmacien du 21/12) : 88.1 réservation atomique à l'ouverture et au signal (409 `BL_OCCUPE` avec utilisateur, appareil, `depuis`) ; 88.2 libération `DELETE v1/reception/{blId}/presence` ; 88.3 expiration gardée à 120 s ; 88.4 409 à l'écriture des quantités si un autre terminal tient le BL (recommandé) ; 88.5 « reprendre » réservé à un droit (facultatif) ; 88.6 capacité `reservationBl` dans `GET v1/reception/parametres` (l'application bascule dessus) | Mobile, PrestigePOS | P2 |
-| 89 | Pointage BL : explication des écarts gardée sur le serveur (demande du pharmacien du 22/12) : `GET v1/reception/{blId}/explications`, `PUT` / `DELETE …/explications/{detailId}` avec `X-Client-Ref` ; une explication par ligne (`motif` fermé `CONFUSION` / `ERREUR_VENTE` / `ERREUR_LIVRAISON` / `CASSE_PERIME` / `AUTRE`, `detailConfonduId` facultatif, `commentaire` ≤ 120, auteur de la session, date du serveur) ; droits du pointage (`P_BL_MODIFIER_POINTAGE`) ; figée à la clôture (409 `BL_CLOS`) ; capacité `explicationsEcarts` dans `GET v1/reception/parametres` ; affichage web (colonne « Motif ») et rapport ; s'appuie sur D13 (`t_reception_anomalie`) ; à étudier après la fusion des demandes 86 à 88 | Mobile, PrestigePOS | P3 |
+| 89 | Pointage BL : explication des écarts gardée sur le serveur (demande du pharmacien du 22/12) : `GET v1/reception/{blId}/explications`, `PUT` / `DELETE …/explications/{detailId}` avec `X-Client-Ref` ; une explication par ligne (`motif` fermé `CONFUSION` / `ERREUR_VENTE` / `ERREUR_LIVRAISON` / `CASSE_PERIME` / `AUTRE`, `detailConfonduId` facultatif, `commentaire` ≤ 200, auteur de la session, date du serveur) ; droits du pointage (`P_BL_MODIFIER_POINTAGE`) ; modifiable et effaçable après entrée en stock (décision serveur du 22/12) ; 409 `BL_OCCUPE` ; `appareil` (corps du `PUT`, paramètre du `DELETE`) ; capacité `explicationsEcarts` dans `GET v1/reception/parametres` ; affichage web (colonne « Motif ») et rapport ; s'appuie sur D13 (`t_reception_anomalie`) ; à étudier après la fusion des demandes 86 à 88 | Mobile, PrestigePOS | P3 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.

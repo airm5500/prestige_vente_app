@@ -1,6 +1,7 @@
 // lib/api/models/sale.dart
 // 09/11/2025 20:45 (Ajout strREF manquant)
 import 'package:prestige_vente_app/paiements/prevente_payee.dart';
+import 'package:prestige_vente_app/api/models/reference_tp.dart';
 class SaleItemDetail {
   final String lgPREENREGISTREMENTDETAILID;
   final String lgFAMILLEID;
@@ -12,6 +13,13 @@ class SaleItemDetail {
   // MODIFICATION : Ajout du champ de référence
   final String strREF;
 
+  /// 5.20.0 — `referencesTp` de la ligne (vente assurance, KEY_PRIX_REF_CAISSE = 1) ; null si le serveur ne l'envoie
+  /// pas (serveur ancien, fonction inactive, autre type de vente) : rien ne change alors.
+  final List<ReferenceTp>? referencesTp;
+
+  /// 5.20.0 — ligne cochée « C » (au comptant) d'une vente assurance : aucune saisie de prise en charge.
+  final bool comptant;
+
   SaleItemDetail({
     required this.lgPREENREGISTREMENTDETAILID,
     required this.lgFAMILLEID,
@@ -22,6 +30,8 @@ class SaleItemDetail {
     required this.intPRICE,
     // MODIFICATION : Ajout au constructeur
     required this.strREF,
+    this.referencesTp,
+    this.comptant = false,
   });
 
   factory SaleItemDetail.fromJson(Map<String, dynamic> json) {
@@ -35,6 +45,8 @@ class SaleItemDetail {
       intPRICE: json['intPRICE'] ?? 0,
       // MODIFICATION : Lecture depuis le JSON
       strREF: json['strREF'] ?? '',
+      referencesTp: ReferenceTp.listeDepuis(json['referencesTp'], detailId: '${json['lgPREENREGISTREMENTDETAILID'] ?? ''}'),
+      comptant: json['comptant'] == true,
     );
   }
 }

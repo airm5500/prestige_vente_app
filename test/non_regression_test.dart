@@ -47,6 +47,8 @@ const _horsCI = {
   'test/outils/captures_contraste_540_test.dart': 'génère les images 1 bit avant / après du contraste d\'impression 5.4.0 (CAPTURES=dossier, SOURCE=PNG gris), jamais en CI',
   'test/outils/captures_reedition_540_test.dart': 'génère les captures PNG de la réédition des ventes et du contraste d\'impression 5.4.0 (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_5190_test.dart': 'génère les aperçus PNG / PDF du pointage BL de la 5.19.0 (pastilles, suggestion, motif, Rapport en haut, PDF avec paires et remarques) (CAPTURES=dossier), jamais en CI',
+  'test/outils/captures_5200_test.dart': 'génère les aperçus PNG avant / après de la vente assurance et du panier comptant (API d\'avant la 5.20.0, exécuté sur 5.19.0 et 5.20.0, comparaison pixel par pixel) (CAPTURES=dossier), jamais en CI',
+  'test/outils/captures_5200_pec_test.dart': 'génère les aperçus PNG du panneau « Prise en charge » (5.20.0) et le PDF du commentaire de 200 caractères (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_580_test.dart': 'génère les captures PNG du contrôle d\'une suggestion de réserve par pointage de la 5.8.0 (pointage, écarts, confirmation dans le bouton, rapport, contrôle sans pointage) (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_152_test.dart': 'génère les captures PNG de Prestige Pointage 1.5.2 (badge jamais imprimé avec la mention, badge imprimé en QR ou en code-barres, serveur plus ancien, badge masqué) (CAPTURES=dossier), jamais en CI',
   'test/outils/captures_150_test.dart': 'génère les captures PNG de Prestige Pointage 1.5.0 (téléphone en attente, retiré, autorisé, mes demandes, nouvelle demande, calendrier) (CAPTURES=dossier), jamais en CI',
