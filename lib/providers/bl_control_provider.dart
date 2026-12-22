@@ -183,17 +183,18 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
   /// 5.10.0 (demande 81) : relit les quantités vendue et entrée de toutes les lignes, ou de la seule [detailId] (ligne
   /// traitée). [comparaison] : paramètre « Comparaison » du contrôle des BL ('theorique' | 'machine'), qui fixe le départ
   /// de la période. Rien si le serveur n'annonce pas la route, hors ligne, ou en cas d'échec (indicateurs inchangés).
-  Future<void> chargerMouvements({required String comparaison, String? detailId}) async {
+  /// 5.18.0 : renvoie true si la lecture a réussi (false : rien lu, indicateurs inchangés).
+  Future<bool> chargerMouvements({required String comparaison, String? detailId}) async {
     final bl = _selectedBonLivraison;
     if (!ControleBlServeur.instance.mouvementsPointage && _mouvements.isNotEmpty) {
       // Route devenue absente (404) : les indicateurs déjà lus sont retirés.
       _mouvements.clear();
       notifyListeners();
     }
-    if (bl == null || _items.isEmpty || HorsLigne.instance.offline || !ControleBlServeur.instance.mouvementsPointage) return;
+    if (bl == null || _items.isEmpty || HorsLigne.instance.offline || !ControleBlServeur.instance.mouvementsPointage) return false;
     lecturesMouvements++;
     final m = await _apiService.getMouvementsPointageBl(bl.id, comparaison: comparaison, lignesLuesLe: _lignesLuesLe, detailId: detailId);
-    if (m == null || _selectedBonLivraison?.id != bl.id) return;
+    if (m == null || _selectedBonLivraison?.id != bl.id) return false;
     if (detailId == null) {
       _mouvements
         ..clear()
@@ -204,6 +205,25 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
       _mouvements.remove(detailId);
     }
     notifyListeners();
+    return true;
+  }
+
+  /// 5.18.0 — Avant l'édition du PDF du pointage BL : relit les quantités vendue et entrée de TOUTES les lignes (même
+  /// référence que l'écran : [comparaison]), pour imprimer des valeurs à jour. Ne bloque jamais l'édition :
+  ///  - serveur sans la capacité, ou route devenue absente (404 / 405 / 501) : [MouvementsRapport.aucun] (PDF d'avant) ;
+  ///  - lecture impossible (hors ligne, réseau, réponse illisible, erreur) : [MouvementsRapport.lectureImpossible]
+  ///    (PDF sans les colonnes, mention « Quantités vendues/entrées indisponibles ») ;
+  ///  - lecture réussie : [MouvementsRapport.lus] avec les quantités relues (indicateurs de l'écran mis à jour aussi).
+  Future<MouvementsRapport> mouvementsPourRapport({required String comparaison}) async {
+    if (!ControleBlServeur.instance.mouvementsPointage || _selectedBonLivraison == null || _items.isEmpty) return MouvementsRapport.aucun;
+    bool lu;
+    try {
+      lu = await chargerMouvements(comparaison: comparaison);
+    } catch (_) {
+      lu = false;
+    }
+    if (!ControleBlServeur.instance.mouvementsPointage) return MouvementsRapport.aucun;
+    return lu ? MouvementsRapport.lus(_mouvements) : MouvementsRapport.lectureImpossible;
   }
 
   @override

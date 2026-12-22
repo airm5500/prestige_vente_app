@@ -229,12 +229,15 @@ class PdfStyle {
 
   /// Tableau du rapport : en-tête gris clair texte noir gras (répété sur chaque page), filets fins, lignes alternées
   /// très légères, nombres alignés à droite ([numeriques]), lignes de [enGras] en gras (écarts).
+  /// 5.18.0 : [espaceH] = marge intérieure gauche / droite des cellules (5 pt ; 4 pt pour le pointage BL avec les
+  /// colonnes « Vendu » / « Entré », qui tient ainsi en portrait quand il y tenait avant).
   static pw.Table tableau({
     required List<String> entetes,
     required Map<int, pw.TableColumnWidth> largeurs,
     required Set<int> numeriques,
     required List<List<String>> lignes,
     Set<int> enGras = const {},
+    double espaceH = 5,
   }) {
     final alignements = {for (var c = 0; c < entetes.length; c++) c: numeriques.contains(c) ? pw.Alignment.centerRight : pw.Alignment.centerLeft};
     final normal = style();
@@ -253,8 +256,8 @@ class PdfStyle {
       headerAlignments: alignements,
       cellAlignments: alignements,
       cellAlignment: pw.Alignment.centerLeft,
-      headerPadding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 5),
-      cellPadding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 5),
+      headerPadding: pw.EdgeInsets.symmetric(vertical: 4, horizontal: espaceH),
+      cellPadding: pw.EdgeInsets.symmetric(vertical: 3, horizontal: espaceH),
       cellStyle: normal,
       oddRowDecoration: const pw.BoxDecoration(color: fondAlterne),
       // rowNum compte la ligne d'en-tête : la 1re ligne de données vaut 1.

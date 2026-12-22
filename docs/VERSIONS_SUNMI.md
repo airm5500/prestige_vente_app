@@ -74,7 +74,14 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.17.0+71** (`pubspec.yaml`) : Pointage BL ouvert sur un seul terminal
+Version en préparation (pas encore publiée) : **5.18.0+72** (`pubspec.yaml`) : quantités vendue et entrée dans le PDF
+du rapport de pointage BL (colonnes « Vendu » / « Entré » après « Écart », « -5 » / « +3 » en noir comme à l'écran,
+même référence que l'écran, relues avant l'édition ; seulement si le serveur a la route et qu'une ligne a un
+mouvement, sinon PDF inchangé ; lecture impossible : mention « Quantités vendues/entrées indisponibles ») (voir
+`docs/NOTE_VERSION_5.18.0.md`). Aucune permission ni bibliothèque ajoutée, aucune demande serveur. Prestige Pointage
+reste 1.5.3+13.
+
+Avant : **5.17.0+71** (`pubspec.yaml`) : Pointage BL ouvert sur un seul terminal
 à la fois (refus « Ce BL est déjà ouvert par X sur l'appareil Y depuis HH:MM. » avec Réessayer / Retour, signal toutes
 les 20 s, lecture seule si un autre terminal plus ancien apparaît ; vérification impossible : pointage comme avant,
 avis discret) avec les routes de présence existantes du serveur, et demande 88 au serveur (voir

@@ -378,6 +378,9 @@
     "test/presence_bl_5170_test.dart": "unitaires",
     "test/presence_bl_5170_ecrans_test.dart": "ecrans",
     "test/presence_bl_5170_integration_test.dart": "integration",
-    "test/garde_5170_test.dart": "non_regression"
+    "test/garde_5170_test.dart": "non_regression",
+    "test/pdf_mouvements_5180_test.dart": "unitaires",
+    "test/mouvements_pdf_5180_ecrans_test.dart": "ecrans",
+    "test/garde_5180_test.dart": "non_regression"
   }
 }
