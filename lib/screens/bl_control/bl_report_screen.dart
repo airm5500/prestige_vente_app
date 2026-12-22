@@ -1,5 +1,8 @@
 // lib/screens/bl_control/bl_report_screen.dart
 // Rapport du pointage d'un BL : contrôlés / écarts, impression de la liste affichée (présentations A, B, C).
+// 5.18.0 : avant l'édition du PDF, les quantités vendue et entrée (demande 81) sont relues pour toutes les lignes
+// (BlControlProvider.mouvementsPourRapport) ; un échec ne bloque jamais l'édition (PDF sans ces colonnes, mention
+// « Quantités vendues/entrées indisponibles »).
 import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
 import 'package:prestige_vente_app/providers/bl_control_provider.dart';
@@ -16,11 +19,15 @@ class BlReportScreen extends StatefulWidget {
   /// Présentation (A, B, C) ; celle de l'appareil si non précisée.
   final ListPresentation? presentation;
 
+  /// Service PDF (tests : impression remplacée) ; par défaut PdfService() comme avant.
+  final PdfService? pdfService;
+
   const BlReportScreen({
     super.key,
     this.filteredItems,
     this.filterName = "Tous",
     this.presentation,
+    this.pdfService,
   });
 
   @override
@@ -102,7 +109,9 @@ class _BlReportScreenState extends State<BlReportScreen> with PresentationAware 
 
       if (bl != null) {
         final session = infosSessionPdf(context); // 5.14.0 : officine et utilisateur dans l'en-tête du rapport
-        await PdfService().generateAndPrintBlReport(
+        // 5.18.0 : quantités vendue / entrée à jour (même référence que l'écran) ; jamais bloquant.
+        final mouvements = await provider.mouvementsPourRapport(comparaison: settings.blStockComparisonMode);
+        await (widget.pdfService ?? PdfService()).generateAndPrintBlReport(
           bl: bl,
           items: itemsToPrint,
           checkedQuantities: provider.checkedQuantities,
@@ -110,6 +119,7 @@ class _BlReportScreenState extends State<BlReportScreen> with PresentationAware 
           comparisonMode: settings.blStockComparisonMode, // Nouveau paramètre
           officine: session.officine,
           utilisateur: session.utilisateur,
+          mouvements: mouvements,
         );
       }
     } catch (e) {

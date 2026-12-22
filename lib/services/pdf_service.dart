@@ -18,6 +18,14 @@
 // 5.15.1 — Un intertitre (partie ou emplacement) n'est plus jamais laissé seul en bas de page : il fait bloc avec la
 // ligne de titres du tableau et ses premières lignes (PdfStyle.blocTableau / BlocTableauPdf). Rapport des périmés :
 // un seul tableau sous la synthèse, sans intertitre, non concerné.
+//
+// 5.18.0 — Pointage BL (demande 81, quantités déjà affichées à l'écran depuis 5.10.0) : colonnes « Vendu » et « Entré »
+// après « Écart », mêmes valeurs et même référence que l'écran (stock théorique : depuis la création de la ligne ;
+// stock machine : depuis la lecture du stock), relues juste avant l'édition (BlControlProvider.mouvementsPourRapport).
+// Rendu signé comme à l'écran (« -5 » vendu, « +3 » entré), en noir, cellule vide si 0 ou inconnu. Colonnes posées
+// seulement si le serveur a la capacité ET qu'au moins une ligne imprimée a un mouvement ; sinon PDF identique à la
+// 5.17.0 (lecture impossible : mention discrète « Quantités vendues/entrées indisponibles »). Avec les colonnes, les
+// colonnes de nombres sont resserrées (en-têtes entiers, marge 4 pt) : un rapport en portrait le reste.
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
@@ -33,6 +41,7 @@ import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
 import 'package:prestige_vente_app/api/models/reception_model.dart';
 import 'package:prestige_vente_app/api/models/perime_models.dart';
 import 'package:prestige_vente_app/providers/auth_provider.dart';
+import 'package:prestige_vente_app/reception/mouvements_pointage.dart' show MouvementsLigne, MouvementsRapport, TextesMouvements;
 import 'package:prestige_vente_app/services/pdf_style.dart';
 
 /// Impression / partage d'un PDF déjà construit (par défaut : Printing.layoutPdf, comme avant).
@@ -82,6 +91,8 @@ Map<PartieRapport, List<T>> partiesRapport<T>(List<T> lignes, LignePointee Funct
 /// 5.15.0 — Lignes dans l'ordre d'impression : écarts, puis conformes, puis non contrôlées (ordre reçu dans chacune).
 List<T> ordreRapport<T extends LignePointee>(List<T> lignes) => partiesRapport<T>(lignes, (l) => l).values.expand((l) => l).toList();
 
+final NumberFormat _nombreFr = NumberFormat.decimalPattern('fr_FR');
+
 /// Une ligne du rapport de pointage BL (valeurs déjà calculées, comme avant 5.14.0).
 class LigneRapportBl extends LignePointee {
   final String cip;
@@ -92,6 +103,8 @@ class LigneRapportBl extends LignePointee {
   final int machine;
   final int? compte; // null : non contrôlée
   final int? ecart; // compté - stock de référence ; null : non contrôlée
+  /// 5.18.0 : quantités vendue et entrée depuis la référence du stock comparé ; null : inconnues.
+  final MouvementsLigne? mouvement;
   const LigneRapportBl({
     required this.cip,
     required this.designation,
@@ -101,12 +114,22 @@ class LigneRapportBl extends LignePointee {
     required this.machine,
     required this.compte,
     required this.ecart,
+    this.mouvement,
   });
 
   @override
   bool get controlee => compte != null;
   @override
   bool get enEcart => (ecart ?? 0) != 0;
+
+  /// 5.18.0 : la ligne a une quantité vendue ou entrée non nulle.
+  bool get aMouvement => !(mouvement?.vide ?? true);
+
+  /// 5.18.0 : cellule « Vendu » : « -5 », vide si 0 ou inconnu.
+  String get celluleVendu => (mouvement?.vendu ?? 0) > 0 ? '-${_nombreFr.format(mouvement!.vendu)}' : '';
+
+  /// 5.18.0 : cellule « Entré » : « +3 », vide si 0 ou inconnu.
+  String get celluleEntre => (mouvement?.entre ?? 0) > 0 ? '+${_nombreFr.format(mouvement!.entre)}' : '';
 }
 
 /// Une ligne du rapport de contrôle de réception.
@@ -191,6 +214,21 @@ class PdfService {
   static const double _largeurZone = 72;
   static const double _largeurNombre = 50;
 
+  /// 5.18.0 — Largeurs des colonnes de nombres du pointage BL avec « Vendu » / « Entré » (marge intérieure 4 pt) :
+  /// chaque en-tête tient entier sur une ligne (vérifié par les tests avec la police réelle) et la désignation garde
+  /// au moins PdfStyle.largeurMiniDesignation en portrait sans colonne Zone (CIP 70 + nombres 260 = 330 pt fixes,
+  /// désignation 201 pt sur 531 pt utiles), comme avant l'ajout des colonnes (320 pt fixes).
+  static const Map<String, double> largeursMouvements = {
+    'Avant': 34,
+    'Entrée': 37,
+    'Machine': 45,
+    'Compté': 43,
+    'Écart': 32,
+    'Vendu': 37,
+    'Entré': 32,
+  };
+  static const double espaceMouvements = 4;
+
   String _n(int v) => _nombre.format(v);
 
   static String _lignes(int n) => '$n ligne${n > 1 ? 's' : ''}';
@@ -245,7 +283,9 @@ class PdfService {
   // ===========================================================================
 
   /// Lignes du rapport BL, dans l'ordre reçu (calculs identiques à ceux d'avant 5.14.0).
-  static List<LigneRapportBl> lignesRapportBl(List<BonLivraisonItem> items, Map<String, int> checkedQuantities, String comparisonMode) {
+  /// 5.18.0 : [mouvements] (ligne → quantités vendue et entrée) recopiés dans chaque ligne ; null : inconnus.
+  static List<LigneRapportBl> lignesRapportBl(List<BonLivraisonItem> items, Map<String, int> checkedQuantities, String comparisonMode,
+      {Map<String, MouvementsLigne>? mouvements}) {
     return [
       for (final item in items)
         () {
@@ -261,6 +301,7 @@ class PdfService {
             machine: item.stockFinal,
             compte: controlee ? checkedQty : null,
             ecart: controlee ? checkedQty - refStock : null,
+            mouvement: mouvements?[item.id],
           );
         }(),
     ];
@@ -269,6 +310,7 @@ class PdfService {
   static String nomFichierBl(BonLivraison bl, DateTime edition) => PdfStyle.nomFichier('Pointage_BL', edition, reference: bl.ref);
 
   /// Construit le PDF du rapport de pointage BL (sans l'imprimer).
+  /// 5.18.0 : [mouvements] : quantités vendue et entrée relues avant l'édition (par défaut : aucune, PDF d'avant).
   Future<Uint8List> construireRapportBl({
     required BonLivraison bl,
     required List<BonLivraisonItem> items,
@@ -279,12 +321,15 @@ class PdfService {
     String utilisateur = '',
     DateTime? edition,
     bool compress = true,
+    MouvementsRapport mouvements = MouvementsRapport.aucun,
   }) {
     final quand = edition ?? DateTime.now();
     final bool isGroupedMode = filterTitle.contains("Tous (Groupés)");
     final bool isSpecificLocation = filterTitle.contains("Emplacement");
     final bool hideLocationColumn = isGroupedMode || isSpecificLocation;
-    final toutes = lignesRapportBl(items, checkedQuantities, comparisonMode);
+    final toutes = lignesRapportBl(items, checkedQuantities, comparisonMode, mouvements: mouvements.lignes);
+    // 5.18.0 : colonnes « Vendu » / « Entré » seulement si au moins une ligne imprimée a un mouvement non nul.
+    final avecMouvements = mouvements.lignes != null && toutes.any((l) => l.aMouvement);
     final synthese = SyntheseRapport.de(toutes.map((l) => (controlee: l.controlee, ecart: l.ecart)));
     final modeStr = comparisonMode == 'machine' ? "Machine (stock actuel)" : "Théorique (avant + entrée)";
     final rappel = 'Rapport de pointage BL · BL n° ${bl.ref}';
@@ -300,15 +345,20 @@ class PdfService {
     } else {
       ordreEcran = items;
     }
-    final lignesEcran = lignesRapportBl(ordreEcran, checkedQuantities, comparisonMode);
+    final lignesEcran = lignesRapportBl(ordreEcran, checkedQuantities, comparisonMode, mouvements: mouvements.lignes);
     // 5.15.0 : en mode groupé, la partie « Écarts » montre la colonne Zone.
     final zoneVisible = !hideLocationColumn || (isGroupedMode && toutes.any((l) => l.partie == PartieRapport.ecarts));
 
-    final fixes = _largeurCip + (zoneVisible ? _largeurZone : 0) + 5 * _largeurNombre;
+    final fixes = _largeurCip +
+        (zoneVisible ? _largeurZone : 0) +
+        (avecMouvements ? largeursMouvements.values.fold(0.0, (s, l) => s + l) : 5 * _largeurNombre);
     final doc = pw.Document(compress: compress, title: 'Rapport de pointage BL ${bl.ref}');
 
     pw.Table table(List<LigneRapportBl> lignes, {required bool sansZone}) {
-      final entetes = ['CIP', 'Désignation', if (!sansZone) 'Zone', 'Avant', 'Entrée', 'Machine', 'Compté', 'Écart'];
+      final entetes = [
+        'CIP', 'Désignation', if (!sansZone) 'Zone', 'Avant', 'Entrée', 'Machine', 'Compté', 'Écart',
+        if (avecMouvements) ...['Vendu', 'Entré'],
+      ];
       final premierNombre = sansZone ? 2 : 3;
       return PdfStyle.tableau(
         entetes: entetes,
@@ -316,10 +366,12 @@ class PdfService {
           0: const pw.FixedColumnWidth(_largeurCip),
           1: const pw.FlexColumnWidth(1),
           if (!sansZone) 2: const pw.FixedColumnWidth(_largeurZone),
-          for (var c = premierNombre; c < entetes.length; c++) c: const pw.FixedColumnWidth(_largeurNombre),
+          for (var c = premierNombre; c < entetes.length; c++)
+            c: pw.FixedColumnWidth(avecMouvements ? largeursMouvements[entetes[c]]! : _largeurNombre),
         },
         numeriques: {for (var c = premierNombre; c < entetes.length; c++) c},
         enGras: {for (var i = 0; i < lignes.length; i++) if (lignes[i].enEcart) i},
+        espaceH: avecMouvements ? espaceMouvements : 5,
         lignes: [
           for (final l in lignes)
             [
@@ -331,6 +383,7 @@ class PdfService {
               _n(l.machine),
               l.compte == null ? '-' : _n(l.compte!),
               l.ecart == null ? '-' : PdfStyle.signe(l.ecart!),
+              if (avecMouvements) ...[l.celluleVendu, l.celluleEntre],
             ],
         ],
       );
@@ -375,6 +428,12 @@ class PdfService {
             PdfStyle.legende('Écart = compté - stock ${comparisonMode == 'machine' ? 'machine' : 'théorique (avant + entrée)'} : '
                 '« + » en plus, « - » en moins ; lignes en écart en gras ; « - » dans Compté : ligne non contrôlée.'),
             PdfStyle.legende(isGroupedMode ? _legendeOrdreGroupe : _legendeOrdre),
+            // 5.18.0 : référence des quantités vendue / entrée (celle de l'écran), ou lecture impossible.
+            if (avecMouvements)
+              PdfStyle.legende('${TextesMouvements.referencePdf(comparisonMode)} : « -5 » = 5 vendus, « +3 » = 3 entrés ; '
+                  'vide : aucun mouvement.')
+            else if (mouvements.indisponibles)
+              PdfStyle.legende('${TextesMouvements.indisponiblesPdf}.'),
             pw.SizedBox(height: 4),
           ];
 
@@ -399,6 +458,7 @@ class PdfService {
     required String comparisonMode,
     String officine = '',
     String utilisateur = '',
+    MouvementsRapport mouvements = MouvementsRapport.aucun,
   }) async {
     final edition = DateTime.now();
     final octets = await construireRapportBl(
@@ -410,6 +470,7 @@ class PdfService {
       officine: officine,
       utilisateur: utilisateur,
       edition: edition,
+      mouvements: mouvements,
     );
     await _impression(octets, nomFichierBl(bl, edition));
   }

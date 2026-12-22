@@ -99,6 +99,15 @@ class TextesMouvements {
   /// Entrée : vert, signe plus (« +3 »).
   static String entre(int n) => '+$n';
 
+  /// 5.18.0 — Rapport PDF : mention quand la relecture avant l'édition a échoué.
+  static const String indisponiblesPdf = 'Quantités vendues/entrées indisponibles';
+
+  /// 5.18.0 — Rapport PDF : référence des quantités vendue et entrée, la même que celle de l'écran
+  /// ([comparaison] : 'theorique' | 'machine', voir [referenceMouvements]).
+  static String referencePdf(String comparaison) => referenceMouvements(comparaison) == 'MACHINE'
+      ? 'Vendu / Entré : depuis la lecture du stock (stock machine)'
+      : 'Vendu / Entré : depuis la création de la ligne (stock théorique)';
+
   static const Color couleurVendu = Color(0xFFB91C1C);
   static const Color couleurEntre = Color(0xFF0B6B45);
 
@@ -107,6 +116,25 @@ class TextesMouvements {
         if (m.vendu > 0) '${m.vendu} vendu${m.vendu > 1 ? 's' : ''}',
         if (m.entre > 0) '${m.entre} entré${m.entre > 1 ? 's' : ''}',
       ].join(', ');
+}
+
+/// 5.18.0 — Quantités vendue et entrée remises au rapport PDF du pointage BL, relues juste avant l'édition.
+///  - [lignes] non null : lecture réussie (ligne → mouvements) ; colonnes « Vendu » / « Entré » si au moins une ligne
+///    imprimée a un mouvement non nul, sinon PDF identique à celui d'avant 5.18.0 ;
+///  - [indisponibles] : le serveur annonce la route mais la lecture a échoué (réseau, hors ligne, réponse illisible) :
+///    PDF sans les colonnes, avec la mention discrète [TextesMouvements.indisponiblesPdf] ;
+///  - [aucun] : serveur sans la capacité (ou route absente) : PDF identique à celui d'avant 5.18.0.
+class MouvementsRapport {
+  final Map<String, MouvementsLigne>? lignes;
+  final bool indisponibles;
+  const MouvementsRapport._(this.lignes, this.indisponibles);
+
+  static const MouvementsRapport aucun = MouvementsRapport._(null, false);
+  static const MouvementsRapport lectureImpossible = MouvementsRapport._(null, true);
+  factory MouvementsRapport.lus(Map<String, MouvementsLigne> lignes) => MouvementsRapport._(Map.unmodifiable(lignes), false);
+
+  @override
+  String toString() => indisponibles ? 'MouvementsRapport(indisponibles)' : 'MouvementsRapport(${lignes?.length ?? '-'} lignes)';
 }
 
 /// « -5 » rouge et « +3 » vert, l'un sous l'autre, à côté de la saisie ; rien si aucun mouvement ou si le serveur ne
