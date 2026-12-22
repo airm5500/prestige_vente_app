@@ -110,6 +110,16 @@ Future<(_ApiBl, BlControlProvider)> _ouvrirBl(WidgetTester t, {_ApiBl? api}) asy
 String _texte(WidgetTester t, String cle) => t.widget<Text>(find.byKey(ValueKey(cle))).data!;
 Color? _couleur(WidgetTester t, String cle) => t.widget<Text>(find.byKey(ValueKey(cle))).style?.color;
 
+/// 5.19.0 : fait défiler la liste du pointage jusqu'au widget de clé [cle].
+Future<void> _voir(WidgetTester t, String cle, {bool versLeHaut = false}) async {
+  await t.dragUntilVisible(find.byKey(ValueKey(cle)), find.byType(ListView).first, Offset(0, versLeHaut ? 120 : -120));
+  await t.pumpAndSettle();
+}
+
+/// 5.19.0 : fond de la pastille qui porte le texte [cle].
+Color? _fond(WidgetTester t, String cle) =>
+    (t.widget<Container>(find.ancestor(of: find.byKey(ValueKey(cle)), matching: find.byType(Container)).first).decoration as BoxDecoration?)?.color;
+
 void main() {
   setUpAll(() => initializeDateFormatting('fr_FR'));
   setUp(() {
@@ -120,28 +130,34 @@ void main() {
 
   group('pointage BL', () {
     for (final texte in [1.0, 1.3]) {
-      testWidgets('-5 rouge et +3 vert à côté de la quantité ; rien pour un mouvement nul (texte × $texte)', (t) async {
+      testWidgets('5.19.0 : pastilles « Vendu 5 » rouge et « Entré 3 » verte sous la quantité ; rien pour un mouvement nul (texte × $texte)', (t) async {
         _taille(t, texte: texte);
         ControleBlServeur.instance.fixer(centralise: false, mouvements: true);
         final (api, _) = await _ouvrirBl(t);
         expect(api.appels, hasLength(1));
         expect(api.appels.single.comparaison, 'theorique');
         expect(api.appels.single.detail, isNull, reason: 'toutes les lignes à l\'ouverture');
-        expect(_texte(t, 'mvt-vendu-d1'), '-5');
-        expect(_couleur(t, 'mvt-vendu-d1'), TextesMouvements.couleurVendu);
-        expect(_texte(t, 'mvt-entre-d1'), '+3');
-        expect(_couleur(t, 'mvt-entre-d1'), TextesMouvements.couleurEntre);
+        expect(_texte(t, 'mvt-vendu-d1'), 'Vendu 5');
+        // 5.19.0 : pastilles (texte blanc sur fond rouge / vert foncé) au lieu de « -5 » rouge / « +3 » vert.
+        expect(_couleur(t, 'mvt-vendu-d1'), TextesMouvements.couleurTexteBadge);
+        expect(_fond(t, 'mvt-vendu-d1'), TextesMouvements.couleurVendu);
+        expect(_texte(t, 'mvt-entre-d1'), 'Entré 3');
+        expect(_couleur(t, 'mvt-entre-d1'), TextesMouvements.couleurTexteBadge);
+        expect(_fond(t, 'mvt-entre-d1'), TextesMouvements.couleurEntre);
         expect(find.byKey(const ValueKey('mvt-d2')), findsNothing, reason: 'aucun mouvement : rien');
-        if (texte == 1.0) {
-          // Texte agrandi : la 3e ligne est sous le pli (liste construite à la demande).
-          expect(_texte(t, 'mvt-vendu-d3'), '-2');
-          expect(find.byKey(const ValueKey('mvt-entre-d3')), findsNothing, reason: 'entrée nulle : seul le vendu');
-        }
-        // Indicateur à côté du champ « Qté », sur la même ligne, sans débordement.
+        // 5.19.0 : pastille juste sous le champ « Qté », alignée sur lui à droite, sans débordement.
         final champ = t.getRect(find.ancestor(of: find.text('Qté'), matching: find.byType(TextField)).first);
         final ind = t.getRect(find.byKey(const ValueKey('mvt-vendu-d1')));
-        expect(ind.right, lessThanOrEqualTo(champ.left + 1));
-        expect(ind.center.dy, inInclusiveRange(champ.top - 20, champ.bottom + 20));
+        expect(ind.top, greaterThanOrEqualTo(champ.bottom - 1));
+        expect(ind.top, lessThanOrEqualTo(champ.bottom + 60), reason: 'juste sous la ligne (texte × 1,3 : ligne plus haute que le champ)');
+        final groupe = t.getRect(find.byKey(const ValueKey('mvt-d1')));
+        expect(groupe.right, inInclusiveRange(champ.right - 1, champ.right + 1), reason: 'pastilles alignées à droite sur le champ');
+        expect(ind.right, lessThanOrEqualTo(champ.right));
+        expect(t.takeException(), isNull);
+        // 3e ligne sous le pli (liste construite à la demande ; pastilles : lignes plus hautes depuis 5.19.0).
+        await _voir(t, 'mvt-vendu-d3');
+        expect(_texte(t, 'mvt-vendu-d3'), 'Vendu 2');
+        expect(find.byKey(const ValueKey('mvt-entre-d3')), findsNothing, reason: 'entrée nulle : seul le vendu');
         expect(t.takeException(), isNull);
       });
     }
@@ -157,14 +173,18 @@ void main() {
       await t.pumpAndSettle();
       expect(api.posts, [('d2', 4)]);
       expect(api.appels.last.detail, 'd2');
-      expect(_texte(t, 'mvt-entre-d2'), '+4', reason: 'ligne traitée : mouvement apparu');
-      expect(_texte(t, 'mvt-vendu-d1'), '-5', reason: 'autre ligne : pas relue');
-      expect(_texte(t, 'mvt-vendu-d3'), '-2');
+      await _voir(t, 'mvt-entre-d2', versLeHaut: true);
+      expect(_texte(t, 'mvt-entre-d2'), 'Entré 4', reason: 'ligne traitée : mouvement apparu');
+      await _voir(t, 'mvt-vendu-d1', versLeHaut: true);
+      expect(_texte(t, 'mvt-vendu-d1'), 'Vendu 5', reason: 'autre ligne : pas relue');
+      await _voir(t, 'mvt-vendu-d3');
+      expect(_texte(t, 'mvt-vendu-d3'), 'Vendu 2');
       // Relecture complète (réouverture) : toutes les lignes à jour ; mouvement redevenu nul : effacé.
       api.mouvements = {'d1': const MouvementsLigne(vendu: 6, entre: 3), 'd2': const MouvementsLigne()};
       await provider.chargerMouvements(comparaison: 'theorique');
       await t.pumpAndSettle();
-      expect(_texte(t, 'mvt-vendu-d1'), '-6');
+      await _voir(t, 'mvt-vendu-d1', versLeHaut: true);
+      expect(_texte(t, 'mvt-vendu-d1'), 'Vendu 6');
       expect(find.byKey(const ValueKey('mvt-d2')), findsNothing);
       expect(find.byKey(const ValueKey('mvt-d3')), findsNothing);
     });
@@ -178,7 +198,7 @@ void main() {
       expect(api.appels.single.comparaison, 'machine');
       expect(api.appels.single.lues, isNotNull);
       expect(api.appels.single.lues!.isBefore(avant), isFalse, reason: 'heure de la lecture des lignes (stock machine relu)');
-      expect(_texte(t, 'mvt-vendu-d1'), '-5');
+      expect(_texte(t, 'mvt-vendu-d1'), 'Vendu 5');
     });
 
     testWidgets('paramètre imposé par le serveur (contrôle centralisé) : il s\'applique, celui du terminal est ignoré', (t) async {
@@ -194,8 +214,10 @@ void main() {
       ControleBlServeur.instance.fixer(centralise: false, mouvements: true);
       final (api, _) = await _ouvrirBl(t);
       // GAMMA : théorique 0 + 4 = 4 ; 30 s'écarte de plus de 20 → confirmation, comme en 5.9.0.
+      await t.dragUntilVisible(find.text('GAMMA FICTIF GEL'), find.byType(ListView).first, const Offset(0, -120));
+      await t.pumpAndSettle();
       final champs = find.ancestor(of: find.text('Qté'), matching: find.byType(TextField));
-      await t.enterText(champs.at(2), '30');
+      await t.enterText(champs.last, '30');
       await t.testTextInput.receiveAction(TextInputAction.next);
       await t.pumpAndSettle();
       expect(find.text('Quantité inhabituelle'), findsOneWidget);
@@ -210,6 +232,7 @@ void main() {
       expect(api.appels, isEmpty);
       expect(find.byKey(const ValueKey('mvt-vendu-d1')), findsNothing);
       expect(find.textContaining('+3'), findsNothing);
+      expect(find.textContaining('Entré 3'), findsNothing);
     });
 
     testWidgets('route absente ou serveur qui ne répond pas : rien affiché', (t) async {

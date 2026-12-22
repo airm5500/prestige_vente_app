@@ -61,6 +61,7 @@ import 'package:prestige_vente_app/ui/taille_ecran.dart';
 import 'package:prestige_vente_app/version_app.dart';
 import 'package:prestige_vente_app/connexion/changement_utilisateur.dart';
 import 'package:prestige_vente_app/messagerie/messagerie_scope.dart';
+import 'package:prestige_vente_app/reception/explications_ecarts.dart';
 import 'package:prestige_vente_app/reception/presence_bl.dart';
 
 Future<void> main() async {
@@ -105,6 +106,8 @@ Future<void> main() async {
   activerMessagerie();
   // 5.17.0 : Pointage BL ouvert sur un seul terminal à la fois (présence v1/reception/{blId}/presence).
   activerPresencePointageBl();
+  // 5.19.0 : explications des écarts du pointage BL sur le serveur quand il annonce la demande 89 (sinon : terminal).
+  activerExplicationsEcarts();
   runApp(const MyApp());
 }
 

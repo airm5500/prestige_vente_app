@@ -9,6 +9,9 @@ import 'package:prestige_vente_app/api/models/bon_livraison.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
 import 'package:prestige_vente_app/providers/quantity_sync.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
+import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
+import 'package:prestige_vente_app/reception/ecarts_compenses.dart';
+import 'package:prestige_vente_app/reception/explications_ecarts.dart';
 import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
 
 class BlControlProvider with ChangeNotifier, QuantitySync {
@@ -56,6 +59,95 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
 
   /// Mouvements de la ligne [detailId] ; null : rien à afficher.
   MouvementsLigne? mouvement(String detailId) => _mouvements[detailId];
+
+  /// 5.19.0 : explications des écarts du BL ouvert (ligne → explication), lues par [chargerExplications].
+  final Map<String, ExplicationEcart> _explications = {};
+
+  /// Service des explications (terminal ou serveur, demande 89) ; remplaçable dans les tests.
+  ExplicationsEcarts Function() explicationsEcarts = () => ExplicationsEcarts.instance;
+
+  /// Explication de la ligne [detailId] ; null : aucune.
+  ExplicationEcart? explication(String detailId) => _explications[detailId];
+
+  /// Toutes les explications du BL ouvert (rapport PDF).
+  Map<String, ExplicationEcart> get explications => Map.unmodifiable(_explications);
+
+  /// Serveur et officine de la session (clé du stockage des explications).
+  ContexteExplications get contexteExplications {
+    var serveur = '';
+    try {
+      serveur = _apiService.dio.options.baseUrl;
+    } catch (_) {}
+    var officine = '';
+    try {
+      officine = SynchroOfficine.instance.courante?.id ?? '';
+    } catch (_) {}
+    return (serveur: serveur, officine: officine);
+  }
+
+  /// 5.19.0 : écarts qui se compensent peut-être (règle de lib/reception/ecarts_compenses.dart), sur toutes les lignes
+  /// du BL ouvert, avec la référence [comparaison] de l'écran.
+  List<PaireEcarts> pairesEcarts(String comparaison) =>
+      ecartsCompenses(lignesEcartDuBl(_items, checkedQuantities, comparaison, mouvement: mouvement));
+
+  /// 5.19.0 : lit les explications du BL ouvert (serveur avec la demande 89, sinon terminal). BL clos : effacées.
+  /// Jamais d'exception ; rien n'est journalisé.
+  Future<void> chargerExplications() async {
+    final bl = _selectedBonLivraison;
+    if (bl == null || bl.id.isEmpty) return;
+    final ctx = contexteExplications;
+    Map<String, ExplicationEcart> lues;
+    try {
+      if (blClosPourExplications(statutTraitement: bl.statutTraitement)) {
+        await explicationsEcarts().effacerBl(ctx, bl.id);
+        lues = const {};
+      } else {
+        lues = await explicationsEcarts().charger(ctx, bl.id);
+      }
+    } catch (_) {
+      return;
+    }
+    if (_selectedBonLivraison?.id != bl.id) return;
+    _explications
+      ..clear()
+      ..addAll(lues);
+    notifyListeners();
+  }
+
+  /// 5.19.0 : enregistre (ou remplace) l'explication de l'écart d'une ligne du BL ouvert.
+  Future<ResultatExplication> enregistrerExplication(ExplicationEcart e) async {
+    final bl = _selectedBonLivraison;
+    if (bl == null) return (issue: IssueEnregistrement.refusee, explication: null, message: 'Aucun BL ouvert.');
+    ResultatExplication r;
+    try {
+      r = await explicationsEcarts().enregistrer(contexteExplications, bl.id, e);
+    } catch (_) {
+      return (issue: IssueEnregistrement.refusee, explication: null, message: 'Explication non enregistrée. Réessayez.');
+    }
+    final x = r.explication;
+    if (x != null && _selectedBonLivraison?.id == bl.id) {
+      _explications[x.detailId] = x;
+      notifyListeners();
+    }
+    return r;
+  }
+
+  /// 5.19.0 : supprime l'explication de la ligne [detailId] du BL ouvert.
+  Future<ResultatExplication> supprimerExplication(String detailId) async {
+    final bl = _selectedBonLivraison;
+    if (bl == null) return (issue: IssueEnregistrement.refusee, explication: null, message: 'Aucun BL ouvert.');
+    ResultatExplication r;
+    try {
+      r = await explicationsEcarts().supprimer(contexteExplications, bl.id, detailId, existante: _explications[detailId]);
+    } catch (_) {
+      return (issue: IssueEnregistrement.refusee, explication: null, message: 'Suppression impossible. Réessayez.');
+    }
+    if (r.issue != IssueEnregistrement.refusee && _selectedBonLivraison?.id == bl.id) {
+      _explications.remove(detailId);
+      notifyListeners();
+    }
+    return r;
+  }
 
   bool get isLoading => _isLoading;
 
@@ -154,6 +246,7 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
     _itemsError = null;
     _items = [];
     _mouvements.clear();
+    _explications.clear();
     notifyListeners();
 
     try {

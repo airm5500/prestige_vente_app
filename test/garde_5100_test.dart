@@ -14,8 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 String _lire(String p) => File(p).readAsStringSync();
 
 void main() {
-  test('version 5.10.0+63 puis 5.11.0+64 puis 5.12.0+65 puis 5.13.0+66 puis 5.14.0+67 puis 5.15.0+68 puis 5.15.1+69 puis 5.16.0+70 puis 5.17.0+71 puis 5.18.0+72 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.18.0+72');
+  test('version 5.10.0+63 puis 5.11.0+64 puis 5.12.0+65 puis 5.13.0+66 puis 5.14.0+67 puis 5.15.0+68 puis 5.15.1+69 puis 5.16.0+70 puis 5.17.0+71 puis 5.18.0+72 puis 5.19.0+73 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.19.0+73');
     expect(File('docs/NOTE_VERSION_5.10.0.md').existsSync(), isTrue);
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.10.0+63**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.9.0+62**'));
@@ -27,7 +27,9 @@ void main() {
 
   test('pointage BL : indicateurs à côté de la quantité, relus à l\'ouverture et pour la ligne traitée, capacité requise', () {
     final e = _lire('lib/screens/bl_control/bl_detail_screen.dart');
-    expect(e, contains('IndicateursMouvements(id: item.id, m: ControleBlServeur.instance.mouvementsPointage ? provider.mouvement(item.id) : null),\n      qtyField,'));
+    // 5.19.0 : pastilles « Vendu n » / « Entré n » sous la quantité (même capacité, mêmes valeurs).
+    expect(e, contains('final m = ControleBlServeur.instance.mouvementsPointage ? provider.mouvement(item.id) : null;'));
+    expect(e, contains('BadgesMouvements(id: item.id, m: m)'));
     expect(e, contains('_provider.chargerMouvements(comparaison: _settings.blStockComparisonMode);'));
     expect(e, contains('_provider.chargerMouvements(comparaison: _settings.blStockComparisonMode, detailId: item.id);'));
     expect(RegExp(r'if \(ok\) _ligneTraitee\(item\);').allMatches(e), hasLength(2), reason: 'saisie dans la ligne et saisie rapide après un scan');

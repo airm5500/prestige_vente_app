@@ -12,8 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 String _lire(String p) => File(p).readAsStringSync();
 
 void main() {
-  test('version 5.18.0+72 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.18.0+72');
+  test('version 5.18.0+72 puis 5.19.0+73 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.19.0+73');
     expect(_lire('docs/NOTE_VERSION_5.18.0.md'), startsWith('# Prestige Mobile V3 5.18.0+72'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.18.0+72**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.17.0+71**'));
@@ -42,7 +42,8 @@ void main() {
     // Écran du pointage : relectures de la 5.10.0 inchangées.
     final d = _lire('lib/screens/bl_control/bl_detail_screen.dart');
     expect(d, contains('_provider.chargerMouvements(comparaison: _settings.blStockComparisonMode);'));
-    expect(d, contains('IndicateursMouvements(id: item.id, m: ControleBlServeur.instance.mouvementsPointage ? provider.mouvement(item.id) : null),'));
+    // 5.19.0 : pastilles sous la quantité (mêmes valeurs, même capacité).
+    expect(d, contains('final m = ControleBlServeur.instance.mouvementsPointage ? provider.mouvement(item.id) : null;'));
   });
 
   test('PDF : colonnes conditionnelles, noir et gris, réception et périmés sans les colonnes', () {

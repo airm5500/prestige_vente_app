@@ -17,6 +17,8 @@
 // 5.10.0 (demande 81) : `mouvementsPointageBl: true` dans la même réponse annonce GET v1/commande/bon/{blId}/mouvements
 //   (quantités vendue et entrée affichées à côté de la saisie du pointage, lib/reception/mouvements_pointage.dart) ;
 //   absente : indicateurs masqués, comme avant.
+// 5.19.0 (demande 89) : `explicationsEcarts: true` annonce GET / PUT / DELETE v1/reception/{blId}/explications
+//   (explication des écarts du pointage BL gardée sur le serveur) ; absente : explications gardées sur le terminal.
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
@@ -43,6 +45,11 @@ class ControleBlServeur extends ChangeNotifier {
   bool _centralise = false;
   String _comparaison = 'theorique';
   bool _mouvements = false;
+  bool _explications = false;
+
+  /// 5.19.0 (demande 89) : le serveur garde les explications des écarts du pointage BL (`explicationsEcarts: true`) ;
+  /// sinon elles restent sur le terminal (lib/reception/explications_ecarts.dart).
+  bool get explicationsEcarts => _explications;
 
   /// Diagnostic (tests) : lectures de GET v1/reception/parametres.
   int lectures = 0;
@@ -79,9 +86,10 @@ class ControleBlServeur extends ChangeNotifier {
       final s = r.statusCode ?? 0;
       final j = r.data;
       if (s == 200 && j is Map) {
-        _appliquer(j['controleBlCentralise'] == true, '${j['comparaisonStockBl'] ?? ''}', mouvements: j['mouvementsPointageBl'] == true);
+        _appliquer(j['controleBlCentralise'] == true, '${j['comparaisonStockBl'] ?? ''}',
+            mouvements: j['mouvementsPointageBl'] == true, explications: j['explicationsEcarts'] == true);
       } else if (s == 404 || s == 405 || s == 501) {
-        _appliquer(false, '', mouvements: false);
+        _appliquer(false, '', mouvements: false, explications: false);
       }
     } catch (_) {}
   }
@@ -97,13 +105,15 @@ class ControleBlServeur extends ChangeNotifier {
     return actualiser(dio ?? DioClient.session);
   }
 
-  void _appliquer(bool centralise, String comparaison, {bool? mouvements}) {
+  void _appliquer(bool centralise, String comparaison, {bool? mouvements, bool? explications}) {
     final c = comparaison.trim().toUpperCase() == 'MACHINE' ? 'machine' : 'theorique';
     final m = mouvements ?? _mouvements;
-    if (centralise == _centralise && c == _comparaison && m == _mouvements) return;
+    final x = explications ?? _explications;
+    if (centralise == _centralise && c == _comparaison && m == _mouvements && x == _explications) return;
     _centralise = centralise;
     _comparaison = c;
     _mouvements = m;
+    _explications = x;
     notifyListeners();
   }
 
@@ -114,17 +124,25 @@ class ControleBlServeur extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 5.19.0 : les routes de la demande 89 ont répondu 404 / 405 / 501 : explications gardées sur le terminal jusqu'à la
+  /// prochaine lecture des paramètres.
+  void explicationsAbsentes() {
+    if (!_explications) return;
+    _explications = false;
+    notifyListeners();
+  }
+
   /// Changement de serveur.
   void oublier() {
     _derniere = null;
-    _appliquer(false, '', mouvements: false);
+    _appliquer(false, '', mouvements: false, explications: false);
   }
 
   /// Tests : état fixé sans serveur.
   @visibleForTesting
-  void fixer({required bool centralise, String comparaison = 'THEORIQUE', bool mouvements = false}) {
+  void fixer({required bool centralise, String comparaison = 'THEORIQUE', bool mouvements = false, bool explications = false}) {
     _derniere = DateTime.now();
-    _appliquer(centralise, comparaison, mouvements: mouvements);
+    _appliquer(centralise, comparaison, mouvements: mouvements, explications: explications);
   }
 }
 

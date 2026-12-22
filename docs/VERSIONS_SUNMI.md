@@ -74,7 +74,15 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.18.0+72** (`pubspec.yaml`) : quantités vendue et entrée dans le PDF
+Version en préparation (pas encore publiée) : **5.19.0+73** (`pubspec.yaml`) : Pointage BL, trois demandes du
+pharmacien — pastilles « Vendu n » (rouge) / « Entré n » (verte) sous la quantité comptée ; écarts qui se compensent
+peut-être (« Peut-être confondu avec B (+1) », section du PDF) ; « Expliquer l'écart » (motif, produit confondu,
+commentaire 120 caractères, gardé chiffré sur le terminal en attendant la demande 89 au serveur ; colonne « Motif » et
+« Remarques du pointage » dans le PDF) ; bouton « Rapport » en haut, visible clavier ouvert (voir
+`docs/NOTE_VERSION_5.19.0.md`). Aucune permission ni bibliothèque ajoutée ; demande serveur 89. Prestige Pointage
+reste 1.5.3+13.
+
+Avant : **5.18.0+72** (`pubspec.yaml`) : quantités vendue et entrée dans le PDF
 du rapport de pointage BL (colonnes « Vendu » / « Entré » après « Écart », « -5 » / « +3 » en noir comme à l'écran,
 même référence que l'écran, relues avant l'édition ; seulement si le serveur a la route et qu'une ligne a un
 mouvement, sinon PDF inchangé ; lecture impossible : mention « Quantités vendues/entrées indisponibles ») (voir

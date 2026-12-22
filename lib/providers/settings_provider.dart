@@ -1,8 +1,11 @@
 // lib/providers/settings_provider.dart
 // Mise à jour : Ajout du mode de comparaison de stock pour le contrôle BL
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
+import 'package:prestige_vente_app/reception/explications_ecarts.dart';
 import 'package:dio/dio.dart';
 import 'package:prestige_vente_app/serveur/nom_appareil.dart';
 import 'package:prestige_vente_app/services/identifiants_securises.dart';
@@ -394,6 +397,8 @@ class SettingsProvider with ChangeNotifier {
     DroitsVente.instance.oublierControles();
     // 5.7.0 : réglages du contrôle des BL de l'ancien serveur oubliés (relus à la connexion).
     ControleBlServeur.instance.oublier();
+    // 5.19.0 : explications des écarts du pointage BL gardées sur le terminal pour l'ancien serveur : effacées.
+    unawaited(ExplicationsEcarts.instance.toutEffacer().catchError((_) {}));
 
     _setLoading(false);
     return true;

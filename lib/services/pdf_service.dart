@@ -26,6 +26,18 @@
 // seulement si le serveur a la capacité ET qu'au moins une ligne imprimée a un mouvement ; sinon PDF identique à la
 // 5.17.0 (lecture impossible : mention discrète « Quantités vendues/entrées indisponibles »). Avec les colonnes, les
 // colonnes de nombres sont resserrées (en-têtes entiers, marge 4 pt) : un rapport en portrait le reste.
+//
+// 5.19.0 — Pointage BL (demandes du pharmacien du 22/12) :
+//  - section « Écarts qui se compensent peut-être » juste après la partie « Écarts » : paires de lignes d'écarts de
+//    même valeur et de sens opposé (règle de lib/reception/ecarts_compenses.dart, sur toutes les lignes du BL), au
+//    moins une des deux imprimée ; « A -1 <-> B +1 · même produit, autre dosage » ; pistes « à vérifier », aucune
+//    correction ; absente s'il n'y a aucune paire ;
+//  - explications des écarts saisies au pointage (lib/reception/explications_ecarts.dart) : colonne « Motif » courte
+//    (seulement si au moins une ligne imprimée en écart est expliquée) et section « Remarques du pointage » à la fin
+//    (produit, motif, produit confondu, commentaire, auteur, heure).
+// Même mise en page qu'avant : noir et gris, intertitre jamais seul en bas de page (PdfStyle.blocTableau) ; sans paire
+// ni explication, PDF identique à celui de la 5.18.0. La colonne « Motif » élargit le tableau : la règle de la
+// 5.14.0 (désignation d'au moins 200 pt, sinon paysage) s'applique comme pour les autres colonnes.
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
@@ -41,6 +53,8 @@ import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
 import 'package:prestige_vente_app/api/models/reception_model.dart';
 import 'package:prestige_vente_app/api/models/perime_models.dart';
 import 'package:prestige_vente_app/providers/auth_provider.dart';
+import 'package:prestige_vente_app/reception/ecarts_compenses.dart';
+import 'package:prestige_vente_app/reception/explications_ecarts.dart';
 import 'package:prestige_vente_app/reception/mouvements_pointage.dart' show MouvementsLigne, MouvementsRapport, TextesMouvements;
 import 'package:prestige_vente_app/services/pdf_style.dart';
 
@@ -105,7 +119,11 @@ class LigneRapportBl extends LignePointee {
   final int? ecart; // compté - stock de référence ; null : non contrôlée
   /// 5.18.0 : quantités vendue et entrée depuis la référence du stock comparé ; null : inconnues.
   final MouvementsLigne? mouvement;
+
+  /// 5.19.0 : identifiant de la ligne du BL (explications, paires) ; vide si inconnu.
+  final String id;
   const LigneRapportBl({
+    this.id = '',
     required this.cip,
     required this.designation,
     required this.zone,
@@ -245,6 +263,7 @@ class PdfService {
     required bool groupe,
     required bool sansZone,
     required pw.Table Function(List<L> lignes, {required bool sansZone}) table,
+    List<pw.Widget> apresEcarts = const [],
   }) {
     final widgets = <pw.Widget>[];
     for (final MapEntry(key: partie, value: part) in partiesRapport<(String, L)>(lignes, (e) => e.$2).entries) {
@@ -254,6 +273,8 @@ class PdfService {
       if (!groupe || enTete) {
         widgets.add(PdfStyle.blocTableau(
             intertitres: [intertitre], tableau: table([for (final e in part) e.$2], sansZone: groupe ? false : sansZone)));
+        // 5.19.0 : sections posées juste après les écarts (pointage BL : écarts qui se compensent peut-être).
+        if (partie == PartieRapport.ecarts) widgets.addAll(apresEcarts);
         continue;
       }
       // Emplacements dans l'ordre de l'écran (déjà triés) : groupBy garde l'ordre d'apparition. L'intertitre de la
@@ -302,10 +323,105 @@ class PdfService {
             compte: controlee ? checkedQty : null,
             ecart: controlee ? checkedQty - refStock : null,
             mouvement: mouvements?[item.id],
+            id: item.id,
           );
         }(),
     ];
   }
+
+  /// 5.19.0 — Largeur de la colonne « Motif » (libellés courts de MotifEcart, en gras sur une ligne en écart ; vérifié
+  /// par les tests avec la police réelle).
+  static const double largeurMotif = 58;
+
+  /// 5.19.0 — Paires d'écarts à imprimer : règle sur toutes les lignes du BL ([lignesBl]), au moins une des deux lignes
+  /// imprimée ([imprimees]).
+  static List<PaireEcarts> pairesRapportBl(List<BonLivraisonItem> lignesBl, Map<String, int> checkedQuantities, String comparisonMode,
+      {Map<String, MouvementsLigne>? mouvements, required Set<String> imprimees}) {
+    final paires = ecartsCompenses(lignesEcartDuBl(lignesBl, checkedQuantities, comparisonMode, mouvement: (id) => mouvements?[id]));
+    return [for (final p in paires) if (imprimees.contains(p.moins.id) || imprimees.contains(p.plus.id)) p];
+  }
+
+  static final DateFormat _heureRemarque = DateFormat('dd/MM HH:mm');
+
+  /// 5.19.0 — Flèche double dessinée (la police standard n'a pas « ↔ »), noire.
+  static pw.Widget flecheDouble() => pw.CustomPaint(
+        size: const PdfPoint(12, 6),
+        painter: (PdfGraphics g, PdfPoint t) {
+          final y = t.y / 2;
+          g
+            ..setStrokeColor(PdfStyle.encre)
+            ..setFillColor(PdfStyle.encre)
+            ..setLineWidth(0.7)
+            ..moveTo(2.5, y)
+            ..lineTo(t.x - 2.5, y)
+            ..strokePath()
+            ..moveTo(0, y)
+            ..lineTo(3, y + 2.2)
+            ..lineTo(3, y - 2.2)
+            ..closePath()
+            ..fillPath()
+            ..moveTo(t.x, y)
+            ..lineTo(t.x - 3, y + 2.2)
+            ..lineTo(t.x - 3, y - 2.2)
+            ..closePath()
+            ..fillPath();
+        },
+      );
+
+  /// 5.19.0 — Section « Écarts qui se compensent peut-être » (bloc inséparable de son intertitre).
+  static pw.Widget sectionPairesBl(List<PaireEcarts> paires) => PdfStyle.blocTableau(
+        intertitres: [
+          PdfStyle.intertitrePartie('Écarts qui se compensent peut-être (${paires.length})'),
+          PdfStyle.legende('Écarts de même valeur et de sens opposé, les plus probables d\'abord (noms, emplacement, prix, '
+              'vente ou entrée) : confusion possible à la vente ou à l\'entrée, à vérifier. Aucune quantité n\'est corrigée.'),
+          pw.SizedBox(height: 3),
+        ],
+        tableau: PdfStyle.tableau(
+          entetes: const ['Ligne en moins', 'Écart', '', 'Ligne en plus', 'Écart', 'À vérifier'],
+          largeurs: const {
+            0: pw.FlexColumnWidth(1.3),
+            1: pw.FixedColumnWidth(34),
+            2: pw.FixedColumnWidth(20),
+            3: pw.FlexColumnWidth(1.3),
+            4: pw.FixedColumnWidth(34),
+            5: pw.FlexColumnWidth(1.2),
+          },
+          numeriques: const {1, 4},
+          dessins: {2: flecheDouble},
+          lignes: [
+            for (final p in paires)
+              [p.moins.designation, ecartSigne(p.moins.ecart), '', p.plus.designation, ecartSigne(p.plus.ecart), p.libelle],
+          ],
+        ),
+      );
+
+  /// 5.19.0 — Section « Remarques du pointage » : une ligne par explication d'une ligne imprimée en écart.
+  static pw.Widget sectionRemarquesBl(List<(LigneRapportBl, ExplicationEcart)> remarques, Map<String, String> noms) => PdfStyle.blocTableau(
+        intertitres: [PdfStyle.intertitrePartie('Remarques du pointage (${remarques.length})')],
+        tableau: PdfStyle.tableau(
+          entetes: const ['Produit', 'Motif', 'Produit confondu', 'Commentaire', 'Par', 'Heure'],
+          largeurs: const {
+            0: pw.FlexColumnWidth(1.2),
+            1: pw.FixedColumnWidth(86),
+            2: pw.FlexColumnWidth(1),
+            3: pw.FlexColumnWidth(1.3),
+            4: pw.FixedColumnWidth(62),
+            5: pw.FixedColumnWidth(62),
+          },
+          numeriques: const {},
+          lignes: [
+            for (final (l, e) in remarques)
+              [
+                l.designation,
+                e.motif.libelle,
+                e.detailConfonduId == null ? '' : (noms[e.detailConfonduId] ?? '-'),
+                e.commentaire,
+                e.auteur,
+                e.le.millisecondsSinceEpoch == 0 ? '' : _heureRemarque.format(e.le),
+              ],
+          ],
+        ),
+      );
 
   static String nomFichierBl(BonLivraison bl, DateTime edition) => PdfStyle.nomFichier('Pointage_BL', edition, reference: bl.ref);
 
@@ -322,6 +438,8 @@ class PdfService {
     DateTime? edition,
     bool compress = true,
     MouvementsRapport mouvements = MouvementsRapport.aucun,
+    Map<String, ExplicationEcart> explications = const {},
+    List<BonLivraisonItem>? lignesBl,
   }) {
     final quand = edition ?? DateTime.now();
     final bool isGroupedMode = filterTitle.contains("Tous (Groupés)");
@@ -330,6 +448,13 @@ class PdfService {
     final toutes = lignesRapportBl(items, checkedQuantities, comparisonMode, mouvements: mouvements.lignes);
     // 5.18.0 : colonnes « Vendu » / « Entré » seulement si au moins une ligne imprimée a un mouvement non nul.
     final avecMouvements = mouvements.lignes != null && toutes.any((l) => l.aMouvement);
+    // 5.19.0 : explications des lignes imprimées en écart ; colonne « Motif » seulement s'il y en a au moins une.
+    String? motif(LigneRapportBl l) => l.enEcart ? explications[l.id]?.motif.court : null;
+    final avecMotif = toutes.any((l) => motif(l) != null);
+    final tousLesItems = lignesBl ?? items;
+    final noms = {for (final i in tousLesItems) i.id: i.nomProduit};
+    final paires = pairesRapportBl(tousLesItems, checkedQuantities, comparisonMode,
+        mouvements: mouvements.lignes, imprimees: {for (final l in toutes) if (l.enEcart) l.id});
     final synthese = SyntheseRapport.de(toutes.map((l) => (controlee: l.controlee, ecart: l.ecart)));
     final modeStr = comparisonMode == 'machine' ? "Machine (stock actuel)" : "Théorique (avant + entrée)";
     final rappel = 'Rapport de pointage BL · BL n° ${bl.ref}';
@@ -351,25 +476,29 @@ class PdfService {
 
     final fixes = _largeurCip +
         (zoneVisible ? _largeurZone : 0) +
-        (avecMouvements ? largeursMouvements.values.fold(0.0, (s, l) => s + l) : 5 * _largeurNombre);
+        (avecMouvements ? largeursMouvements.values.fold(0.0, (s, l) => s + l) : 5 * _largeurNombre) +
+        (avecMotif ? largeurMotif : 0);
     final doc = pw.Document(compress: compress, title: 'Rapport de pointage BL ${bl.ref}');
 
     pw.Table table(List<LigneRapportBl> lignes, {required bool sansZone}) {
       final entetes = [
         'CIP', 'Désignation', if (!sansZone) 'Zone', 'Avant', 'Entrée', 'Machine', 'Compté', 'Écart',
         if (avecMouvements) ...['Vendu', 'Entré'],
+        if (avecMotif) 'Motif',
       ];
       final premierNombre = sansZone ? 2 : 3;
+      final derniereNombre = entetes.length - (avecMotif ? 1 : 0);
       return PdfStyle.tableau(
         entetes: entetes,
         largeurs: {
           0: const pw.FixedColumnWidth(_largeurCip),
           1: const pw.FlexColumnWidth(1),
           if (!sansZone) 2: const pw.FixedColumnWidth(_largeurZone),
-          for (var c = premierNombre; c < entetes.length; c++)
+          for (var c = premierNombre; c < derniereNombre; c++)
             c: pw.FixedColumnWidth(avecMouvements ? largeursMouvements[entetes[c]]! : _largeurNombre),
+          if (avecMotif) entetes.length - 1: const pw.FixedColumnWidth(largeurMotif),
         },
-        numeriques: {for (var c = premierNombre; c < entetes.length; c++) c},
+        numeriques: {for (var c = premierNombre; c < derniereNombre; c++) c},
         enGras: {for (var i = 0; i < lignes.length; i++) if (lignes[i].enEcart) i},
         espaceH: avecMouvements ? espaceMouvements : 5,
         lignes: [
@@ -384,6 +513,7 @@ class PdfService {
               l.compte == null ? '-' : _n(l.compte!),
               l.ecart == null ? '-' : PdfStyle.signe(l.ecart!),
               if (avecMouvements) ...[l.celluleVendu, l.celluleEntre],
+              if (avecMotif) motif(l) ?? '',
             ],
         ],
       );
@@ -434,6 +564,9 @@ class PdfService {
                   'vide : aucun mouvement.')
             else if (mouvements.indisponibles)
               PdfStyle.legende('${TextesMouvements.indisponiblesPdf}.'),
+            // 5.19.0 : motif saisi au pointage.
+            if (avecMotif)
+              PdfStyle.legende('Motif : explication de l\'écart saisie au pointage (détail dans « Remarques du pointage »).'),
             pw.SizedBox(height: 4),
           ];
 
@@ -442,7 +575,14 @@ class PdfService {
             groupe: isGroupedMode,
             sansZone: hideLocationColumn,
             table: table,
+            apresEcarts: [if (paires.isNotEmpty) sectionPairesBl(paires)],
           ));
+          // 5.19.0 : remarques du pointage (lignes imprimées en écart et expliquées), dans l'ordre d'impression.
+          final remarques = [
+            for (final l in ordreRapport(lignesEcran))
+              if (l.enEcart && explications[l.id] != null) (l, explications[l.id]!),
+          ];
+          if (remarques.isNotEmpty) content.add(sectionRemarquesBl(remarques, noms));
           return content;
         },
       ),
@@ -459,6 +599,8 @@ class PdfService {
     String officine = '',
     String utilisateur = '',
     MouvementsRapport mouvements = MouvementsRapport.aucun,
+    Map<String, ExplicationEcart> explications = const {},
+    List<BonLivraisonItem>? lignesBl,
   }) async {
     final edition = DateTime.now();
     final octets = await construireRapportBl(
@@ -471,6 +613,8 @@ class PdfService {
       utilisateur: utilisateur,
       edition: edition,
       mouvements: mouvements,
+      explications: explications,
+      lignesBl: lignesBl,
     );
     await _impression(octets, nomFichierBl(bl, edition));
   }

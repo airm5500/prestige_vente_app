@@ -14,6 +14,7 @@ import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
 import 'package:prestige_vente_app/providers/bl_control_provider.dart';
 import 'package:prestige_vente_app/providers/settings_provider.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
+import 'package:prestige_vente_app/reception/explications_ecarts.dart';
 import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
 import 'package:prestige_vente_app/screens/bl_control/bl_report_screen.dart';
 import 'package:prestige_vente_app/services/pdf_service.dart';
@@ -91,11 +92,14 @@ class _PdfEspion extends PdfService {
     String officine = '',
     String utilisateur = '',
     MouvementsRapport mouvements = MouvementsRapport.aucun,
+    Map<String, ExplicationEcart> explications = const {}, // 5.19.0
+    List<BonLivraisonItem>? lignesBl, // 5.19.0
   }) async {
     editions++;
     recu = mouvements;
     await super.generateAndPrintBlReport(
-        bl: bl, items: items, checkedQuantities: checkedQuantities, filterTitle: filterTitle, comparisonMode: comparisonMode, mouvements: mouvements);
+        bl: bl, items: items, checkedQuantities: checkedQuantities, filterTitle: filterTitle, comparisonMode: comparisonMode, mouvements: mouvements,
+        explications: explications, lignesBl: lignesBl);
   }
 }
 
