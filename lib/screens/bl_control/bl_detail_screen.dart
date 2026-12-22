@@ -8,10 +8,21 @@
 // autre terminal le tient (« Réessayer », « Retour », aucune saisie), signal toutes les 20 s au premier plan, lecture
 // seule si un autre terminal plus ancien apparaît ; vérification impossible : pointage comme avant, avis discret.
 // Consultation seule (toutes les lignes pointées sans droit de modifier) : aucune vérification.
+// 5.19.0 (demandes du pharmacien du 22/12) :
+//  - quantités vendue / entrée en PASTILLES sous la saisie (« Vendu 5 » rouge, « Entré 3 » vert, avec icône) au lieu de
+//    « -5 » / « +3 » (BadgesMouvements, lib/reception/mouvements_pointage.dart) ;
+//  - écarts qui se compensent peut-être (lib/reception/ecarts_compenses.dart) : « Peut-être confondu avec B (+1) » sous
+//    la ligne ; le toucher fait défiler jusqu'à B (filtre et recherche levés si B est masqué) ;
+//  - « Expliquer l'écart » sur une ligne en écart (motif, produit confondu, commentaire ; lib/reception/
+//    explications_ecarts.dart) : seulement si la saisie est possible (droit de modifier le pointage, BL non tenu par
+//    un autre terminal : verrou de la 5.17.0) ; le motif s'affiche sous la ligne.
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:prestige_vente_app/providers/auth_provider.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
+import 'package:prestige_vente_app/reception/ecarts_compenses.dart';
+import 'package:prestige_vente_app/reception/explications_ecarts.dart';
 import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
 import 'package:prestige_vente_app/reception/presence_bl.dart';
 import 'package:collection/collection.dart';
@@ -21,6 +32,7 @@ import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
 import 'package:prestige_vente_app/providers/bl_control_provider.dart';
 import 'package:prestige_vente_app/providers/settings_provider.dart';
 import 'package:prestige_vente_app/screens/bl_control/bl_report_screen.dart';
+import 'package:prestige_vente_app/screens/bl_control/explication_ecart_dialog.dart';
 import 'package:prestige_vente_app/utils/constants.dart';
 import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:prestige_vente_app/widgets/sync_status.dart';
@@ -77,6 +89,15 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
   /// Saisie impossible : un autre terminal tient le BL (ou vérification en cours).
   bool get _saisieBloquee => _garde?.saisieBloquee ?? false;
 
+  /// 5.19.0 : défilement jusqu'à la ligne suggérée (« Peut-être confondu avec… »).
+  final ScrollController _scrollController = ScrollController();
+  final Map<String, GlobalKey> _clesLignes = {};
+  List<BonLivraisonItem> _affiches = const [];
+
+  /// Ligne mise en évidence après le défilement (2 s).
+  String? _surligne;
+  Timer? _minuteurSurligne;
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +110,8 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
       setState(() {});
       // 5.10.0 (demande 81) : quantités vendue et entrée de toutes les lignes (capacité lue ci-dessus).
       _provider.chargerMouvements(comparaison: _settings.blStockComparisonMode);
+      // 5.19.0 : explications des écarts (serveur avec la demande 89, capacité lue ci-dessus ; sinon terminal).
+      _provider.chargerExplications();
     });
     _filteredItems = _provider.items;
     _initializeControllers(_provider);
@@ -214,6 +237,8 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
       g.removeListener(_presenceChangee);
       g.dispose();
     }
+    _minuteurSurligne?.cancel();
+    _scrollController.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     _itemFocusNodes.forEach((_, node) => node.dispose());
@@ -463,6 +488,10 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
           itemsToDisplay.sort((a, b) => a.nomProduit.compareTo(b.nomProduit));
         }
 
+        // 5.19.0 : lignes affichées (défilement vers une ligne suggérée) et écarts qui se compensent peut-être.
+        _affiches = itemsToDisplay;
+        final paires = pairesParLigne(provider.pairesEcarts(_settings.blStockComparisonMode));
+
         String filterName = "Tous";
         if (_selectedEmplacement != null && _selectedEmplacement != _groupAllKey) {
           filterName = "Emplacement $_selectedEmplacement";
@@ -484,15 +513,24 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
           style: style,
           title: bl.ref.trim().isEmpty ? 'BL —' : 'BL ${bl.ref}',
           subtitle: bl.grossiste.trim().isEmpty ? null : bl.grossiste,
-          actions: (col) => [PresentationMenuButton(value: style, onChanged: _setStyle, color: col)],
-          steps: const StepsBar(active: 1, steps: [
-            (title: 'Choisir le BL', detail: 'liste', onTap: null),
-            (title: 'Pointer', detail: 'scan, quantités', onTap: null),
-            (title: 'Rapport', detail: 'écarts, impression', onTap: null),
-          ]),
+          // 5.19.0 (demande du pharmacien : « le bouton Rapport est caché par le clavier ») : « Rapport » dans la barre
+          // du haut, visible clavier ouvert, en portrait comme en paysage ; plus de bouton en bas (une seule action).
+          actions: (col) => [
+            _boutonRapport(col, itemsToDisplay, filterName),
+            PresentationMenuButton(value: style, onChanged: _setStyle, color: col),
+          ],
+          // 5.19.0 : clavier ouvert, étapes masquées (présentation C) : l'en-tête et « Rapport » restent visibles.
+          steps: keyboardOpen
+              ? null
+              : const StepsBar(active: 1, steps: [
+                  (title: 'Choisir le BL', detail: 'liste', onTap: null),
+                  (title: 'Pointer', detail: 'scan, quantités', onTap: null),
+                  (title: 'Rapport', detail: 'écarts, impression', onTap: null),
+                ]),
           header: [
-            // Clavier ouvert : en-tête allégé pour laisser la place à la saisie.
-            if (style == ListPresentation.dashboard && !keyboardOpen && _garde?.etat != EtatPresenceBl.refuse)
+            // Clavier ouvert : en-tête allégé pour laisser la place à la saisie. 5.19.0 : de même en paysage sur un
+            // petit écran (Sunmi V2s 640 × 360 : sinon la liste n'a plus de place et la page déborde).
+            if (style == ListPresentation.dashboard && !keyboardOpen && !_ecranBas(context) && _garde?.etat != EtatPresenceBl.refuse)
               Row(children: [
                 Expanded(child: KpiTile('$checked/$total', 'pointés')),
                 const SizedBox(width: 8),
@@ -507,14 +545,15 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
             _buildProgress(checked, total, dark: false),
             const SizedBox(height: 8),
             _buildScanBar(dark: false),
-            if (_garde?.etat != EtatPresenceBl.refuse) ...[
+            // 5.19.0 : clavier ouvert, sélecteur d'emplacement masqué (place laissée à la liste en cours de saisie).
+            if (_garde?.etat != EtatPresenceBl.refuse && !keyboardOpen) ...[
               const SizedBox(height: 8),
               _buildFilterBar(provider.isLoading, provider.emplacements),
             ],
           ],
           body: Column(
             children: [
-              if (!compact && _garde?.etat != EtatPresenceBl.refuse)
+              if (!compact && !keyboardOpen && _garde?.etat != EtatPresenceBl.refuse)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
                   child: _buildFilterBar(provider.isLoading, provider.emplacements),
@@ -528,6 +567,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
                     : itemsToDisplay.isEmpty
                     ? _empty(provider.isLoading)
                     : ListView.builder(
+                        controller: _scrollController,
                         padding: EdgeInsets.fromLTRB(compact ? 0 : 12, 6, compact ? 0 : 12, 16),
                         itemCount: itemsToDisplay.length,
                         itemBuilder: (context, index) {
@@ -555,7 +595,8 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
                                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 0.6, color: Pal.navy),
                                   ),
                                 ),
-                              _buildItemTile(context, item, nextItem, provider, isEnabled),
+                              _buildItemTile(context, item, nextItem, provider, isEnabled,
+                                  paire: paires[item.id], peutExpliquer: canEdit && !_saisieBloquee),
                             ],
                           );
                         },
@@ -563,43 +604,40 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
               ),
             ],
           ),
-          // Action principale toujours visible : le rapport du pointage.
-          bottomNavigationBar: Container(
-            decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Pal.line))),
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-                child: Row(children: [
-                  Expanded(
-                    child: Text('$checked / $total lignes pointées',
-                        maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Pal.muted)),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      style: style == ListPresentation.guided ? amberButton : navyButton,
-                      icon: const Icon(Icons.assessment),
-                      label: const Text('Rapport'),
-                      onPressed: () {
-                        FocusScope.of(context).unfocus();
-                        Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => BlReportScreen(
-                                  filteredItems: itemsToDisplay,
-                                  filterName: filterName,
-                                  presentation: style,
-                                )));
-                      },
-                    ),
-                  ),
-                ]),
-              ),
-            ),
-          ),
           ),
         );
       },
+    );
+  }
+
+  /// 5.19.0 : « Rapport » dans la barre du haut (toujours visible, clavier ouvert compris). Même action qu'avant
+  /// (bouton du bas jusqu'à la 5.18.0) : rapport de la liste affichée, avec le filtre et le mode groupé de l'écran.
+  Widget _boutonRapport(Color col, List<BonLivraisonItem> itemsToDisplay, String filterName) {
+    final surFonce = col == Colors.white;
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: ElevatedButton.icon(
+        key: const Key('bl_rapport'),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: surFonce ? Colors.white : Pal.navy,
+          foregroundColor: surFonce ? Pal.navy : Colors.white,
+          minimumSize: const Size(48, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          visualDensity: VisualDensity.compact,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        icon: const Icon(Icons.assessment, size: 20),
+        label: const Text('Rapport', maxLines: 1),
+        onPressed: () {
+          FocusScope.of(context).unfocus();
+          Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => BlReportScreen(
+                    filteredItems: itemsToDisplay,
+                    filterName: filterName,
+                    presentation: style,
+                  )));
+        },
+      ),
     );
   }
 
@@ -799,7 +837,192 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
     );
   }
 
-  Widget _buildItemTile(BuildContext context, BonLivraisonItem item, BonLivraisonItem? nextItem, BlControlProvider provider, bool isEnabled) {
+  /// 5.19.0 : écran bas (paysage d'un petit terminal) : indicateurs de l'en-tête masqués.
+  static bool _ecranBas(BuildContext context) => MediaQuery.sizeOf(context).height < 480;
+
+  /// 5.19.0 : écart de la ligne (compté - stock de référence) ; 0 si non contrôlée.
+  int _ecart(BonLivraisonItem item, BlControlProvider provider) {
+    final q = provider.checkedQuantities[item.id];
+    return q == null ? 0 : q - _reference(item);
+  }
+
+  /// 5.19.0 : défile jusqu'à la ligne [id] (suggestion « Peut-être confondu avec… ») et la met en évidence 2 s. Ligne
+  /// masquée par l'emplacement choisi ou la recherche : retour à « Tous (Groupés) » sans recherche d'abord.
+  Future<void> _allerA(String id) async {
+    if (!_affiches.any((i) => i.id == id)) {
+      _searchController.clear();
+      setState(() => _selectedEmplacement = _groupAllKey);
+      _applyFilters();
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    for (var essai = 0; essai < 10 && mounted; essai++) {
+      final ctx = _clesLignes[id]?.currentContext;
+      if (ctx != null && ctx.mounted) {
+        await Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 250), alignment: 0.0);
+        break;
+      }
+      final idx = _affiches.indexWhere((i) => i.id == id);
+      if (idx < 0 || !_scrollController.hasClients) break;
+      final pos = _scrollController.position;
+      final cible = (pos.maxScrollExtent + pos.viewportDimension) * idx / _affiches.length - pos.viewportDimension * 0.15;
+      _scrollController.jumpTo(cible.clamp(0.0, pos.maxScrollExtent));
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (!mounted) return;
+    setState(() => _surligne = id);
+    _minuteurSurligne?.cancel();
+    _minuteurSurligne = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _surligne = null);
+    });
+  }
+
+  String _auteur() {
+    try {
+      return (Provider.of<AuthProvider>(context, listen: false).user?.fullName ?? '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 5.19.0 : « Expliquer l'écart » (ou modifier / supprimer l'explication) de [item].
+  Future<void> _expliquer(BonLivraisonItem item, int ecart, PaireEcarts? paire) async {
+    if (_saisieBloquee) {
+      Constants.showSnackBar(context, 'Saisie impossible : ce BL est ouvert sur un autre terminal.', isError: true);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final existante = _provider.explication(item.id);
+    final s = await ouvrirExplicationEcart(
+      context,
+      item: item,
+      ecart: ecart,
+      lignes: _provider.items,
+      ecarts: {for (final i in _provider.items) if (_provider.checkedQuantities.containsKey(i.id)) i.id: _ecart(i, _provider)},
+      suggestionId: paire?.autre(item.id).id,
+      existante: existante,
+    );
+    if (s == null || !mounted) return;
+    if (_saisieBloquee) {
+      Constants.showSnackBar(context, 'Explication non enregistrée : ce BL est ouvert sur un autre terminal.', isError: true);
+      return;
+    }
+    final ResultatExplication r;
+    if (s.supprimer) {
+      r = await _provider.supprimerExplication(item.id);
+    } else {
+      r = await _provider.enregistrerExplication(ExplicationEcart(
+        detailId: item.id,
+        motif: s.motif!,
+        detailConfonduId: s.confonduId,
+        commentaire: s.commentaire,
+        auteur: _auteur(),
+        le: DateTime.now(),
+      ));
+    }
+    if (!mounted) return;
+    final message = switch (r.issue) {
+      IssueEnregistrement.refusee => r.message ?? 'Explication non enregistrée.',
+      IssueEnregistrement.enAttente => s.supprimer
+          ? 'Suppression gardée sur ce terminal : envoyée au serveur dès que possible.'
+          : 'Explication gardée sur ce terminal : envoyée au serveur dès que possible.',
+      _ => s.supprimer ? 'Explication supprimée.' : 'Explication enregistrée.',
+    };
+    Constants.showSnackBar(context, message, isError: r.issue == IssueEnregistrement.refusee);
+  }
+
+  /// 5.19.0 : sous la ligne : pastilles, motif ou suggestion, « Expliquer l'écart ».
+  List<Widget> _sousLaLigne(BonLivraisonItem item, BlControlProvider provider, {PaireEcarts? paire, required bool peutExpliquer}) {
+    final m = ControleBlServeur.instance.mouvementsPointage ? provider.mouvement(item.id) : null;
+    final ecart = _ecart(item, provider);
+    final expl = ecart != 0 ? provider.explication(item.id) : null;
+    final p = ecart != 0 ? paire : null;
+    return [
+      // Pastilles sous la quantité comptée, alignées sur elle à droite.
+      if (m != null && !m.vide)
+        Padding(padding: const EdgeInsets.only(top: 6), child: Align(alignment: Alignment.centerRight, child: BadgesMouvements(id: item.id, m: m))),
+      if (expl != null)
+        Padding(padding: const EdgeInsets.only(top: 6), child: _motif(item, expl, provider))
+      else if (p != null)
+        Padding(padding: const EdgeInsets.only(top: 6), child: _suggestion(item, p)),
+      if (ecart != 0 && peutExpliquer)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: ValueKey('expliquer-${item.id}'),
+            style: TextButton.styleFrom(foregroundColor: Pal.navy, minimumSize: const Size(48, 44), padding: const EdgeInsets.symmetric(horizontal: 8)),
+            onPressed: () => _expliquer(item, ecart, paire),
+            icon: const Icon(Icons.edit_note, size: 20),
+            label: Text(expl == null ? 'Expliquer l\'écart' : 'Modifier l\'explication'),
+          ),
+        ),
+    ];
+  }
+
+  Widget _suggestion(BonLivraisonItem item, PaireEcarts p) {
+    final autre = p.autre(item.id);
+    return Semantics(
+      button: true,
+      label: '${textePeutEtreConfondu(p, item.id)}, à vérifier. Toucher pour aller à la ligne.',
+      excludeSemantics: true,
+      child: Material(
+        color: const Color(0xFFFFF4E0),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          key: ValueKey('suggestion-${item.id}'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _allerA(autre.id),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(children: [
+                const Icon(Icons.compare_arrows, size: 18, color: Color(0xFF8A4B00)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: textePeutEtreConfondu(p, item.id), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      const TextSpan(text: ' · à vérifier'),
+                    ]),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF6B3A00)),
+                  ),
+                ),
+                const Icon(Icons.chevron_right, size: 18, color: Color(0xFF8A4B00)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _motif(BonLivraisonItem item, ExplicationEcart e, BlControlProvider provider) {
+    final confondu = e.detailConfonduId == null ? null : provider.items.where((i) => i.id == e.detailConfonduId).firstOrNull;
+    return Container(
+      key: ValueKey('motif-${item.id}'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: const Color(0xFFEEF2F8), borderRadius: BorderRadius.circular(10)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(padding: EdgeInsets.only(top: 1), child: Icon(Icons.sticky_note_2_outlined, size: 18, color: Pal.navy)),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Motif : ${e.motif.libelle}${confondu == null ? '' : ' (avec ${confondu.nomProduit})'}',
+                maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Pal.ink)),
+            if (e.commentaire.isNotEmpty)
+              Text('« ${e.commentaire} »', maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Pal.ink)),
+            if (e.aEnvoyer)
+              const Text('Gardée sur ce terminal, envoi au serveur en attente', style: TextStyle(fontSize: 12, color: Pal.muted)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _buildItemTile(BuildContext context, BonLivraisonItem item, BonLivraisonItem? nextItem, BlControlProvider provider, bool isEnabled,
+      {PaireEcarts? paire, bool peutExpliquer = false}) {
     final controller = _itemControllers[item.id];
     final focusNode = _itemFocusNodes[item.id];
     if (controller == null || focusNode == null) {
@@ -859,18 +1082,25 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
       ),
       LineSyncMark(unsynced: provider.isUnsynced(item.id), sending: provider.isSending(item.id)),
       const SizedBox(width: 4),
-      // 5.10.0 : « -5 » (vendu) et « +3 » (entré) depuis la référence du stock comparé ; rien sans mouvement.
-      IndicateursMouvements(id: item.id, m: ControleBlServeur.instance.mouvementsPointage ? provider.mouvement(item.id) : null),
       qtyField,
     ]);
+    // 5.19.0 : sous la ligne : pastilles « Vendu n » / « Entré n » (5.10.0 : « -n » / « +n » à côté de la saisie),
+    // motif ou suggestion d'écart compensé, « Expliquer l'écart ».
+    final sous = _sousLaLigne(item, provider, paire: paire, peutExpliquer: peutExpliquer);
+    final Widget contenu = KeyedSubtree(
+      key: _clesLignes.putIfAbsent(item.id, () => GlobalKey(debugLabel: 'ligne-${item.id}')),
+      child: sous.isEmpty ? row : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [row, ...sous]),
+    );
+    final surligne = _surligne == item.id;
 
     final tint = isChecked ? (isEnabled ? const Color(0xFFF2FBF5) : Colors.grey.shade200) : Colors.white;
     switch (style) {
       case ListPresentation.compact:
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(color: tint, border: const Border(bottom: BorderSide(color: Color(0xFFEEF1F5)))),
-          child: row,
+          decoration: BoxDecoration(
+              color: surligne ? const Color(0xFFFFF4E0) : tint, border: const Border(bottom: BorderSide(color: Color(0xFFEEF1F5)))),
+          child: contenu,
         );
       case ListPresentation.dashboard:
       case ListPresentation.guided:
@@ -885,8 +1115,12 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
                   : null,
               boxShadow: const [BoxShadow(color: Color(0x1214213D), blurRadius: 8, offset: Offset(0, 2))],
             ),
+            // Mise en évidence posée par-dessus (aucun décalage du contenu après le défilement).
+            foregroundDecoration: surligne
+                ? BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFF0B45A), width: 2))
+                : null,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: row,
+            child: contenu,
           ),
         );
     }

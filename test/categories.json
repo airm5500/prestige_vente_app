@@ -381,6 +381,12 @@
     "test/garde_5170_test.dart": "non_regression",
     "test/pdf_mouvements_5180_test.dart": "unitaires",
     "test/mouvements_pdf_5180_ecrans_test.dart": "ecrans",
-    "test/garde_5180_test.dart": "non_regression"
+    "test/garde_5180_test.dart": "non_regression",
+    "test/ecarts_compenses_5190_test.dart": "unitaires",
+    "test/explications_ecarts_5190_test.dart": "unitaires",
+    "test/explications_ecarts_5190_integration_test.dart": "integration",
+    "test/pdf_ecarts_5190_test.dart": "unitaires",
+    "test/pointage_ecarts_5190_ecrans_test.dart": "ecrans",
+    "test/garde_5190_test.dart": "non_regression"
   }
 }

@@ -84,6 +84,7 @@ class PdfStyle {
         0x2022 || 0x2027 => '·',
         0x2192 => '->',
         0x2190 => '<-',
+        0x2194 => '<->',
         0x202F || 0x2007 || 0x2009 || 0x200A || 0x2002 || 0x2003 => ' ',
         0x200B || 0x200C || 0x200D || 0xFEFF => '',
         0x0152 => 'OE',
@@ -238,13 +239,18 @@ class PdfStyle {
     required List<List<String>> lignes,
     Set<int> enGras = const {},
     double espaceH = 5,
+    Map<int, pw.Widget Function()> dessins = const {},
   }) {
     final alignements = {for (var c = 0; c < entetes.length; c++) c: numeriques.contains(c) ? pw.Alignment.centerRight : pw.Alignment.centerLeft};
     final normal = style();
     final gras = style(gras: true);
     return pw.TableHelper.fromTextArray(
       headers: entetes.map(imprimable).toList(),
-      data: [for (final l in lignes) l.map(imprimable).toList()],
+      // 5.19.0 : [dessins] : colonne dont chaque cellule est un dessin (flèche des paires d'écarts) au lieu d'un texte.
+      data: [
+        for (final l in lignes)
+          [for (var c = 0; c < l.length; c++) dessins[c] != null ? dessins[c]!() : imprimable(l[c])],
+      ],
       columnWidths: largeurs,
       border: const pw.TableBorder(
         top: pw.BorderSide(color: encre, width: 0.8),

@@ -3,6 +3,8 @@
 // 5.18.0 : avant l'édition du PDF, les quantités vendue et entrée (demande 81) sont relues pour toutes les lignes
 // (BlControlProvider.mouvementsPourRapport) ; un échec ne bloque jamais l'édition (PDF sans ces colonnes, mention
 // « Quantités vendues/entrées indisponibles »).
+// 5.19.0 : le PDF reçoit aussi les explications des écarts saisies au pointage et toutes les lignes du BL (section
+// « Écarts qui se compensent peut-être », colonne « Motif », « Remarques du pointage »).
 import 'package:flutter/material.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
 import 'package:prestige_vente_app/providers/bl_control_provider.dart';
@@ -120,6 +122,10 @@ class _BlReportScreenState extends State<BlReportScreen> with PresentationAware 
           officine: session.officine,
           utilisateur: session.utilisateur,
           mouvements: mouvements,
+          // 5.19.0 : explications des écarts (colonne « Motif », « Remarques du pointage ») et toutes les lignes du BL
+          // (écarts qui se compensent peut-être, noms des produits confondus).
+          explications: provider.explications,
+          lignesBl: provider.items,
         );
       }
     } catch (e) {

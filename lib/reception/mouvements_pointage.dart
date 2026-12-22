@@ -111,6 +111,16 @@ class TextesMouvements {
   static const Color couleurVendu = Color(0xFFB91C1C);
   static const Color couleurEntre = Color(0xFF0B6B45);
 
+  /// 5.19.0 — Pastilles du pointage BL : « Vendu 5 » (fond [couleurVendu]) et « Entré 3 » (fond [couleurEntre]), texte
+  /// [couleurTexteBadge] (contraste WCAG vérifié par les tests : au moins 4,5:1).
+  static String badgeVendu(int n) => 'Vendu $n';
+  static String badgeEntre(int n) => 'Entré $n';
+  static const Color couleurTexteBadge = Color(0xFFFFFFFF);
+
+  /// Icônes des pastilles : vente (caisse) et entrée (arrivée en stock).
+  static const IconData iconeVendu = Icons.point_of_sale;
+  static const IconData iconeEntre = Icons.move_to_inbox;
+
   /// Lecture d'écran.
   static String semantique(MouvementsLigne m) => [
         if (m.vendu > 0) '${m.vendu} vendu${m.vendu > 1 ? 's' : ''}',
@@ -171,4 +181,58 @@ class IndicateursMouvements extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 5.19.0 — Pointage BL (retour du pharmacien : « l'affichage est trop simple ») : pastilles arrondies sous la saisie
+/// de la quantité comptée, alignées sur elle à droite : rouge « Vendu 5 » avec l'icône de vente, verte « Entré 3 » avec
+/// l'icône d'entrée (entrées + ajustements positifs, `qteEntree` du serveur). Texte blanc sur fond foncé (contraste
+/// vérifié) ; rien sans mouvement ou si le serveur ne les donne pas ([m] null). Elles passent à la ligne plutôt que de
+/// déborder (360 dp, texte × 1,3). Clés `mvt-<id>`, `mvt-vendu-<id>` et `mvt-entre-<id>` (textes) comme en 5.10.0.
+class BadgesMouvements extends StatelessWidget {
+  final String id;
+  final MouvementsLigne? m;
+  const BadgesMouvements({super.key, required this.id, required this.m});
+
+  @override
+  Widget build(BuildContext context) {
+    final v = m;
+    if (v == null || v.vide) return const SizedBox.shrink();
+    return Semantics(
+      key: ValueKey('mvt-$id'),
+      label: TextesMouvements.semantique(v),
+      excludeSemantics: true,
+      child: Wrap(alignment: WrapAlignment.end, spacing: 6, runSpacing: 4, children: [
+        if (v.vendu > 0)
+          PastilleMouvement(
+              cle: ValueKey('mvt-vendu-$id'), icone: TextesMouvements.iconeVendu, texte: TextesMouvements.badgeVendu(v.vendu), fond: TextesMouvements.couleurVendu),
+        if (v.entre > 0)
+          PastilleMouvement(
+              cle: ValueKey('mvt-entre-$id'), icone: TextesMouvements.iconeEntre, texte: TextesMouvements.badgeEntre(v.entre), fond: TextesMouvements.couleurEntre),
+      ]),
+    );
+  }
+}
+
+/// Pastille arrondie : icône et texte blancs sur fond foncé.
+class PastilleMouvement extends StatelessWidget {
+  /// Clé du texte (lu par les tests).
+  final Key cle;
+  final IconData icone;
+  final String texte;
+  final Color fond;
+  const PastilleMouvement({super.key, required this.cle, required this.icone, required this.texte, required this.fond});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(7, 3, 9, 3),
+        decoration: BoxDecoration(color: fond, borderRadius: BorderRadius.circular(999)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icone, size: 15, color: TextesMouvements.couleurTexteBadge),
+          const SizedBox(width: 4),
+          Text(texte,
+              key: cle,
+              maxLines: 1,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: TextesMouvements.couleurTexteBadge, height: 1.2)),
+        ]),
+      );
 }

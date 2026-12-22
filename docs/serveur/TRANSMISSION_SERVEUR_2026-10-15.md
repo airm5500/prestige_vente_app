@@ -2490,6 +2490,115 @@ Tests de l'application : faux serveur qui reproduit `t_reception_session` (signa
 
 ---
 
+### Demande 89 — Pointage BL : explication des écarts (motif, produit confondu, commentaire) gardée sur le serveur (P3, demande du pharmacien du 22/12)
+
+Demande du pharmacien : sur une ligne du pointage BL en écart, pouvoir **expliquer l'écart** (« confusion avec un autre
+produit », « erreur à la vente »…) et retrouver cette explication dans le rapport ; repérer aussi les écarts qui se
+compensent (une confusion à la vente ou à l'entrée donne -1 sur A et +1 sur B).
+
+**À étudier après la fusion des demandes 86 à 88** : elles touchent les mêmes écrans de pointage.
+
+**Ce que l'application fait dès Prestige Mobile V3 5.19.0+73 (et PrestigePOS 1.32.0+59, code partagé), sans le
+serveur** :
+
+- « Expliquer l'écart » sur une ligne **en écart** (compté ≠ stock de référence Théorique / Machine), seulement quand
+  la saisie est possible : droit de modifier le pointage (`P_BL_MODIFIER_POINTAGE`, demande 75) et BL non tenu par un
+  autre terminal (5.17.0, demande 88) ;
+- motif parmi une **liste fermée** : `CONFUSION` (Confusion avec un autre produit : choix d'une autre ligne du même
+  BL), `ERREUR_VENTE` (Erreur à la vente), `ERREUR_LIVRAISON` (Erreur de livraison / réception), `CASSE_PERIME`
+  (Casse ou périmé), `AUTRE` ; commentaire court facultatif (**120 caractères**, indication « pas de nom de patient »,
+  sans retour à la ligne) ; modifiable et supprimable ; affiché sous la ligne et dans le PDF du rapport (colonne
+  « Motif », section « Remarques du pointage ») ;
+- stockage **sur le terminal** en attendant : chiffré (Keystore Android), clé = serveur + officine + BL + ligne,
+  effacé après 60 jours, au changement de serveur ou d'officine, et dès que le serveur répond « BL clos » ; il n'est
+  donc vu ni par les autres terminaux, ni par le web ;
+- « Écarts qui se compensent peut-être » : calcul fait par l'application seule (noms, emplacement, prix, quantités
+  vendues / entrées de la demande 81) ; **rien n'est demandé au serveur pour cela**, et rien n'est jamais corrigé
+  automatiquement.
+
+**Vérifié dans le code du serveur** (`origin/recette1029`, lecture seule) : aucune route ne garde une explication par
+ligne de BL de pointage. La plus proche est **D13, `POST` / `GET v1/reception/anomalies`** (`ReceptionMobileService
+.enregistrerAnomalie` / `anomalies`, table `t_reception_anomalie` : `lg_BON_LIVRAISON_ID`, `lg_FAMILLE_ID`,
+`code_scanne`, `type` parmi `PRODUIT_NON_PREVU`, `ECART_QUANTITE`, `LOT_PERIME_REFUSE`,
+`PRODUIT_DIFFERENT_DATAMATRIX`, `SERIE_DEJA_CONSOMMEE`, `quantite`, `commentaire` 250, `statut`, `lg_USER_ID`,
+`created_at`). Elle sert la **réception** et ne convient pas telle quelle : ajout seulement (ni modification, ni
+suppression), rattachée au produit et non à la **ligne** du BL (`lg_BON_LIVRAISON_DETAIL`), pas de produit confondu,
+pas de `X-Client-Ref` (un nouvel essai crée un doublon), pas de refus sur BL clos, aucun écran web ne l'affiche
+(`receptionmobile/` ne contient que `PeremptionsCourtes.js`). Le commentaire de ligne d'inventaire (demande 85,
+`str_COMMENTAIRE`) concerne l'inventaire, pas le BL. **Proposition : s'appuyer sur D13** — même table
+`t_reception_anomalie` avec un type `ECART_POINTAGE`, et trois colonnes nouvelles (`lg_BON_LIVRAISON_DETAIL_ID`,
+`motif`, `detail_confondu_id`) + `updated_at`, une seule ligne active par (BL, ligne) — ou une table dédiée si le
+serveur le préfère ; dans les deux cas, des routes propres au pointage ci-dessous, D13 restant inchangée.
+
+#### 89.1 — Données
+
+Par ligne de BL (`lg_BON_LIVRAISON_DETAIL`), **au plus une** explication :
+
+| Champ | Contenu |
+|---|---|
+| `detailId` | ligne du BL (obligatoire) |
+| `motif` | `CONFUSION` \| `ERREUR_VENTE` \| `ERREUR_LIVRAISON` \| `CASSE_PERIME` \| `AUTRE` (liste fermée ; autre valeur : 400) |
+| `detailConfonduId` | autre ligne **du même BL**, seulement avec `CONFUSION` (facultatif ; ignoré pour les autres motifs ; ligne d'un autre BL : 400) |
+| `commentaire` | texte, **120 caractères au plus** (au-delà : 400, rien d'enregistré ; vide permis) ; caractères de contrôle et retours à la ligne refusés ou remplacés par une espace ; émojis : même traitement que la demande 85 |
+| `auteur` | utilisateur de la **session** (prénom nom), jamais lu dans le corps |
+| `le` | date et heure du serveur (ISO 8601) de la dernière écriture |
+
+#### 89.2 — Routes proposées
+
+```
+GET    v1/reception/{blId}/explications
+       → 200 {success:true, data:[{detailId, motif, detailConfonduId|null, commentaire, auteur, le}]}
+PUT    v1/reception/{blId}/explications/{detailId}     en-tête X-Client-Ref
+       corps {motif, detailConfonduId?, commentaire}
+       → 200 {success:true, data:{detailId, motif, detailConfonduId, commentaire, auteur, le}}  (crée ou remplace)
+DELETE v1/reception/{blId}/explications/{detailId}     en-tête X-Client-Ref
+       → 200 {success:true}  (aucune explication : 200 aussi)
+```
+
+- **Idempotence** : `X-Client-Ref` (même service que `retour-manquants`, `MobileClientRefService.uneFois`) : même clé =
+  même réponse, rien n'est rejoué. L'application garde la clé d'une écriture faite hors ligne et la renvoie telle
+  quelle au nouvel essai.
+- **Refus** (JSON `{success:false, code, msg}`, `msg` affiché tel quel) : 401 session ; 403 `{interdit:true}` droit
+  manquant ; 400 motif / commentaire / ligne confondue invalides ; 404 JSON « Ce BL n'existe pas. » ou ligne inconnue ;
+  **409 `BL_CLOS`** sur un BL clos. L'application distingue ce 404 JSON d'un 404 de route (serveur sans la demande).
+- **Droits** : les mêmes que le pointage — écrire et effacer avec `P_BL_MODIFIER_POINTAGE` (comme
+  `POST v1/commande/bon/items/checked-quantities`) ; lire avec la session (tout compte qui ouvre le pointage).
+- Si la demande 88 est en place : 409 `BL_OCCUPE` quand un autre terminal tient le BL (même règle qu'à l'écriture des
+  quantités, 88.4).
+
+#### 89.3 — Réponses aux questions de la session serveur
+
+- **Qui écrit, qui relit** : l'écrit l'utilisateur qui pointe le BL sur le mobile (droit `P_BL_MODIFIER_POINTAGE`),
+  enregistré comme auteur par la session ; la relisent le pharmacien et les responsables sur le web et dans le rapport,
+  et tout terminal qui rouvre le BL (lecture avec la session).
+- **À quel moment** : pendant le pointage, après la saisie de la quantité, sur une ligne en écart ; modifiable ou
+  effaçable tant que le BL n'est pas clos ; relue à chaque ouverture du BL et juste avant l'édition du rapport.
+- **Après la clôture du BL** : **non modifiable ni effaçable — figée à la clôture** (proposition acceptée côté
+  application) : `PUT` / `DELETE` → 409 `BL_CLOS`, `GET` reste permis (lecture seule). À préciser par le serveur :
+  ce qu'est la « clôture » du pointage (aujourd'hui `statutTraitement = TERMINE` signifie seulement « toutes les lignes
+  pointées », encore modifiables) ; idéalement un indicateur `pointageClos: true` sur le BL dans
+  `GET v1/commande/bon/list` pour que l'application efface aussitôt ses copies locales.
+- **Longueur du commentaire** : **120 caractères au plus** (même limite que l'application, vérifiée des deux côtés).
+- **Où côté web** : dans l'écran web du pointage / contrôle des BL (celui qui montre la quantité pointée par ligne) :
+  une colonne « Motif » et, au survol ou dans le détail de la ligne, le produit confondu, le commentaire, l'auteur et
+  l'heure ; un filtre « Lignes expliquées » serait utile ; et dans le rapport de pointage du serveur s'il en édite un
+  (même présentation que le PDF du mobile : colonne « Motif », section « Remarques du pointage »).
+
+#### 89.4 — Annonce
+
+Capacité dans `GET v1/reception/parametres` : `"explicationsEcarts": true`. **L'application bascule dès qu'elle est
+annoncée** (code prêt dans 5.19.0, testé contre un faux serveur qui reproduit 89.1 à 89.3 :
+`test/outils/explications_ecarts_fictives.dart`) : lecture et écriture sur le serveur ; hors ligne ou réseau en panne,
+enregistrement local en secours puis envoi avec la même `X-Client-Ref` ; les explications gardées sur le terminal
+avant la bascule sont envoyées à la première ouverture du BL. Sans la capacité (ou route absente : 404 de route, 405,
+501), elle garde le stockage sur le terminal décrit plus haut. Aucune nouvelle version de l'application n'est
+nécessaire pour un serveur qui n'a pas encore la demande.
+
+Sécurité : le commentaire n'est jamais journalisé par l'application ; demande au serveur de ne pas l'écrire dans ses
+journaux non plus (seulement en base).
+
+---
+
 ## 5. Récapitulatif des nouvelles demandes
 
 | N° | Demande | Application(s) | Priorité |
@@ -2534,5 +2643,6 @@ Tests de l'application : faux serveur qui reproduit `t_reception_session` (signa
 | 86 | Recherche « contient » (retour du pharmacien du 18/12) : 86.1 `GET v1/vente/search` avec `%` dans `query` : chaque mot dans n'importe quel ordre (`AND` de `OR LIKE '%mot%'`), même paramètre ; 86.2 `GET v1/client/all` avec `mode=contient` : idem (prénom avant ou après le nom, numéro sans séparateurs) ; accents et casse ignorés à confirmer ; 86.3 sécurité : motif de recherche passé en paramètre lié dans `OrderServiceImpl.fetchListBonsDetails` / `getListBonsDetailsCount` (`commande/bon/items`) et `buildQuery` (`commande/list`, `list/passees`) au lieu d'être collé dans la requête | Mobile, PrestigePOS | P3 ; P2 (86.3) |
 | 87 | Messagerie entre collègues sur le mobile (précisions au cahier du 21/12, lot S1) : 87.1 champ `extrait` (80 points de code du dernier message) dans `GET v1/messages-internes/conversations` (question 7 validée, absent du § 6.2) ; 87.2 champ `destinataires` (membres actifs sans l'utilisateur de la session) dans `GET v1/messages-internes/destinataires` pour un groupe | Mobile, PrestigePOS | P3 |
 | 88 | Pointage BL : ouverture exclusive d'un BL (demande du pharmacien du 21/12) : 88.1 réservation atomique à l'ouverture et au signal (409 `BL_OCCUPE` avec utilisateur, appareil, `depuis`) ; 88.2 libération `DELETE v1/reception/{blId}/presence` ; 88.3 expiration gardée à 120 s ; 88.4 409 à l'écriture des quantités si un autre terminal tient le BL (recommandé) ; 88.5 « reprendre » réservé à un droit (facultatif) ; 88.6 capacité `reservationBl` dans `GET v1/reception/parametres` (l'application bascule dessus) | Mobile, PrestigePOS | P2 |
+| 89 | Pointage BL : explication des écarts gardée sur le serveur (demande du pharmacien du 22/12) : `GET v1/reception/{blId}/explications`, `PUT` / `DELETE …/explications/{detailId}` avec `X-Client-Ref` ; une explication par ligne (`motif` fermé `CONFUSION` / `ERREUR_VENTE` / `ERREUR_LIVRAISON` / `CASSE_PERIME` / `AUTRE`, `detailConfonduId` facultatif, `commentaire` ≤ 120, auteur de la session, date du serveur) ; droits du pointage (`P_BL_MODIFIER_POINTAGE`) ; figée à la clôture (409 `BL_CLOS`) ; capacité `explicationsEcarts` dans `GET v1/reception/parametres` ; affichage web (colonne « Motif ») et rapport ; s'appuie sur D13 (`t_reception_anomalie`) ; à étudier après la fusion des demandes 86 à 88 | Mobile, PrestigePOS | P3 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.
