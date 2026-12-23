@@ -28,6 +28,27 @@
 //    hors ligne ou serveur injoignable : enregistrement local en secours (même chiffrement), envoyé ensuite avec la
 //    même clé `X-Client-Ref` (idempotente : un nouvel essai ne crée jamais un doublon) ; route absente (404 / 405 /
 //    501) : retour au stockage du terminal.
+// 5.23.0 — contrat définitif du serveur (23/12, docs/serveur/CONTRAT_SERVEUR_2026-12-23_demande89.md, recette 1410420ca) :
+//  - bascule sur le serveur SEULEMENT si GET v1/reception/parametres annonce `explicationsEcartsV2: true` ; le nom de
+//    départ `explicationsEcarts` n'active plus rien (le serveur ne l'annonce pas) ; sans V2 : stockage du terminal,
+//    appels et écrans de la 5.22 à l'identique ;
+//  - GET : `data` liste ; PUT : `data` objet (commentaire RENDU par le serveur, auteur de la session, heure `le` du
+//    serveur, affichés sous la ligne et dans le PDF) ; DELETE : 200 même sans explication (donc envoyé pour toute
+//    explication affichée, même jamais confirmée) ;
+//  - commentaire : plus de troncature locale avec V2 (la saisie reste limitée à 200, compteur) ; 400 COMMENTAIRE :
+//    `msg` du serveur affiché ;
+//  - refus (`msg` tel quel) : 403, 404 BL_INCONNU / LIGNE_INCONNUE, 400, 409 BL_OCCUPE, 409 CLIENT_REF : rien n'est
+//    effacé ; une entrée en attente refusée pour de bon (400, 403, 404, 409 CLIENT_REF) reste sur le terminal, marquée
+//    « refusée » avec le message ([ExplicationEcart.refus]), sans renvoi automatique : « Modifier l'explication »
+//    (clé neuve) ou « Supprimer » ; 409 BL_OCCUPE : reste en attente ; 401 : traitement de session existant
+//    (reconnexion et requête rejouée par l'intercepteur), puis en attente ; 500 / réseau : en attente, renvoyée plus
+//    tard avec la MÊME clé. La copie du terminal n'est effacée que sur un 200 (et sur un 409 BL_CLOS explicite,
+//    traitement gardé, jamais envoyé) ;
+//  - reprise des explications créées sur le terminal avant la bascule (5.19 à 5.22) : à la première ouverture du BL
+//    avec V2, lecture du serveur, puis envoi de chacune (une clé neuve par entrée, gardée pour les renvois) ; si le
+//    serveur a déjà une explication pour la même ligne, LE SERVEUR FAIT FOI : celle du serveur est gardée et la copie
+//    du terminal effacée (aucun écrasement d'une saisie faite ailleurs, peut-être plus récente) ;
+//  - clé `X-Client-Ref` : « BLE- » + UUID v4 = 40 caractères (le serveur en accepte 64).
 // Jamais de correction automatique du stock ni de la quantité. Sécurité : le commentaire n'est JAMAIS journalisé (ni
 // debugPrint, ni journal du terminal, ni message d'erreur) ; il ne quitte le terminal que vers le serveur de la session.
 import 'dart:async';
@@ -41,7 +62,7 @@ import 'package:prestige_vente_app/api/dio_client.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
 import 'package:prestige_vente_app/horsligne/horsligne.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
-import 'package:prestige_vente_app/reception/presence_bl.dart' show identifiantAppareilPresence;
+import 'package:prestige_vente_app/reception/presence_bl.dart' show PresencePointageBl;
 import 'package:uuid/uuid.dart';
 
 /// Longueur maximale du commentaire (caractères).
@@ -81,10 +102,15 @@ enum MotifEcart {
   }
 }
 
+/// 5.23.0 — Commentaire nettoyé SANS limite de longueur (serveur V2 : un commentaire trop long y est refusé en 400
+/// COMMENTAIRE, jamais tronqué) : caractères de contrôle et retours à la ligne remplacés par une espace, espaces réduites.
+String nettoyerCommentaireEcart(String s) =>
+    s.replaceAll(RegExp(r'[\x00-\x1F\x7F\u2028\u2029]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
 /// Commentaire nettoyé : caractères de contrôle et retours à la ligne remplacés par une espace, espaces réduites,
 /// [longueurMaxCommentaireEcart] caractères au plus.
 String normaliserCommentaireEcart(String s) {
-  final t = s.replaceAll(RegExp(r'[\x00-\x1F\x7F\u2028\u2029]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  final t = nettoyerCommentaireEcart(s);
   final r = t.runes.toList();
   return r.length <= longueurMaxCommentaireEcart ? t : String.fromCharCodes(r.take(longueurMaxCommentaireEcart)).trim();
 }
@@ -102,6 +128,8 @@ class ExplicationEcart {
     this.clientRef = '',
     this.aEnvoyer = false,
     this.supprimee = false,
+    this.refus = '',
+    this.reprise = false,
   });
 
   /// Ligne du BL (lg_BON_LIVRAISON_DETAIL).
@@ -123,7 +151,15 @@ class ExplicationEcart {
   /// Suppression à envoyer au serveur (entrée locale « pierre tombale »).
   final bool supprimee;
 
-  ExplicationEcart copie({bool? aEnvoyer, bool? supprimee, String? clientRef, DateTime? le}) => ExplicationEcart(
+  /// 5.23.0 — Entrée en attente refusée pour de bon par le serveur V2 (400, 403, 404, 409 CLIENT_REF) : message du
+  /// serveur ; gardée sur le terminal (jamais effacée sans un 200), plus renvoyée automatiquement. Vide sinon.
+  final String refus;
+
+  /// 5.23.0 — Explication créée sur le terminal avant la bascule (5.19 à 5.22), en cours de reprise par le serveur V2 :
+  /// jamais envoyée si le serveur a déjà une explication pour la même ligne (le serveur fait foi).
+  final bool reprise;
+
+  ExplicationEcart copie({bool? aEnvoyer, bool? supprimee, String? clientRef, DateTime? le, String? refus, bool? reprise}) => ExplicationEcart(
         detailId: detailId,
         motif: motif,
         detailConfonduId: detailConfonduId,
@@ -133,6 +169,8 @@ class ExplicationEcart {
         clientRef: clientRef ?? this.clientRef,
         aEnvoyer: aEnvoyer ?? this.aEnvoyer,
         supprimee: supprimee ?? this.supprimee,
+        refus: refus ?? this.refus,
+        reprise: reprise ?? this.reprise,
       );
 
   Map<String, dynamic> versJson() => {
@@ -145,10 +183,14 @@ class ExplicationEcart {
         if (clientRef.isNotEmpty) 'clientRef': clientRef,
         if (aEnvoyer) 'aEnvoyer': true,
         if (supprimee) 'supprimee': true,
+        if (refus.isNotEmpty) 'refus': refus,
+        if (reprise) 'reprise': true,
       };
 
-  /// Lecture (terminal ou serveur) ; null si illisible (motif inconnu, ligne absente).
-  static ExplicationEcart? lire(Object? o) {
+  /// Lecture (terminal ou serveur) ; null si illisible (motif inconnu, ligne absente). 5.23.0 : [serveur] : réponse
+  /// du serveur V2, commentaire RENDU par lui gardé tel quel (aucun nettoyage ni troncature locale) ; terminal :
+  /// nettoyé sans troncature (les entrées des versions précédentes ont été tronquées à l'écriture).
+  static ExplicationEcart? lire(Object? o, {bool serveur = false}) {
     if (o is! Map) return null;
     final id = '${o['detailId'] ?? ''}'.trim();
     final motif = MotifEcart.deCode(o['motif']);
@@ -159,12 +201,16 @@ class ExplicationEcart {
       detailId: id,
       motif: motif,
       detailConfonduId: motif == MotifEcart.confusion && confondu.isNotEmpty ? confondu : null,
-      commentaire: normaliserCommentaireEcart('${o['commentaire'] ?? ''}'),
+      commentaire: serveur
+          ? (o['commentaire'] is String ? o['commentaire'] as String : '')
+          : nettoyerCommentaireEcart('${o['commentaire'] ?? ''}'),
       auteur: '${o['auteur'] ?? ''}'.trim(),
       le: le,
       clientRef: '${o['clientRef'] ?? ''}'.trim(),
       aEnvoyer: o['aEnvoyer'] == true,
       supprimee: o['supprimee'] == true,
+      refus: serveur ? '' : '${o['refus'] ?? ''}'.trim(),
+      reprise: !serveur && o['reprise'] == true,
     );
   }
 
@@ -178,18 +224,25 @@ class ExplicationEcart {
       other.auteur == auteur &&
       other.le == le &&
       other.aEnvoyer == aEnvoyer &&
-      other.supprimee == supprimee;
+      other.supprimee == supprimee &&
+      other.refus == refus &&
+      other.reprise == reprise;
 
   @override
-  int get hashCode => Object.hash(detailId, motif, detailConfonduId, commentaire, auteur, le, aEnvoyer, supprimee);
+  int get hashCode => Object.hash(detailId, motif, detailConfonduId, commentaire, auteur, le, aEnvoyer, supprimee, refus, reprise);
 
-  /// Jamais le commentaire (sécurité : rien de saisi ne part dans un journal par erreur).
+  /// Jamais le commentaire, l'auteur ni le message de refus (sécurité : rien de saisi ne part dans un journal).
   @override
-  String toString() => 'ExplicationEcart($detailId, ${motif.code}${aEnvoyer ? ', à envoyer' : ''}${supprimee ? ', supprimée' : ''})';
+  String toString() =>
+      'ExplicationEcart($detailId, ${motif.code}${aEnvoyer ? ', à envoyer' : ''}${supprimee ? ', supprimée' : ''}${refus.isNotEmpty ? ', refusée' : ''})';
 }
 
-/// Nouvelle clé `X-Client-Ref` d'une écriture d'explication.
+/// Nouvelle clé `X-Client-Ref` d'une écriture d'explication : « BLE- » + UUID v4, 40 caractères (5.23.0 : le serveur
+/// en accepte [longueurMaxCleExplication]).
 String nouvelleCleExplication() => 'BLE-${const Uuid().v4()}';
+
+/// 5.23.0 — Longueur maximale d'une clé `X-Client-Ref` acceptée par le serveur (400 CLIENT_REF au-delà).
+const int longueurMaxCleExplication = 64;
 
 // ---------------------------------------------------------------------------
 // Stockage chiffré du terminal
@@ -262,16 +315,21 @@ enum IssueExplication {
   /// 5.20.0 — 409 sans code reconnu : refus, rien n'est effacé.
   conflit,
 
+  /// 5.23.0 — 409 `CLIENT_REF` : clé déjà utilisée pour un autre BL, une autre ligne ou une autre opération ; refus,
+  /// rien n'est effacé (une entrée en attente avec cette clé est marquée refusée : la même clé échouerait toujours).
+  cleClient,
+
   /// 403 : droit manquant (mêmes droits que le pointage).
   interdit,
 
-  /// 400 : refus de la saisie (motif, ligne, commentaire).
+  /// 400 : refus de la saisie (motif, ligne, commentaire, JSON, clé trop longue) ; 404 du service (BL_INCONNU,
+  /// LIGNE_INCONNUE).
   refusee,
 
   /// 401 : session absente (traitement de session existant).
   session,
 
-  /// Réseau, délai, 5xx, réponse illisible : nouvel essai plus tard.
+  /// Réseau, délai, 5xx (500 ECHEC : rien enregistré), réponse illisible : nouvel essai plus tard, même clé.
   erreur,
 }
 
@@ -323,10 +381,14 @@ class DioExplicationsEcartsApi implements ExplicationsEcartsApi {
       final code = '${j?['code'] ?? ''}'.trim().toUpperCase();
       if (code == 'BL_CLOS') return IssueExplication.blClos;
       if (code == 'BL_OCCUPE') return IssueExplication.blOccupe;
+      if (code == 'CLIENT_REF') return IssueExplication.cleClient;
       return IssueExplication.conflit;
     }
     if (statut == 400) return IssueExplication.refusee;
     if (statut == 404) {
+      // 5.23.0 : codes du contrat définitif.
+      final code = '${j?['code'] ?? ''}'.trim().toUpperCase();
+      if (code == 'BL_INCONNU' || code == 'LIGNE_INCONNUE') return IssueExplication.refusee;
       // 404 du service (« Ce BL n'existe pas. », ligne inconnue) : refus ; page de Payara, réponse vide ou autre
       // message : route absente (serveur sans la demande 89).
       final m = j == null ? '' : '${j['code'] ?? ''} ${j['msg'] ?? j['message'] ?? ''}';
@@ -345,8 +407,8 @@ class DioExplicationsEcartsApi implements ExplicationsEcartsApi {
   static List<ExplicationEcart> _liste(Object? corps) {
     final j = corpsJson(corps);
     final d = j?['data'];
-    if (d is List) return d.map(ExplicationEcart.lire).whereType<ExplicationEcart>().toList();
-    if (d is Map) return [if (ExplicationEcart.lire(d) case final e?) e];
+    if (d is List) return d.map((o) => ExplicationEcart.lire(o, serveur: true)).whereType<ExplicationEcart>().toList();
+    if (d is Map) return [if (ExplicationEcart.lire(d, serveur: true) case final e?) e];
     return const [];
   }
 
@@ -358,7 +420,8 @@ class DioExplicationsEcartsApi implements ExplicationsEcartsApi {
       if (lecture && issue == IssueExplication.ok && corpsJson(r.data)?['data'] is! List) {
         return (issue: IssueExplication.erreur, explications: const <ExplicationEcart>[], message: null);
       }
-      final message = issue == IssueExplication.blOccupe ? messageBlOccupe(r.data) : _message(r.data);
+      // 5.23.0 : `msg` du serveur affiché tel quel (BL_OCCUPE compris) ; sans `msg` : message de la 5.20.
+      final message = _message(r.data) ?? (issue == IssueExplication.blOccupe ? messageBlOccupe(r.data) : null);
       return (issue: issue, explications: issue == IssueExplication.ok ? _liste(r.data) : const <ExplicationEcart>[], message: message);
     } catch (_) {
       return (issue: IssueExplication.erreur, explications: const <ExplicationEcart>[], message: null);
@@ -415,7 +478,7 @@ class ExplicationsEcarts {
   ExplicationsEcarts(
       {CoffreExplications? coffre, this.api, DateTime Function()? horloge, bool Function()? capacite, bool Function()? horsLigne, Future<String?> Function()? appareil})
       : coffre = coffre ?? const CoffreExplicationsSecurise(),
-        appareil = appareil ?? identifiantAppareilPresence,
+        appareil = appareil ?? (() => PresencePointageBl.appareil()),
         horloge = horloge ?? DateTime.now,
         capacite = capacite ?? (() => ControleBlServeur.instance.explicationsEcarts),
         horsLigne = horsLigne ?? (() => HorsLigne.instance.offline);
@@ -429,7 +492,8 @@ class ExplicationsEcarts {
   ExplicationsEcartsApi Function()? api;
   DateTime Function() horloge;
 
-  /// 5.20.0 — identifiant du terminal envoyé au serveur (même que la présence du pointage BL, 5.17.0).
+  /// 5.20.0 — identifiant du terminal envoyé au serveur (même que la présence du pointage BL, 5.17.0 ; 5.23.0 : même
+  /// source que la réservation, demande 88 : PresencePointageBl.appareil).
   Future<String?> Function() appareil;
   bool Function() capacite;
   bool Function() horsLigne;
@@ -470,6 +534,9 @@ class ExplicationsEcarts {
   }
 
   bool get _serveurPossible => capacite() && !horsLigne() && api != null;
+
+  /// 5.23.0 — Serveur V2 annoncé et routes branchées (en ligne ou non).
+  bool get _serveurV2 => capacite() && api != null;
 
   /// Entrées locales d'un BL (ligne → explication), après la purge (60 jours, autre serveur / officine).
   Future<Map<String, ExplicationEcart>> _locales(ContexteExplications ctx, String blId) async {
@@ -521,20 +588,25 @@ class ExplicationsEcarts {
     }
   }
 
-  /// Explications du BL (ligne → explication). Serveur avec la demande 89 : envoi des enregistrements en attente,
-  /// puis lecture du serveur (les entrées encore en attente l'emportent) ; sinon (ou en échec) : celles du terminal.
+  /// Explications du BL (ligne → explication). Serveur V2 : reprise des explications créées sur le terminal avant la
+  /// bascule ([_reprendre]), envoi des enregistrements en attente, puis lecture du serveur (les entrées encore en
+  /// attente ou refusées l'emportent, sauf une suppression refusée) ; sinon (ou en échec) : celles du terminal.
   Future<Map<String, ExplicationEcart>> charger(ContexteExplications ctx, String blId) async {
     if (_serveurPossible) {
-      await envoyerEnAttente(ctx, blId);
-      if (_serveurPossible) {
+      final repris = await _reprendre(ctx, blId);
+      if (repris) await envoyerEnAttente(ctx, blId);
+      if (repris && _serveurPossible) {
         appelsServeur++;
         final r = await api!().lire(blId);
         if (r.issue == IssueExplication.ok) {
           final locales = await _locales(ctx, blId);
-          return {
-            for (final e in r.explications) e.detailId: e,
-            for (final l in locales.values) l.detailId: l,
-          }..removeWhere((_, e) => e.supprimee);
+          final m = {for (final e in r.explications) e.detailId: e};
+          for (final l in locales.values) {
+            // Suppression refusée pour de bon : l'explication du serveur reste affichée.
+            if (l.supprimee && l.refus.isNotEmpty) continue;
+            m[l.detailId] = l;
+          }
+          return m..removeWhere((_, e) => e.supprimee);
         }
         if (r.issue == IssueExplication.routeAbsente) _routeAbsente();
         if (r.issue == IssueExplication.blClos) {
@@ -547,13 +619,43 @@ class ExplicationsEcarts {
     return locales..removeWhere((_, e) => e.supprimee);
   }
 
+  /// 5.23.0 — Reprise des explications créées sur le terminal avant la bascule (5.19 à 5.22 : ni « à envoyer », ni
+  /// refusées), et de celles dont la reprise n'a pas encore abouti : lecture du serveur d'abord ; ligne déjà expliquée
+  /// sur le serveur → le serveur fait foi, copie du terminal effacée ; sinon → entrée « à envoyer » avec une clé neuve
+  /// (gardée pour les renvois). Faux si la lecture a échoué (rien n'est envoyé : nouvel essai à la prochaine ouverture).
+  Future<bool> _reprendre(ContexteExplications ctx, String blId) async {
+    final locales = await _locales(ctx, blId);
+    final aReprendre = [
+      for (final l in locales.values)
+        if ((!l.aEnvoyer || l.reprise) && !l.supprimee && l.refus.isEmpty) l,
+    ];
+    if (aReprendre.isEmpty) return true;
+    appelsServeur++;
+    final r = await api!().lire(blId);
+    if (r.issue != IssueExplication.ok) {
+      if (r.issue == IssueExplication.routeAbsente) _routeAbsente();
+      if (r.issue == IssueExplication.blClos) await effacerBl(ctx, blId);
+      return false;
+    }
+    final surLeServeur = {for (final e in r.explications) e.detailId};
+    for (final l in aReprendre) {
+      if (surLeServeur.contains(l.detailId)) {
+        await _oublierLocale(ctx, blId, l.detailId);
+      } else if (!l.reprise || l.clientRef.isEmpty) {
+        await _garderLocale(ctx, blId, l.copie(aEnvoyer: true, reprise: true, clientRef: l.clientRef.isEmpty || !l.aEnvoyer ? nouvelleCleExplication() : l.clientRef));
+      }
+    }
+    return true;
+  }
+
   /// Enregistre (ou remplace) l'explication [e] de sa ligne.
   Future<ResultatExplication> enregistrer(ContexteExplications ctx, String blId, ExplicationEcart e) async {
     final x = ExplicationEcart(
       detailId: e.detailId,
       motif: e.motif,
       detailConfonduId: e.motif == MotifEcart.confusion ? e.detailConfonduId : null,
-      commentaire: normaliserCommentaireEcart(e.commentaire),
+      // 5.23.0 : serveur V2 : nettoyé sans troncature (trop long : 400 COMMENTAIRE du serveur, affiché) ; sinon : 5.22.
+      commentaire: _serveurV2 ? nettoyerCommentaireEcart(e.commentaire) : normaliserCommentaireEcart(e.commentaire),
       auteur: e.auteur.trim(),
       le: horloge(),
       clientRef: nouvelleCleExplication(),
@@ -564,6 +666,7 @@ class ExplicationsEcarts {
       switch (r.issue) {
         case IssueExplication.ok:
           await _oublierLocale(ctx, blId, x.detailId);
+          // 5.23.0 : explication RENDUE par le serveur (commentaire nettoyé, auteur de la session, heure du serveur).
           final lu = r.explications.where((s) => s.detailId == x.detailId).firstOrNull;
           return (issue: IssueEnregistrement.serveur, explication: lu ?? x, message: null);
         case IssueExplication.blClos:
@@ -573,6 +676,9 @@ class ExplicationsEcarts {
         case IssueExplication.conflit:
           // 5.20.0 : rien n'est effacé, rien n'est gardé de cette saisie.
           return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'BL ouvert sur un autre terminal : explication non enregistrée.');
+        case IssueExplication.cleClient:
+          // 5.23.0 : 409 CLIENT_REF : refus, rien n'est effacé.
+          return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'Explication refusée par le serveur.');
         case IssueExplication.interdit:
           return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'Action non autorisée pour ce compte.');
         case IssueExplication.refusee:
@@ -595,8 +701,10 @@ class ExplicationsEcarts {
 
   /// Supprime l'explication de la ligne [detailId] ([existante] : celle affichée, pour savoir si le serveur la connaît).
   Future<ResultatExplication> supprimer(ContexteExplications ctx, String blId, String detailId, {ExplicationEcart? existante}) async {
-    final connueDuServeur = existante != null && !existante.aEnvoyer;
-    if (!connueDuServeur || !(capacite() && api != null)) {
+    // 5.23.0 : serveur V2 : DELETE répond 200 même sans explication : envoyé pour toute explication affichée (même
+    // une entrée en attente, peut-être reçue par le serveur malgré une réponse perdue). Sans V2 : règle de la 5.22.
+    final connueDuServeur = existante != null && (!existante.aEnvoyer || _serveurV2);
+    if (!connueDuServeur || !_serveurV2) {
       // Jamais envoyée au serveur : effacée sur le terminal, rien à envoyer.
       await _oublierLocale(ctx, blId, detailId);
       return (issue: IssueEnregistrement.terminal, explication: null, message: null);
@@ -614,6 +722,7 @@ class ExplicationsEcarts {
           return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'Ce BL est clos : suppression refusée.');
         case IssueExplication.blOccupe:
         case IssueExplication.conflit:
+        case IssueExplication.cleClient:
         case IssueExplication.interdit:
         case IssueExplication.refusee:
           return (issue: IssueEnregistrement.refusee, explication: null, message: r.message ?? 'Suppression refusée par le serveur.');
@@ -626,17 +735,19 @@ class ExplicationsEcarts {
           break;
       }
     }
-    await _garderLocale(ctx, blId, existante.copie(supprimee: true, aEnvoyer: true, clientRef: ref, le: horloge()));
+    await _garderLocale(ctx, blId, existante.copie(supprimee: true, aEnvoyer: true, clientRef: ref, le: horloge(), refus: '', reprise: false));
     return (issue: IssueEnregistrement.enAttente, explication: null, message: null);
   }
 
   /// Envoie au serveur (demande 89) les explications du BL enregistrées sur le terminal ; renvoie le nombre restant.
-  /// Même clé `X-Client-Ref` qu'au premier essai pour une entrée en attente (idempotence).
+  /// Même clé `X-Client-Ref` qu'au premier essai pour une entrée en attente (idempotence). 5.23.0 : une entrée
+  /// refusée pour de bon (400, 403, 404, 409 CLIENT_REF) est marquée refusée et gardée (effacée seulement sur un 200) ;
+  /// les entrées refusées ne sont plus renvoyées automatiquement.
   Future<int> envoyerEnAttente(ContexteExplications ctx, String blId) async {
-    final locales = await _locales(ctx, blId);
+    final locales = (await _locales(ctx, blId)).values.where((l) => l.refus.isEmpty).toList();
     if (locales.isEmpty) return 0;
     var restant = locales.length;
-    for (final l in locales.values) {
+    for (final l in locales) {
       if (!_serveurPossible) break;
       final ref = l.clientRef.isEmpty ? nouvelleCleExplication() : l.clientRef;
       if (l.clientRef.isEmpty) await _garderLocale(ctx, blId, l.copie(clientRef: ref, aEnvoyer: true));
@@ -644,13 +755,17 @@ class ExplicationsEcarts {
       final app = await _appareil();
       final r = l.supprimee
           ? await api!().supprimer(blId, l.detailId, clientRef: ref, appareil: app)
-          : await api!().ecrire(blId, l, clientRef: ref, appareil: app);
+          : await api!().ecrire(blId, l.copie(clientRef: ref), clientRef: ref, appareil: app);
       switch (r.issue) {
         case IssueExplication.ok:
+          await _oublierLocale(ctx, blId, l.detailId);
+          restant--;
         case IssueExplication.refusee:
         case IssueExplication.interdit:
-          // Envoyée, ou refusée pour de bon (ligne inconnue, saisie refusée, droit) : plus renvoyée.
-          await _oublierLocale(ctx, blId, l.detailId);
+        case IssueExplication.cleClient:
+          // 5.23.0 : refusée pour de bon : gardée, marquée refusée (message du serveur), plus renvoyée.
+          await _garderLocale(
+              ctx, blId, l.copie(clientRef: ref, aEnvoyer: true, refus: r.message ?? 'Refusée par le serveur.'));
           restant--;
         case IssueExplication.blClos:
           await effacerBl(ctx, blId);
@@ -692,9 +807,21 @@ class ExplicationsEcarts {
 }
 
 /// Branche les routes de la demande 89 sur le client de la session (Prestige Mobile, lib/main.dart). Utilisées
-/// seulement quand le serveur annonce la capacité `explicationsEcarts`.
+/// seulement quand le serveur annonce la capacité `explicationsEcartsV2` (5.23.0 ; `explicationsEcarts` seul : rien).
 void activerExplicationsEcarts() {
   ExplicationsEcarts.instance.api = () => DioExplicationsEcartsApi();
+}
+
+/// 5.23.0 — « Par Prénom Nom · 22/12 21:05 » (auteur et heure rendus par le serveur V2) ; vide si aucun des deux.
+String auteurHeureExplication(ExplicationEcart e) {
+  final h = e.le.millisecondsSinceEpoch == 0 ? '' : _heureExplication(e.le);
+  final a = e.auteur.trim();
+  return [if (a.isNotEmpty) 'Par $a', if (h.isNotEmpty) h].join(' · ');
+}
+
+String _heureExplication(DateTime d) {
+  String n(int v) => v.toString().padLeft(2, '0');
+  return '${n(d.day)}/${n(d.month)} ${n(d.hour)}:${n(d.minute)}';
 }
 
 /// Statuts de BL qui valent clôture du pointage (aucun aujourd'hui sur le serveur : TERMINE = toutes les lignes

@@ -159,7 +159,8 @@ void main() {
           final c = DioExplicationsEcartsApi(() => apiSession.dio);
           final r = await c.ecrire('bl1', _e('d1'), clientRef: 'BLE-fictif-3', appareil: _appareil);
           expect(r.issue, IssueExplication.blOccupe);
-          expect(r.message, 'BL ouvert sur un autre terminal (AGENT FICTIF DEUX, appareil TERMINAL FICTIF 2) : explication non enregistrée.');
+          // 5.23.0 (contrat définitif) : `msg` du serveur affiché tel quel ; sans `msg` : message de la 5.20 (messageBlOccupe).
+          expect(r.message, 'Ce BL est ouvert sur un autre terminal.');
           final d = await c.supprimer('bl1', 'd1', clientRef: 'BLE-fictif-4', appareil: _appareil);
           expect(d.issue, IssueExplication.blOccupe);
         }));

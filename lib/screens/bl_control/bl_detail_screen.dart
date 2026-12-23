@@ -19,6 +19,10 @@
 //  - « Expliquer l'écart » sur une ligne en écart (motif, produit confondu, commentaire ; lib/reception/
 //    explications_ecarts.dart) : seulement si la saisie est possible (droit de modifier le pointage, BL non tenu par
 //    un autre terminal : verrou de la 5.17.0) ; le motif s'affiche sous la ligne.
+// 5.23.0 (demande 89, serveur qui annonce `explicationsEcartsV2`) : sous le motif, l'auteur et l'heure rendus par le
+//   serveur (« Par … · 22/12 21:05 ») ; explication refusée par le serveur (gardée sur le terminal) : « Non
+//   enregistrée sur le serveur : <message du serveur> ». « Expliquer l'écart » reste permis sur un BL entré en stock
+//   (droit de modifier le pointage, BL non réservé ailleurs). Sans V2 : affichage de la 5.22.
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -1033,8 +1037,21 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
                 maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Pal.ink)),
             if (e.commentaire.isNotEmpty)
               Text('« ${e.commentaire} »', maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Pal.ink)),
-            if (e.aEnvoyer)
-              const Text('Gardée sur ce terminal, envoi au serveur en attente', style: TextStyle(fontSize: 12, color: Pal.muted)),
+            if (e.refus.isNotEmpty)
+              Text('Non enregistrée sur le serveur : ${e.refus}',
+                  key: ValueKey('motif-refus-${item.id}'),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Color(0xFFB91C1C)))
+            else if (e.aEnvoyer)
+              const Text('Gardée sur ce terminal, envoi au serveur en attente', style: TextStyle(fontSize: 12, color: Pal.muted))
+            else if (ControleBlServeur.instance.explicationsEcartsV2 && auteurHeureExplication(e).isNotEmpty)
+              // 5.23.0 : auteur et heure rendus par le serveur V2.
+              Text(auteurHeureExplication(e),
+                  key: ValueKey('motif-auteur-${item.id}'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Pal.muted)),
           ]),
         ),
       ]),

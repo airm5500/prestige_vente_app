@@ -108,9 +108,11 @@ void main() {
         expect((await c.lire('bl6')).issue, IssueExplication.erreur, reason: 'réponse sans data : illisible');
       }));
 
-  test('capacité `explicationsEcarts` lue dans GET v1/reception/parametres ; service : serveur avec elle, terminal sans elle',
+  // 5.23.0 : capacité `explicationsEcartsV2` (contrat définitif du 23/12) ; `explicationsEcarts` seul : garde_5230 /
+  // explications_v2_5230_integration_test.
+  test('capacité `explicationsEcartsV2` lue dans GET v1/reception/parametres ; service : serveur avec elle, terminal sans elle',
       () => avecVraiHttp(() async {
-            srv.routes['GET /reception/parametres'] = (_) => const ReponseLocale({'success': true, 'controleBlCentralise': true, 'explicationsEcarts': true});
+            srv.routes['GET /reception/parametres'] = (_) => const ReponseLocale({'success': true, 'controleBlCentralise': true, 'explicationsEcartsV2': true});
             await ControleBlServeur.instance.actualiser(api.dio);
             expect(ControleBlServeur.instance.explicationsEcarts, isTrue);
             final coffre = CoffreExplicationsMemoire();

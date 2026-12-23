@@ -13,8 +13,8 @@ String _lire(String p) => File(p).readAsStringSync();
 final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|JournalTerminal');
 
 void main() {
-  test('version 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.22.0+76');
+  test('version 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.23.0+77');
     final note = _lire('docs/NOTE_VERSION_5.20.0.md');
     expect(note, startsWith('# Prestige Mobile V3 5.20.0+74'));
     expect(note, contains('200 caractères'));
@@ -81,7 +81,8 @@ void main() {
     expect(_lire('lib/reception/explications_ecarts.dart'), contains('const int longueurMaxCommentaireEcart = 200;'));
     final t = _lire('docs/serveur/TRANSMISSION_SERVEUR_2026-10-15.md');
     final d = t.indexOf('### Demande 89 — Pointage BL');
-    final section = t.substring(d, t.indexOf('## 5. Récapitulatif'));
+    // 5.23.0 : la demande 90 (réservation, « 120 s ») suit la 89 : section 89 bornée par elle.
+    final section = t.substring(d, t.contains('### Demande 90') ? t.indexOf('### Demande 90') : t.indexOf('## 5. Récapitulatif'));
     expect(section, isNot(contains('120')));
     expect(section, contains('**200 caractères au plus**'));
     expect(t, contains('`commentaire` ≤ 200,'));

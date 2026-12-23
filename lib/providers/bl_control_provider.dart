@@ -70,8 +70,10 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
   /// Explication de la ligne [detailId] ; null : aucune.
   ExplicationEcart? explication(String detailId) => _explications[detailId];
 
-  /// Toutes les explications du BL ouvert (rapport PDF).
-  Map<String, ExplicationEcart> get explications => Map.unmodifiable(_explications);
+  /// Toutes les explications du BL ouvert (rapport PDF). 5.23.0 : sauf celles que le serveur a refusées (jamais
+  /// enregistrées : gardées sur le terminal, montrées sous la ligne seulement).
+  Map<String, ExplicationEcart> get explications =>
+      Map.unmodifiable({for (final e in _explications.entries) if (e.value.refus.isEmpty) e.key: e.value});
 
   /// Serveur et officine de la session (clé du stockage des explications).
   ContexteExplications get contexteExplications {
@@ -99,7 +101,8 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
     final ctx = contexteExplications;
     Map<String, ExplicationEcart> lues;
     try {
-      if (blClosPourExplications(statutTraitement: bl.statutTraitement)) {
+      // 5.23.0 : serveur V2 : aucun effacement global hors d'un 409 BL_CLOS explicite (jamais envoyé) ; sans V2 : 5.22.
+      if (!explicationsEcarts().capacite() && blClosPourExplications(statutTraitement: bl.statutTraitement)) {
         await explicationsEcarts().effacerBl(ctx, bl.id);
         lues = const {};
       } else {

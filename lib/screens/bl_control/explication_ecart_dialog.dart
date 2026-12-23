@@ -3,6 +3,7 @@
 // Motif parmi la liste fermée (MotifEcart) ; motif « Confusion avec un autre produit » : choix d'une autre ligne du BL,
 // la suggestion (écart qui se compense peut-être) en tête, recherche par nom ou CIP ; commentaire court facultatif
 // (200 caractères depuis 5.20.0, « pas de nom de patient »). Modifier, supprimer. Aucune quantité n'est modifiée.
+// 5.23.0 : commentaire rendu nettoyé mais jamais tronqué ici (saisie limitée à 200 par le compteur).
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
@@ -160,7 +161,9 @@ class _ExplicationEcartDialogState extends State<ExplicationEcartDialog> {
                     supprimer: false,
                     motif: _motif,
                     confonduId: _motif == MotifEcart.confusion ? _confondu : null,
-                    commentaire: normaliserCommentaireEcart(_commentaire.text),
+                    // 5.23.0 : nettoyé sans troncature (la saisie est limitée à 200, compteur) ; le service tronque
+                    // encore sans serveur V2 (5.22), le serveur V2 refuse un commentaire trop long (400, message affiché).
+                    commentaire: nettoyerCommentaireEcart(_commentaire.text),
                   )),
           child: const Text('Enregistrer'),
         ),

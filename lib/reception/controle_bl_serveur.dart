@@ -21,7 +21,9 @@
 //   (explication des écarts du pointage BL gardée sur le serveur) ; absente : explications gardées sur le terminal.
 // 5.22.0 (demande 88) : `reservationBl: true` annonce la réservation du BL en pointage (POST v1/reception/{blId}/
 //   reservation, DELETE …/presence?appareil=…, 409 BL_OCCUPE à l'écriture des quantités : lib/reception/presence_bl.dart) ;
-//   absente : règle 5.17 (présence), comme avant. Une lecture déjà en cours est partagée (l'écran du BL l'attend avant
+//   absente : règle 5.17 (présence), comme avant.
+// 5.23.0 (demande 89, contrat définitif du 23/12) : SEUL `explicationsEcartsV2: true` annonce les routes des
+//   explications ; `explicationsEcarts` (nom de départ, que le serveur n'annonce pas) n'active plus rien. Une lecture déjà en cours est partagée (l'écran du BL l'attend avant
 //   sa première vérification) : aucune requête de plus.
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -55,9 +57,12 @@ class ControleBlServeur extends ChangeNotifier {
   /// 5.22.0 (demande 88) : le serveur réserve le BL ouvert en pointage à un seul terminal (`reservationBl: true`).
   bool get reservationBl => _reservation;
 
-  /// 5.19.0 (demande 89) : le serveur garde les explications des écarts du pointage BL (`explicationsEcarts: true`) ;
-  /// sinon elles restent sur le terminal (lib/reception/explications_ecarts.dart).
+  /// 5.19.0 (demande 89) : le serveur garde les explications des écarts du pointage BL ; sinon elles restent sur le
+  /// terminal (lib/reception/explications_ecarts.dart). 5.23.0 : vrai seulement avec `explicationsEcartsV2: true`.
   bool get explicationsEcarts => _explications;
+
+  /// 5.23.0 — Même valeur que [explicationsEcarts] (capacité `explicationsEcartsV2`).
+  bool get explicationsEcartsV2 => _explications;
 
   /// Diagnostic (tests) : lectures de GET v1/reception/parametres.
   int lectures = 0;
@@ -96,7 +101,8 @@ class ControleBlServeur extends ChangeNotifier {
       if (s == 200 && j is Map) {
         _appliquer(j['controleBlCentralise'] == true, '${j['comparaisonStockBl'] ?? ''}',
             mouvements: j['mouvementsPointageBl'] == true,
-            explications: j['explicationsEcarts'] == true,
+            // 5.23.0 : `explicationsEcartsV2` seulement (`explicationsEcarts` seul : rien).
+            explications: j['explicationsEcartsV2'] == true,
             reservation: j['reservationBl'] == true);
       } else if (s == 404 || s == 405 || s == 501) {
         _appliquer(false, '', mouvements: false, explications: false, reservation: false);
