@@ -191,7 +191,8 @@ void main() {
       await t.pump();
       await t.tap(_enregistrer);
       await t.pumpAndSettle();
-      expect(find.textContaining('ASSUREUR A ne paiera plus rien (800 avant)'), findsOneWidget);
+      // 5.21.0 : « avant → après » par assurance (remplace « ASSUREUR A ne paiera plus rien (800 avant) »).
+      expect((t.widget<Text>(find.byKey(const ValueKey('pec-avant-TP-A'))).data, t.widget<Text>(find.byKey(const ValueKey('pec-apres-TP-A'))).data), ('800', '0'));
       expect(gw.ecritures, 0);
     });
 

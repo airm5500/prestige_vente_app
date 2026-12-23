@@ -74,7 +74,14 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.20.0+74** (`pubspec.yaml`) : prix et taux de référence en vente
+Version en préparation (pas encore publiée) : **5.21.0+75** (`pubspec.yaml`) : répartition entre assurances (prix de
+référence, § 7 livré par le serveur le 22/12/2026) — après un enregistrement, par assurance le montant demandé, la
+part prise en charge et « plafonné », sous la ligne du panier et dans le panneau « Prise en charge » ; confirmation
+« passe en premier » avec « avant → après » par assurance (lecture seule) ; montants du serveur seulement, rien sans
+`parts` (voir `docs/NOTE_VERSION_5.21.0.md`). Aucune permission ni bibliothèque ajoutée, aucune demande serveur
+nouvelle. Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.20.0+74** (`pubspec.yaml`) : prix et taux de référence en vente
 assurance (transmission du serveur du 22/12/2026) — action « Prise en charge » dans la fenêtre « Modifier » d'une ligne,
 panneau par assurance (prix de référence, taux), « passe en premier » confirmé dans le bouton même, petite ligne sous le
 produit ; rien ne change sans la fonction (KEY_PRIX_REF_CAISSE à 0, serveur ancien) ; commentaire « Expliquer l'écart »
