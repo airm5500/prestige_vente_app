@@ -78,6 +78,13 @@ class GatewayPrixReferenceFictive implements VenteGateway, PrixReferenceGateway 
   /// § 7 (branche serveur en essai) : `parts` dans la réponse et route …/parts.
   bool avecParts = false;
 
+  /// 5.21.0 : assurances dont un plafond réduit la part sur la vente (`plafonne`), `parts: []` dans la réponse du
+  /// PUT (serveur qui n'a pas pu les lire), POST …/parts en échec (403, réseau : null) ou lent.
+  final Set<String> plafonnes = {};
+  bool partsVides = false;
+  bool partsPremierEnEchec = false;
+  Duration? delaiPartsPremier;
+
   /// Prochaine écriture : réponse perdue (appliquée ou non), `msgNet`, net absent, refus forcé, 403.
   bool perdreProchaine = false;
   bool perdreSansAppliquer = false;
@@ -147,7 +154,7 @@ class GatewayPrixReferenceFictive implements VenteGateway, PrixReferenceGateway 
       final demande = base * taux ~/ 100;
       final part = demande < reste ? demande : reste;
       reste -= part;
-      r.add(PartLigneTp(tiersPayantId: t.tpId, demande: demande, part: part));
+      r.add(PartLigneTp(tiersPayantId: t.tpId, demande: demande, part: part, plafonne: plafonnes.contains(t.tpId)));
     }
     return r;
   }
@@ -357,7 +364,7 @@ class GatewayPrixReferenceFictive implements VenteGateway, PrixReferenceGateway 
     return VenteOk(ReponseSaisieReference(
       net: msgNet != null || sansNet ? null : _net(),
       msgNet: msgNet,
-      parts: avecParts && avecPartsSaisie ? _parts(l) : null,
+      parts: avecParts && avecPartsSaisie ? (partsVides ? const [] : _parts(l)) : null,
     ));
   }
 
@@ -426,8 +433,9 @@ class GatewayPrixReferenceFictive implements VenteGateway, PrixReferenceGateway 
     required int valeur,
     required List<VenteTp> tierspayants,
   }) async {
-    appels.add('POST parts $detailId $tiersPayantId');
-    if (!avecParts || serveurAncien) return null; // 404 : route absente
+    appels.add('POST parts $detailId $tiersPayantId $valeur');
+    if (delaiPartsPremier case final d?) await Future<void>.delayed(d);
+    if (!avecParts || serveurAncien || partsPremierEnEchec) return null; // 404 : route absente ; 403 / réseau
     final l = _lignes.firstWhere((l) => l.detailId == detailId);
     return (avant: _parts(l), parts: _parts(l, premierForce: tiersPayantId));
   }

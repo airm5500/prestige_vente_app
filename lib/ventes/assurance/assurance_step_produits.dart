@@ -124,6 +124,8 @@ class AssuranceStepProduitsState extends State<AssuranceStepProduits> {
                 // 5.20.0 : prix et taux de référence, seulement si la fonction est active (sinon : panier d'avant).
                 sousLigne: c.prixReferenceActif ? c.resumePriseEnCharge : null,
                 supplement: c.prixReferenceActif ? (item) => _priseEnCharge(c, item) : null,
+                // 5.21.0 : répartition entre assurances rendue par le serveur (`parts`), sinon rien.
+                repartition: c.prixReferenceActif ? (item) => _repartition(c, item) : null,
               ),
               onDone: focusSearch,
               style: f.style,
@@ -134,6 +136,11 @@ class AssuranceStepProduitsState extends State<AssuranceStepProduits> {
     );
     return side == null ? cart : VenteSplitBody(panelKey: const ValueKey('assurance-panneau-client'), side: side, main: cart);
   }
+
+  /// 5.21.0 — répartition d'une ligne (montants du serveur, mis en forme seulement).
+  List<LigneRepartitionPanier> _repartition(AssuranceController c, SaleItemDetail item) => [
+        for (final l in c.repartitionDe(item)) (tpId: l.tpId, nom: l.nom, montants: l.montants, plafonne: l.plafonne),
+      ];
 
   /// 5.20.0 — action « Prise en charge » de la fenêtre « Modifier » (désactivée hors ligne).
   LigneSupplement? _priseEnCharge(AssuranceController c, SaleItemDetail item) {

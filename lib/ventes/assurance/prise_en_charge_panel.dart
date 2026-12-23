@@ -12,6 +12,13 @@
 //    en premier » avec « Annuler » à côté ; rien n'est envoyé avant ; un double appui rapide ne confirme pas ;
 //  - après succès : panneau fermé, lignes relues, net du serveur affiché, liste à la même place ;
 //  - clavier ouvert : le contenu défile, message et boutons restent au-dessus du clavier.
+//
+// 5.21.0 — répartition entre assurances (§ 7 livré par le serveur) :
+//  - « Répartition enregistrée » sous les assurances : par assurance, montant demandé, part prise en charge,
+//    « plafonné » ; montants rendus par le PUT (`parts`), jamais calculés ici ; rien sans `parts` (5.20.0) ;
+//  - confirmation « passe en premier » : « avant → après » de chaque assurance, lu par POST …/parts (lecture seule)
+//    quand le prix de référence n'a pas changé ; pendant la lecture, en cas d'échec, de 403, de 404 ou hors ligne : la
+//    confirmation est exactement celle de la 5.20.0 (aucun blocage, aucun message). Le délai de 0,7 s est inchangé.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -62,7 +69,8 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
   PlanReference? _aConfirmer;
   bool _confirmationPrete = false;
   Timer? _minuterie;
-  List<String> _effets = const [];
+  /// 5.21.0 : « avant → après » de chaque assurance (POST …/parts) ; vide = confirmation de la 5.20.0.
+  List<LigneAvantApres> _avantApres = const [];
   int _demandeEffets = 0;
 
   AssuranceController get _c => context.read<AssuranceController>();
@@ -119,7 +127,7 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
     _aConfirmer = null;
     _confirmationPrete = false;
     _minuterie?.cancel();
-    _effets = const [];
+    _avantApres = const [];
     _demandeEffets++;
     if (_ton == _Ton.confirmation) _message = null;
   }
@@ -150,9 +158,13 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
       });
       final demande = ++_demandeEffets;
       final valeur = int.tryParse(_saisies[choisie.tpId]!.valeur.trim()) ?? choisie.valeur;
+      // 5.21.0 : le serveur calcule l'aperçu avec le prix de référence ENREGISTRÉ (il ignore `valeur`) et sans tenir
+      // compte d'une autre assurance déjà en premier (que …/premier refusera) : dans ces deux cas, pas d'aperçu (il
+      // serait faux), confirmation de la 5.20.0.
+      if (valeur != choisie.valeur || _refs.any((r) => r.premier && r.tpId != choisie.tpId)) return;
       final parts = await _c.partsSiPremier(widget.detailId, choisie, valeur);
-      final effets = effetsPremier(parts, choisie, _refs);
-      if (mounted && demande == _demandeEffets && _aConfirmer == plan && effets.isNotEmpty) setState(() => _effets = effets);
+      final lignes = avantApresPremier(parts, _refs);
+      if (mounted && demande == _demandeEffets && _aConfirmer == plan && lignes.isNotEmpty) setState(() => _avantApres = lignes);
       return;
     }
     await _envoyer(plan);
@@ -178,7 +190,7 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
       _aConfirmer = null;
       _confirmationPrete = false;
       _minuterie?.cancel();
-      _effets = const [];
+      _avantApres = const [];
       if (item != null) _rebaser(_c.referencesDe(item));
       _message = r.message;
       _ton = r.avertissement ? _Ton.avertissement : _Ton.refus;
@@ -208,6 +220,7 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
     final clavier = MediaQuery.viewInsetsOf(context).bottom;
     final enregistrable = !_envoi && indisponible == null && _modifie && !c.finished;
     final confirmation = _aConfirmer?.aConfirmer;
+    final repartition = confirmation == null ? c.repartitionDe(item) : const <LigneRepartition>[];
     return Padding(
       padding: EdgeInsets.only(bottom: clavier),
       child: Column(key: const ValueKey('pec-panneau'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -230,12 +243,25 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
               const SizedBox(height: 8),
               for (final r in _refs)
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _ligne(r, item, enabled: !_envoi && indisponible == null)),
+              if (repartition.isNotEmpty) _repartition(repartition),
             ]),
           ),
         ),
         const Divider(height: 1, color: Pal.line),
         if (indisponible != null) _bandeau(indisponible, _Ton.refus, const ValueKey('pec-indisponible')),
-        if (_message != null) _bandeau([_message!, ..._effets].join('\n'), _ton, const ValueKey('pec-message')),
+        if (_message != null)
+          if (_ton == _Ton.confirmation && _avantApres.isNotEmpty)
+            // 5.21.0 : « avant → après » + message limités à 45 % de la hauteur visible (clavier ouvert, grande
+            // police) ; au-delà ils défilent, « Confirmer » reste visible. Sans aperçu : bandeau de la 5.20.0.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: (MediaQuery.sizeOf(context).height - clavier) * 0.45),
+              child: SingleChildScrollView(
+                key: const ValueKey('pec-message-defilement'),
+                child: _bandeau(_message!, _ton, const ValueKey('pec-message'), suite: _tableAvantApres(_avantApres)),
+              ),
+            )
+          else
+            _bandeau(_message!, _ton, const ValueKey('pec-message')),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Row(children: [
@@ -290,7 +316,65 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
     return false;
   }
 
-  Widget _bandeau(String texte, _Ton ton, Key key) {
+  /// 5.21.0 — « Répartition enregistrée » : montants rendus par le serveur après la dernière saisie.
+  Widget _repartition(List<LigneRepartition> lignes) => Container(
+        key: const ValueKey('pec-repartition'),
+        margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        decoration: BoxDecoration(color: const Color(0xFFF6F8FB), borderRadius: BorderRadius.circular(10)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          const Text('Répartition enregistrée', style: TextStyle(fontSize: 12.5, color: Pal.muted, fontWeight: FontWeight.w600)),
+          for (final l in lignes)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Column(key: ValueKey('pec-repartition-${l.tpId}'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(l.nom, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Pal.ink)),
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: l.montants),
+                    if (l.plafonne) const TextSpan(text: ' · plafonné', style: TextStyle(color: Color(0xFF9A3412), fontWeight: FontWeight.w600)),
+                  ]),
+                  style: const TextStyle(fontSize: 13, color: Pal.ink),
+                ),
+              ]),
+            ),
+        ]),
+      );
+
+  /// 5.21.0 — « avant → après » de chaque assurance dans la confirmation (montants de POST …/parts) : tableau
+  /// « Part | avant | après » (colonnes alignées, noms longs sur deux lignes).
+  Widget _tableAvantApres(List<LigneAvantApres> lignes) {
+    const style = TextStyle(fontSize: 13, color: Pal.navy);
+    const gras = TextStyle(fontSize: 13, color: Pal.navy, fontWeight: FontWeight.w700);
+    const entete = TextStyle(fontSize: 12, color: Pal.navy, fontWeight: FontWeight.w600);
+    Widget nombre(String t, TextStyle s, {Key? key}) =>
+        Padding(padding: const EdgeInsets.only(left: 10, top: 2), child: Text(t, key: key, textAlign: TextAlign.right, style: s));
+    return KeyedSubtree(
+      key: const ValueKey('pec-avant-apres'),
+      child: Table(
+        columnWidths: const {0: FlexColumnWidth(), 1: IntrinsicColumnWidth(), 2: IntrinsicColumnWidth()},
+        defaultVerticalAlignment: TableCellVerticalAlignment.top,
+        children: [
+          TableRow(children: [
+            const Text('Part', style: entete),
+            nombre('avant', entete),
+            nombre('après', entete),
+          ]),
+          for (final l in lignes)
+            TableRow(children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(l.nom, key: ValueKey('pec-avant-apres-nom-${l.tpId}'), maxLines: 2, overflow: TextOverflow.ellipsis, style: style),
+              ),
+              nombre(Constants.formatNumber(l.avant), style, key: ValueKey('pec-avant-${l.tpId}')),
+              nombre(Constants.formatNumber(l.apres), gras, key: ValueKey('pec-apres-${l.tpId}')),
+            ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _bandeau(String texte, _Ton ton, Key key, {Widget? suite}) {
     final (fond, encre, icone) = switch (ton) {
       _Ton.refus => (const Color(0xFFFEF2F2), const Color(0xFF991B1B), Icons.error_outline),
       _Ton.avertissement => (const Color(0xFFFFF7ED), const Color(0xFF9A3412), Icons.warning_amber_rounded),
@@ -304,7 +388,15 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(icone, size: 18, color: encre),
         const SizedBox(width: 8),
-        Expanded(child: Text(texte, style: TextStyle(fontSize: 13, color: encre, height: 1.3))),
+        Expanded(
+          child: suite == null
+              ? Text(texte, style: TextStyle(fontSize: 13, color: encre, height: 1.3))
+              // 5.21.0 : le tableau d'abord (il reste visible clavier ouvert), puis le message de la 5.20.0.
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                  suite,
+                  Padding(padding: const EdgeInsets.only(top: 6), child: Text(texte, style: TextStyle(fontSize: 13, color: encre, height: 1.3))),
+                ]),
+        ),
       ]),
     );
   }

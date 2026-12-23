@@ -341,6 +341,7 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
     _netAt = -1;
     _finished = false;
     _couvertureMessage = null;
+    _repartitions.clear();
     remiseEtat.vider();
     _notify();
   }
@@ -911,7 +912,33 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
   /// Ligne relue du panier (null : plus dans le panier).
   SaleItemDetail? ligne(String detailId) => _items.where((i) => i.lgPREENREGISTREMENTDETAILID == detailId).firstOrNull;
 
-  /// § 7 (en essai) : parts si [ref] passait en premier ; null sans la route.
+  // 5.21.0 — répartition entre assurances rendue par le PUT de saisie (`parts`). EN MÉMOIRE seulement, le temps de
+  // l'écran (jamais écrite sur l'appareil, jamais journalisée) ; montrée tant que rien n'a bougé sur la vente depuis
+  // la réponse (même vente, même compteur de modifications, mêmes références relues sur la ligne). Après toute autre
+  // modification, elle disparaît : le téléphone ne la recalcule jamais.
+  final Map<String, ({String venteId, int changes, List<ReferenceTp> refs, List<PartLigneTp> parts})> _repartitions = {};
+
+  static bool _memesReferences(List<ReferenceTp>? a, List<ReferenceTp>? b) {
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (x.tpId != y.tpId || x.valeur != y.valeur || x.taux != y.taux || x.defaut != y.defaut || x.premier != y.premier) return false;
+    }
+    return true;
+  }
+
+  /// Répartition rendue par le serveur pour cette ligne, dans l'ordre des assurances ; vide : rien à montrer
+  /// (serveur sans `parts`, `parts` vide, vente modifiée depuis, fonction inactive) → affichage de la 5.20.0.
+  List<LigneRepartition> repartitionDe(SaleItemDetail item) {
+    final r = _repartitions[item.lgPREENREGISTREMENTDETAILID];
+    if (r == null || r.venteId != _venteId || r.changes != _changes) return const [];
+    final refs = referencesDe(item);
+    if (refs.isEmpty || !_memesReferences(r.refs, item.referencesTp)) return const [];
+    return repartitionAffichee(r.parts, refs);
+  }
+
+  /// § 7 : parts si [ref] passait en premier (POST …/parts, lecture seule, jamais une écriture) ; null sans la route,
+  /// en cas d'échec, de 403, hors ligne.
   Future<({List<PartLigneTp> avant, List<PartLigneTp> parts})?> partsSiPremier(String detailId, ReferenceTp ref, int valeur) async {
     final gw = _refGw, id = _venteId;
     if (gw == null || id == null || !prixReferenceActif || serveurHorsLigne) return null;
@@ -943,6 +970,9 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
         String? arret;
         var fermer = false;
         final avertissements = <String>[];
+        // 5.21.0 : `parts` de la dernière saisie réussie ; oublié après un « premier » (la répartition a changé et
+        // …/premier ne la rend pas) ou une réponse perdue.
+        List<PartLigneTp>? partsLigne;
         for (final e in etapes) {
           final r = e.premier
               ? await gw.passerEnPremier(venteId: id, detailId: detailId, tiersPayantId: e.ref.tpId, valeur: e.valeur, taux: e.taux, tierspayants: _tpPayload)
@@ -958,6 +988,7 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
               final a = avertissementParts(value.parts, e.ref, e.taux, avecNom: avecNom);
               if (a != null) avertissements.add(a);
             }
+            partsLigne = e.premier ? null : value.parts;
             continue;
           }
           if (RefusPrixReference.fonctionAbsente(r)) {
@@ -970,6 +1001,7 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
             // Pas de réponse : ne pas supposer l'échec. Relecture, comparaison, puis l'utilisateur peut recommencer.
             ecrit = true;
             _changes++;
+            partsLigne = null;
             await _reload();
             relu = true;
             net = null;
@@ -1004,6 +1036,14 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
           }
         }
         if (ecrit) await _remember();
+        if (ecrit) {
+          final p = partsLigne;
+          if (p != null && p.isNotEmpty && id == _venteId && !_refAbsente) {
+            _repartitions[detailId] = (venteId: id, changes: _changes, refs: ligne(detailId)?.referencesTp ?? const [], parts: p);
+          } else {
+            _repartitions.remove(detailId);
+          }
+        }
         _notify();
         if (arret != null) return ResultatPriseEnCharge(succes: false, message: arret);
         if (fermer) return const ResultatPriseEnCharge(succes: false, fermer: true);
@@ -1206,6 +1246,7 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
     if (_activeTps.isEmpty) missing.add('tiers payants et bons');
     if (_activeTps.any((t) => (_bons[t.compteTp] ?? '').isEmpty)) missing.add('n° de bon');
     _changes = 1;
+    _repartitions.clear();
     _step = AssuranceStep.bonAndAyantDroit;
     _notify();
     await _run(_reload);

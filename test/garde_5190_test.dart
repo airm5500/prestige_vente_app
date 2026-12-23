@@ -17,8 +17,8 @@ String _lire(String p) => File(p).readAsStringSync();
 final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|JournalTerminal');
 
 void main() {
-  test('version 5.19.0+73 puis 5.20.0+74 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.20.0+74');
+  test('version 5.19.0+73 puis 5.20.0+74 puis 5.21.0+75 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.21.0+75');
     expect(_lire('docs/NOTE_VERSION_5.19.0.md'), startsWith('# Prestige Mobile V3 5.19.0+73'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.19.0+73**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.18.0+72**'));

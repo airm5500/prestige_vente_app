@@ -394,6 +394,11 @@
     "test/reseau/prix_reference_5200_reseau_test.dart": "reseau",
     "test/commentaire_200_5200_test.dart": "unitaires",
     "test/explications_89_5200_test.dart": "integration",
-    "test/garde_5200_test.dart": "non_regression"
+    "test/garde_5200_test.dart": "non_regression",
+    "test/repartition_5210_test.dart": "unitaires",
+    "test/repartition_5210_integration_test.dart": "integration",
+    "test/repartition_5210_ecrans_test.dart": "ecrans",
+    "test/reseau/repartition_5210_reseau_test.dart": "reseau",
+    "test/garde_5210_test.dart": "non_regression"
   }
 }

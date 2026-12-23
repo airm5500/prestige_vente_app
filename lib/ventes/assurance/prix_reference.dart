@@ -14,6 +14,12 @@
 //  - PUT …/ligne/{detailId}/premier (même corps) → 200 {success, net} | 400 (autre assurance déjà en premier) | 403 ;
 //  - § 7, en essai (branche serveur non livrée) : `parts` dans la réponse du PUT, POST …/ligne/{detailId}/parts
 //    (lecture seule) → {avant, parts}. Absents ou 404 : affichage simple, sans erreur.
+//  - 5.21.0 : § 7 livré dans la version commune (integration, commit 3032e0de8, relu le 22/12/2026). `parts`
+//    [{tiersPayantId, demande, part, plafonne}] du PUT de saisie affiché par assurance (sous la ligne et dans le
+//    panneau) ; POST …/parts appelé à la confirmation « passe en premier » pour montrer « avant → après ». Le serveur
+//    ne lit dans ce POST que `tiersPayantId`, `tierspayants` et `remiseId` (ni `valeur`, ni `taux`) : il n'est donc
+//    appelé que si le prix de référence n'a pas changé (sinon l'aperçu serait faux) ; échec, 403, 404, hors ligne :
+//    confirmation de la 5.20.0.
 // Journaux : ni nom de patient, ni numéro de bon, ni montant (rien n'est journalisé ici).
 import 'package:prestige_vente_app/api/models/assurance_sale_summary.dart';
 import 'package:prestige_vente_app/api/models/reference_tp.dart';
@@ -242,6 +248,7 @@ String? avertissementParts(List<PartLigneTp>? parts, ReferenceTp ref, int taux, 
 }
 
 /// § 7 : ce que la confirmation peut annoncer (« MUGEFCI ne paiera plus rien (800 avant) ») ; vide sans `parts`.
+/// 5.21.0 : la confirmation affiche désormais [avantApresPremier] (toutes les assurances) ; gardée pour la 5.20.0.
 List<String> effetsPremier(({List<PartLigneTp> avant, List<PartLigneTp> parts})? p, ReferenceTp choisie, List<ReferenceTp> refs) {
   if (p == null) return const [];
   final lignes = <String>[];
@@ -255,4 +262,69 @@ List<String> effetsPremier(({List<PartLigneTp> avant, List<PartLigneTp> parts})?
         : '${r.nom} paiera ${Constants.formatNumber(n.part)} (${Constants.formatNumber(a.part)} avant)');
   }
   return lignes;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 5.21.0 — répartition entre assurances (§ 7 livré dans la version commune du serveur, commit 3032e0de8)
+// ---------------------------------------------------------------------------------------------------------------
+//
+// Le téléphone n'affiche QUE les montants rendus par le serveur : aucune soustraction, aucune somme, aucun
+// pourcentage. Les fonctions ci-dessous ne font que ranger les éléments de `parts` / `avant` dans l'ordre des
+// assurances affichées (appariement par `tiersPayantId` = `tpId`) et mettre les montants en forme.
+
+/// Une assurance de la répartition rendue par le PUT de saisie (`parts`).
+class LigneRepartition {
+  final String tpId;
+  final String nom;
+
+  /// Montant demandé (sa base × son taux) et part obtenue, tels que rendus par le serveur.
+  final int demande;
+  final int part;
+
+  /// Un plafond de l'assurance réduira encore sa part sur la vente.
+  final bool plafonne;
+  const LigneRepartition({required this.tpId, required this.nom, required this.demande, required this.part, this.plafonne = false});
+
+  /// « 800 demandé, 200 pris en charge » (montants du serveur, sans calcul).
+  String get montants => '${Constants.formatNumber(demande)} demandé, ${Constants.formatNumber(part)} pris en charge';
+
+  @override
+  String toString() => 'LigneRepartition(…)';
+}
+
+/// Répartition à afficher, dans l'ordre de [refs] ; vide si `parts` est absent, vide, ou ne cite aucune assurance de
+/// la ligne (affichage simple de la 5.20.0).
+List<LigneRepartition> repartitionAffichee(List<PartLigneTp>? parts, List<ReferenceTp> refs) {
+  if (parts == null || parts.isEmpty) return const [];
+  return [
+    for (final r in refs)
+      if (parts.where((p) => p.tiersPayantId == r.tpId).firstOrNull case final p?)
+        LigneRepartition(tpId: r.tpId, nom: r.nom, demande: p.demande, part: p.part, plafonne: p.plafonne),
+  ];
+}
+
+/// Une assurance dans la confirmation « passe en premier » : ce qu'elle paie aujourd'hui (`avant`) et ce qu'elle
+/// paierait (`parts`), tels que rendus par POST …/parts.
+class LigneAvantApres {
+  final String tpId;
+  final String nom;
+  final int avant;
+  final int apres;
+  const LigneAvantApres({required this.tpId, required this.nom, required this.avant, required this.apres});
+
+  @override
+  String toString() => 'LigneAvantApres(…)';
+}
+
+/// « Avant → après » de chaque assurance de la ligne, dans l'ordre de [refs] ; vide sans réponse exploitable (la
+/// confirmation reste alors exactement celle de la 5.20.0). Une assurance absente de `avant` OU de `parts` est omise ;
+/// si aucune n'est dans les deux, rien n'est affiché.
+List<LigneAvantApres> avantApresPremier(({List<PartLigneTp> avant, List<PartLigneTp> parts})? p, List<ReferenceTp> refs) {
+  if (p == null || p.avant.isEmpty || p.parts.isEmpty) return const [];
+  return [
+    for (final r in refs)
+      if ((p.avant.where((x) => x.tiersPayantId == r.tpId).firstOrNull, p.parts.where((x) => x.tiersPayantId == r.tpId).firstOrNull)
+          case (final a?, final n?))
+        LigneAvantApres(tpId: r.tpId, nom: r.nom, avant: a.part, apres: n.part),
+  ];
 }

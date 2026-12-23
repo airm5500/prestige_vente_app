@@ -14,6 +14,10 @@ import 'package:prestige_vente_app/widgets/presentation_style.dart';
 import 'package:prestige_vente_app/widgets/sync_status.dart';
 import 'package:provider/provider.dart';
 
+/// 5.21.0 — une assurance de la répartition affichée sous une ligne : nom, « 800 demandé, 200 pris en charge »
+/// (montants du serveur), mention « plafonné ».
+typedef LigneRepartitionPanier = ({String tpId, String nom, String montants, bool plafonne});
+
 /// Ce dont le panier a besoin (lignes, état, opérations de la file de la vente).
 class CartSource {
   final List<SaleItemDetail> items;
@@ -36,6 +40,10 @@ class CartSource {
   /// 5.20.0 : action de plus dans la fenêtre « Modifier » de la ligne (« Prise en charge ») ; null = aucune.
   final LigneSupplement? Function(SaleItemDetail item)? supplement;
 
+  /// 5.21.0 (vente assurance) : répartition entre assurances rendue par le serveur, sous la petite ligne (montants
+  /// déjà mis en forme, aucun calcul ici) ; null ou vide = rien (panier exactement comme avant).
+  final List<LigneRepartitionPanier> Function(SaleItemDetail item)? repartition;
+
   const CartSource({
     required this.items,
     required this.cartError,
@@ -47,6 +55,7 @@ class CartSource {
     required this.removeLine,
     this.sousLigne,
     this.supplement,
+    this.repartition,
   });
 }
 
@@ -179,7 +188,8 @@ class VenteCartList extends StatelessWidget {
             );
           }
           final item = items[i];
-          final row = _DenseRow(item: item, over: _over(items, item), onEdit: edit, onDelete: delete, sousLigne: c.sousLigne?.call(item));
+          final row = _DenseRow(
+              item: item, over: _over(items, item), onEdit: edit, onDelete: delete, sousLigne: c.sousLigne?.call(item), repartition: c.repartition?.call(item));
           if (locked) return row;
           return Dismissible(
             key: ValueKey('ligne-${item.lgPREENREGISTREMENTDETAILID}'),
@@ -217,6 +227,7 @@ class VenteCartList extends StatelessWidget {
           onEdit: edit,
           onDelete: delete,
           sousLigne: c.sousLigne?.call(item),
+          repartition: c.repartition?.call(item),
         );
       },
     );
@@ -241,6 +252,44 @@ class _SousLigne extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 12, color: Pal.navy, fontWeight: FontWeight.w600)),
           ),
+        ]),
+      );
+}
+
+/// 5.21.0 — répartition entre assurances sous la petite ligne : par assurance, le nom (une ligne) puis « 800 demandé,
+/// 200 pris en charge · plafonné » (deux lignes au plus : les montants ne sont jamais coupés par un nom long).
+/// Petit texte gris.
+class _Repartition extends StatelessWidget {
+  final List<LigneRepartitionPanier> lignes;
+  const _Repartition(this.lignes);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        key: const ValueKey('ligne-repartition'),
+        padding: const EdgeInsets.only(left: 18, top: 1),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          for (final l in lignes)
+            Padding(
+              key: ValueKey('ligne-repartition-${l.tpId}'),
+              padding: const EdgeInsets.only(top: 1),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(l.nom,
+                    key: ValueKey('ligne-repartition-nom-${l.tpId}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Pal.ink, height: 1.25)),
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: l.montants),
+                    if (l.plafonne) const TextSpan(text: ' · plafonné', style: TextStyle(color: Color(0xFF9A3412), fontWeight: FontWeight.w600)),
+                  ]),
+                  key: ValueKey('ligne-repartition-montants-${l.tpId}'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: Pal.muted, height: 1.25),
+                ),
+              ]),
+            ),
         ]),
       );
 }
@@ -279,7 +328,8 @@ class _CartCard extends StatelessWidget {
   final void Function(SaleItemDetail)? onEdit;
   final void Function(SaleItemDetail)? onDelete;
   final String? sousLigne;
-  const _CartCard({required this.item, this.stock, required this.over, this.band, this.onEdit, this.onDelete, this.sousLigne});
+  final List<LigneRepartitionPanier>? repartition;
+  const _CartCard({required this.item, this.stock, required this.over, this.band, this.onEdit, this.onDelete, this.sousLigne, this.repartition});
 
   @override
   Widget build(BuildContext context) {
@@ -297,6 +347,7 @@ class _CartCard extends StatelessWidget {
               if (details.isNotEmpty)
                 Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Pal.muted)),
               if (sousLigne case final t?) _SousLigne(t),
+              if (repartition case final r? when r.isNotEmpty) _Repartition(r),
             ]),
           ),
           const SizedBox(width: 8),
@@ -347,7 +398,8 @@ class _DenseRow extends StatelessWidget {
   final void Function(SaleItemDetail)? onEdit;
   final void Function(SaleItemDetail)? onDelete;
   final String? sousLigne;
-  const _DenseRow({required this.item, required this.over, this.onEdit, this.onDelete, this.sousLigne});
+  final List<LigneRepartitionPanier>? repartition;
+  const _DenseRow({required this.item, required this.over, this.onEdit, this.onDelete, this.sousLigne, this.repartition});
 
   @override
   Widget build(BuildContext context) => Material(
@@ -365,6 +417,7 @@ class _DenseRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12.5, color: over ? const Color(0xFF9A3412) : Pal.muted)),
                   if (sousLigne case final t?) _SousLigne(t),
+                  if (repartition case final r? when r.isNotEmpty) _Repartition(r),
                 ]),
               ),
               const SizedBox(width: 8),
