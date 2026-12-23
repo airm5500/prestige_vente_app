@@ -8,6 +8,9 @@
 // autre terminal le tient (« Réessayer », « Retour », aucune saisie), signal toutes les 20 s au premier plan, lecture
 // seule si un autre terminal plus ancien apparaît ; vérification impossible : pointage comme avant, avis discret.
 // Consultation seule (toutes les lignes pointées sans droit de modifier) : aucune vérification.
+// 5.22.0 (demande 88) : serveur qui annonce `reservationBl` : la garde réserve le BL au serveur (refus 409 avec le
+// message du serveur, rendue en quittant l'écran) ; une quantité refusée à l'écriture (409 BL_OCCUPE) reste « non
+// enregistrée » et le BL passe en lecture seule. Sans l'annonce : comme en 5.21.
 // 5.19.0 (demandes du pharmacien du 22/12) :
 //  - quantités vendue / entrée en PASTILLES sous la saisie (« Vendu 5 » rouge, « Entré 3 » vert, avec icône) au lieu de
 //    « -5 » / « +3 » (BadgesMouvements, lib/reception/mouvements_pointage.dart) ;
@@ -105,7 +108,8 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
     _provider = Provider.of<BlControlProvider>(context, listen: false);
     _settings = Provider.of<SettingsProvider>(context, listen: false);
     // 5.7.0 (demande 75) : réglages communs du contrôle des BL relus (paramètre du serveur, droits du profil).
-    ControleBlServeur.instance.relire().then((_) {
+    final capacites = ControleBlServeur.instance.relire();
+    capacites.then((_) {
       if (!mounted) return;
       setState(() {});
       // 5.10.0 (demande 81) : quantités vendue et entrée de toutes les lignes (capacité lue ci-dessus).
@@ -115,7 +119,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
     });
     _filteredItems = _provider.items;
     _initializeControllers(_provider);
-    _brancherPresence();
+    _brancherPresence(capacites);
 
     _searchController.addListener(_onSearchChanged);
 
@@ -125,7 +129,9 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
   }
 
   /// 5.17.0 : vérification des autres terminaux à l'ouverture d'un BL à pointer.
-  void _brancherPresence() {
+  /// 5.22.0 : [capacites] (lecture de GET v1/reception/parametres, déjà demandée) attendue avant la première
+  /// vérification : réservation du serveur (demande 88) si elle est annoncée, sinon règle 5.17.
+  void _brancherPresence(Future<void> capacites) {
     final fabrique = PresencePointageBl.api;
     final bl = _provider.selectedBonLivraison;
     if (fabrique == null || bl == null || bl.id.isEmpty) return;
@@ -135,7 +141,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
         items.isNotEmpty &&
         items.every((i) => _provider.checkedQuantities.containsKey(i.id));
     if (consultation) return;
-    final g = GardePresenceBl(blId: bl.id, api: fabrique());
+    final g = GardePresenceBl(blId: bl.id, api: fabrique(), capacites: () => capacites);
     _garde = g;
     g.addListener(_presenceChangee);
     WidgetsBinding.instance.addObserver(this);
@@ -299,6 +305,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
       Future.microtask(() => provider.updateCheckedQuantity(item.id, quantity));
     } else {
       _provider.updateCheckedQuantity(item.id, quantity).then((ok) {
+        if (!ok) _refusEcriture();
         if (!ok && mounted) showUnsyncedSnack(context);
         if (ok) _ligneTraitee(item);
       });
@@ -328,8 +335,15 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
     Navigator.of(context).pop();
   }
 
+  /// 5.22.0 (demande 88) : écriture refusée (409 BL_OCCUPE) : le BL passe en lecture seule sur ce terminal.
+  void _refusEcriture() {
+    final r = _provider.prendreRefusOccupe();
+    if (r != null && mounted && !_disposing) _garde?.refusEcriture(r);
+  }
+
   Future<void> _retryUnsynced() async {
     final left = await _provider.retryUnsyncedQuantities();
+    _refusEcriture();
     if (!mounted) return;
     Constants.showSnackBar(
       context,
@@ -425,6 +439,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
     if (!mounted) return;
 
     _provider.updateCheckedQuantity(item.id, result).then((ok) {
+      if (!ok) _refusEcriture();
       if (!ok && mounted) showUnsyncedSnack(context);
       if (ok) _ligneTraitee(item);
     });
@@ -708,6 +723,11 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
           const SizedBox(height: 8),
           const Text('Un même BL ne peut pas être pointé sur deux terminaux en même temps.',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Pal.muted)),
+          if (g.occupantSurCeTerminal) ...[
+            const SizedBox(height: 8),
+            const Text(texteSessionPrecedentePresence,
+                key: Key('presence_meme_terminal'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Pal.muted)),
+          ],
           const SizedBox(height: 20),
           Wrap(alignment: WrapAlignment.center, spacing: 12, runSpacing: 8, children: [
             SizedBox(

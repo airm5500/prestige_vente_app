@@ -399,6 +399,10 @@
     "test/repartition_5210_integration_test.dart": "integration",
     "test/repartition_5210_ecrans_test.dart": "ecrans",
     "test/reseau/repartition_5210_reseau_test.dart": "reseau",
-    "test/garde_5210_test.dart": "non_regression"
+    "test/garde_5210_test.dart": "non_regression",
+    "test/reservation_bl_5220_test.dart": "unitaires",
+    "test/reservation_bl_5220_integration_test.dart": "integration",
+    "test/reservation_bl_5220_ecrans_test.dart": "ecrans",
+    "test/garde_5220_test.dart": "non_regression"
   }
 }

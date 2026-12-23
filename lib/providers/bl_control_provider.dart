@@ -13,6 +13,7 @@ import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/reception/ecarts_compenses.dart';
 import 'package:prestige_vente_app/reception/explications_ecarts.dart';
 import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
+import 'package:prestige_vente_app/reception/presence_bl.dart';
 
 class BlControlProvider with ChangeNotifier, QuantitySync {
 
@@ -338,9 +339,26 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
     return sendQuantity(detailId, quantity, () => _post(detailId, quantity, blId));
   }
 
+  /// 5.22.0 (demande 88) : dernier refus 409 BL_OCCUPE d'une écriture (un autre terminal tient le BL) ; lu une fois.
+  ReponseReservation? _refusOccupe;
+  ReponseReservation? prendreRefusOccupe() {
+    final r = _refusOccupe;
+    _refusOccupe = null;
+    return r;
+  }
+
   /// En ligne : envoi au serveur (inchangé). Hors ligne : file des opérations (envoyée plus tard).
+  /// 5.22.0 : serveur qui annonce la réservation du BL (demande 88) : `appareil` en plus dans le corps, 409 BL_OCCUPE
+  /// gardé pour l'écran (quantité « non enregistrée ») ; sans l'annonce : même appel qu'avant.
   Future<bool> _post(String detailId, int quantity, [String? blId]) async {
-    if (!HorsLigne.instance.offline) return _apiService.postBonItemCheckedQuantity(detailId: detailId, quantity: quantity);
+    if (!HorsLigne.instance.offline) {
+      final appareil = await PresencePointageBl.appareilEcriture();
+      if (appareil == null) return _apiService.postBonItemCheckedQuantity(detailId: detailId, quantity: quantity);
+      final refus = await _apiService.postBonItemCheckedQuantityReserve(detailId: detailId, quantity: quantity, appareil: appareil);
+      if (refus == null) return true;
+      if (refus.issue == IssuePresence.occupe) _refusOccupe = refus;
+      return false;
+    }
     await StockHorsLigne.instance.pointerBl(blId, detailId, quantity);
     return true;
   }

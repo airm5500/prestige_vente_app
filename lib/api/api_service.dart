@@ -32,6 +32,7 @@ import 'package:prestige_vente_app/api/qr_images_modes.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:prestige_vente_app/api/session_expiree.dart';
 import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
+import 'package:prestige_vente_app/reception/presence_bl.dart';
 import 'package:prestige_vente_app/api/models/product_info.dart';
 import 'package:prestige_vente_app/services/classement_code.dart';
 
@@ -247,6 +248,11 @@ class ApiService {
       final d = e.response?.data;
       RefusControleBl.noter(d is Map ? '${d['msg'] ?? d['message'] ?? ''}' : 'Vous n\'avez pas le droit de modifier cette quantité.');
     }
+    // 5.22.0 (demande 88) : 409 BL_OCCUPE (serveur avec la réservation du BL ; jamais rendu par un serveur plus ancien).
+    if (e is DioException && e.response?.statusCode == 409) {
+      final o = ReponseReservation.occupeDe(409, e.response?.data);
+      if (o != null) RefusControleBl.noter(o.message ?? 'Ce BL est déjà ouvert sur un autre terminal.');
+    }
   }
   Future<bool> postCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/item/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); /* 5.7.0 : le serveur répond 202 sans corps (comme pour le pointage BL) : succès */ return response.statusCode == 200 || response.statusCode == 202; } catch (e) { journalErreur('Error posting checked quantity', e); _noterRefusBl(e); return false; } }
   Future<List<BonLivraison>> getBonsLivraison({String query = '', String? dtStart, String? dtEnd}) {
@@ -293,6 +299,32 @@ class ApiService {
     }
   }
   Future<bool> postBonItemCheckedQuantity({ required String detailId, required int quantity, }) async { try { final response = await _dio.post( '/commande/bon/items/checked-quantities', data: { "id": detailId, "checked": true, "checkedQuantity": quantity}, ); return response.statusCode == 200 || response.statusCode == 202; } catch (e) { journalErreur('Error posting BL checked quantity', e); _noterRefusBl(e); return false; } }
+  /// 5.22.0 (demande 88) : quantité pointée d'une ligne de BL avec l'appareil du terminal (`appareil`, le même que celui
+  /// de la réservation du BL), envoyée SEULEMENT si le serveur annonce `reservationBl` (sinon
+  /// [postBonItemCheckedQuantity], corps d'avant). Rend null si la quantité est enregistrée (200 / 202), la réponse 409
+  /// BL_OCCUPE si un autre terminal tient le BL (rien d'écrit), sinon [ReponseReservation] d'issue erreur (403 : message
+  /// du droit noté comme avant ; réseau, 5xx). Jamais journalisé : ni corps, ni appareil.
+  Future<ReponseReservation?> postBonItemCheckedQuantityReserve({required String detailId, required int quantity, required String appareil}) async {
+    try {
+      final r = await _dio.post<dynamic>('/commande/bon/items/checked-quantities',
+          data: {"id": detailId, "checked": true, "checkedQuantity": quantity, "appareil": appareil}, options: Options(validateStatus: (_) => true));
+      final s = r.statusCode ?? 0;
+      if (s == 200 || s == 202) return null;
+      final occupe = ReponseReservation.occupeDe(s, r.data);
+      if (occupe != null) {
+        RefusControleBl.noter(occupe.message ?? 'Ce BL est déjà ouvert sur un autre terminal.');
+        return occupe;
+      }
+      if (s == 403) {
+        final d = r.data;
+        RefusControleBl.noter(d is Map ? '${d['msg'] ?? d['message'] ?? ''}' : 'Vous n\'avez pas le droit de modifier cette quantité.');
+      }
+      return const ReponseReservation(IssuePresence.erreur);
+    } catch (e) {
+      journalErreur('Error posting BL checked quantity', e);
+      return const ReponseReservation(IssuePresence.erreur);
+    }
+  }
   Future<List<Rayon>> getRayons() async { try { final response = await _dio.get( '/common/rayons', queryParameters: { 'query': '', 'page': 1, 'start': 0, 'limit': 9999 }, ); if (response.statusCode == 200 && response.data['data'] is List) { return (response.data['data'] as List).map((r) => Rayon.fromJson(r)).toList(); } return []; } catch (e) { journalErreur('Error fetching rayons', e); return []; } }
   /// 5.13.0 : message du serveur du dernier échec de [updateLiteInfo] (`msg`, `message`, `errors`, `error` ou texte
   /// court : [messageServeur]) ; null après un succès ou si le serveur n'en donne pas. Lu par ProductUpdateProvider

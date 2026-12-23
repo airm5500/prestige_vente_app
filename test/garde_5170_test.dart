@@ -32,8 +32,8 @@ Set<String> _atteints(String depart) {
 }
 
 void main() {
-  test('version 5.17.0+71 puis 5.18.0+72 puis 5.19.0+73 puis 5.20.0+74 puis 5.21.0+75 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.21.0+75');
+  test('version 5.17.0+71 puis 5.18.0+72 puis 5.19.0+73 puis 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.22.0+76');
     expect(File('docs/NOTE_VERSION_5.17.0.md').existsSync(), isTrue);
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.17.0+71**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.16.0+70**'));
@@ -62,18 +62,25 @@ void main() {
     }
     expect(activations, ['lib/main.dart']);
     final ecran = _lire('lib/screens/bl_control/bl_detail_screen.dart');
-    expect(ecran, contains('GardePresenceBl(blId: bl.id, api: fabrique())'));
+    // 5.22.0 : la garde attend la lecture des capacités (réservation du serveur, demande 88, si elle est annoncée).
+    expect(ecran, contains('GardePresenceBl(blId: bl.id, api: fabrique(), capacites: () => capacites)'));
     expect(ecran, contains('final bool isEnabled = (canEdit || !isChecked) && !_saisieBloquee;'));
     expect(ecran, contains('WidgetsBinding.instance.addObserver(this);'));
     expect(ecran, contains('WidgetsBinding.instance.removeObserver(this);'));
     expect(ecran, contains('g.dispose();'));
     final presence = _lire('lib/reception/presence_bl.dart');
     expect(presence, contains("'/reception/\${Uri.encodeComponent(blId)}/presence'"));
-    expect(presence, isNot(contains('.delete')), reason: 'pas de route de libération tant que le serveur ne l\'a pas (demande 88)');
+    // 5.22.0 : la libération (demande 88, livrée par le serveur) n'est appelée que par le détenteur d'une réservation,
+    // donc jamais sans l'annonce `reservationBl` (garde_5220).
+    expect(RegExp(r'\.delete<').allMatches(presence), hasLength(1));
+    expect(presence, contains('if (_detenteur && app != null) _liberer(app);'));
     expect(presence, contains('static Duration intervalle = const Duration(seconds: 20);'));
     expect(presence, contains('const Duration dureeVieSignalPresence = Duration(seconds: 120);'));
-    // Session absente : intercepteur existant (pas de cleRejouee qui le court-circuiterait).
-    expect(presence, isNot(contains('cleRejouee')));
+    // Session absente : intercepteur existant (pas de cleRejouee qui le court-circuiterait), sauf pour la libération
+    // de la 5.22.0 (déconnexion en cours : aucune reconnexion pour rendre le BL).
+    expect(RegExp(r'cleRejouee').allMatches(presence), hasLength(1));
+    final liberer = presence.substring(presence.indexOf('Future<bool> liberer(String blId, {required String appareil}) async {'));
+    expect(liberer.substring(0, liberer.indexOf('\n  }\n')), contains('cleRejouee'));
   });
 
   test('sécurité : rien de journalisé ; identifiant = empreinte, à défaut journal du terminal ; aucune donnée personnelle', () {

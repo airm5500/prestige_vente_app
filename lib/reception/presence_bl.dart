@@ -24,6 +24,20 @@
 //    bloqué (comme avant), avis discret « Vérification des autres terminaux impossible » (404 : plus redemandé pour ce
 //    BL ; réseau, 5xx : nouvel essai au signal suivant, puis lecture seule si un autre terminal a pris le BL entre-temps) ; session absente (401) :
 //    traitement de session existant (IntercepteurSession), rien de plus ici.
+// 5.22.0 (demande 88, contrat du serveur du 22/12/2026, migration V9.0.0) — réservation du BL par le serveur, SEULEMENT si
+// GET v1/reception/parametres annonce `reservationBl: true` (ControleBlServeur.reservationBl) :
+//   POST v1/reception/{blId}/reservation {appareil, detailId?} à l'ouverture puis toutes les 20 s : 200 {detenteur:true,
+//     depuis} : saisie possible ; 409 {code:"BL_OCCUPE", utilisateurId, utilisateur, appareil, nomAppareil (null : sans
+//     nom), depuis, msg} : refus à l'ouverture, lecture seule ensuite (le `msg` du serveur est affiché tel quel) ;
+//     404 BL_INCONNU : comme avant ; 404 de route / 405 / 501 malgré l'annonce : retour à la règle 5.17 pour ce BL ;
+//     400, 5xx, réseau : avis discret, nouvel essai au signal suivant ; un refus n'enregistre aucun signal : le terminal
+//     refusé ne signale plus (« Réessayer ») ;
+//   DELETE v1/reception/{blId}/presence?appareil=… (jamais de corps : Payara refuse en 400 tout DELETE qui en porte un)
+//     en quittant l'écran du BL, si ce terminal a tenu la réservation ; 401 sans reconnexion ; échec : l'expiration du
+//     serveur (120 s) prend le relais ;
+//   pas de GET …/presence ni de v1/appareil/nom dans ce mode (le 409 porte le détenteur et le nom de son appareil) ;
+//   pas de « Reprendre » (88.5 non retenue par le serveur).
+// Sans l'annonce (serveur actuel des officines) : règle 5.17 ci-dessus, mêmes requêtes qu'en 5.21.
 // Identifiant de l'appareil : l'empreinte de l'appareil (64 hexadécimaux, SHA-256 d'ANDROID_ID + paquet, calculée par
 // le code natif ; celle de X-Appareil de la messagerie, de la synchro des terminaux et de v1/appareil/nom), à défaut
 // l'identifiant du journal du terminal (T-XXXXXX, tiré une fois). Aucune donnée personnelle. Rien n'est journalisé :
@@ -33,9 +47,11 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
+import 'package:prestige_vente_app/api/session_expiree.dart';
 import 'package:prestige_vente_app/api/utilisateur_session.dart';
 import 'package:prestige_vente_app/horsligne/horsligne.dart';
 import 'package:prestige_vente_app/horsligne/journal/journal_terminal.dart';
+import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:prestige_vente_app/services/fingerprint_service.dart';
 
 /// Durée de vie d'un signal côté serveur (au-delà, le terminal n'est plus compté).
@@ -43,6 +59,11 @@ const Duration dureeVieSignalPresence = Duration(seconds: 120);
 
 /// Avis discret quand la vérification n'a pas pu se faire.
 const String avisPresenceImpossible = 'Vérification des autres terminaux impossible';
+
+/// 5.22.0 : refus du serveur pour une session précédente de CE terminal (autre utilisateur) : explication en plus.
+const String texteSessionPrecedentePresence =
+    'Il s\'agit d\'une session précédente sur ce terminal : le serveur libère le BL au plus tard 2 minutes après son '
+    'dernier signal. Touchez « Réessayer » ensuite.';
 
 // ---------------------------------------------------------------------------
 // Modèle et règles (sans réseau)
@@ -165,6 +186,41 @@ enum IssuePresence {
 
   /// Réseau, délai, 5xx, réponse illisible.
   erreur,
+
+  /// 5.22.0 (demande 88) : 409 BL_OCCUPE, un autre couple utilisateur + appareil tient la réservation.
+  occupe,
+}
+
+/// 5.22.0 (demande 88) : réponse de POST v1/reception/{blId}/reservation (ou 409 BL_OCCUPE d'une écriture).
+@immutable
+class ReponseReservation {
+  const ReponseReservation(this.issue, {this.occupant, this.nomAppareil, this.message});
+
+  final IssuePresence issue;
+
+  /// Détenteur de la réservation (409 BL_OCCUPE).
+  final PresenceTerminal? occupant;
+
+  /// Nom de l'appareil du détenteur (`nomAppareil`) ; null : sans nom.
+  final String? nomAppareil;
+
+  /// `msg` du serveur (409), affiché tel quel ; null : absent.
+  final String? message;
+
+  /// 409 BL_OCCUPE lu dans [corps] (réservation ou écriture des quantités) ; null : autre réponse.
+  static ReponseReservation? occupeDe(int statut, Object? corps) {
+    if (statut != 409) return null;
+    final j = corpsJson(corps);
+    if (j == null || j['code'] != 'BL_OCCUPE') return null;
+    String? texte(Object? v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
+    final occupant = PresenceTerminal(
+      utilisateurId: texte(j['utilisateurId']) ?? '',
+      utilisateur: texte(j['utilisateur']) ?? '',
+      appareil: texte(j['appareil']) ?? '',
+      depuis: lireDepuisPresence(j['depuis']),
+    );
+    return ReponseReservation(IssuePresence.occupe, occupant: occupant, nomAppareil: texte(j['nomAppareil']), message: texte(j['msg']));
+  }
 }
 
 /// Routes de présence d'un BL (remplaçable pour les tests).
@@ -174,6 +230,12 @@ abstract class PresenceBlApi {
 
   /// Nom d'un appareil (v1/appareil/nom, empreinte de 64 hexadécimaux seulement) ; null : inconnu.
   Future<String?> nomAppareil(String appareil);
+
+  /// 5.22.0 (demande 88) : POST v1/reception/{blId}/reservation (serveur qui annonce `reservationBl`).
+  Future<ReponseReservation> reserver(String blId, {required String appareil, String? detailId});
+
+  /// 5.22.0 (demande 88) : DELETE v1/reception/{blId}/presence?appareil=… ; vrai : 200.
+  Future<bool> liberer(String blId, {required String appareil});
 }
 
 /// Client de la session (cookies, X-Prestige-Utilisateur, session expirée : intercepteurs existants).
@@ -233,6 +295,43 @@ class DioPresenceBlApi implements PresenceBlApi {
     }
   }
 
+  static String _cheminReservation(String blId) => '/reception/${Uri.encodeComponent(blId)}/reservation';
+
+  @override
+  Future<ReponseReservation> reserver(String blId, {required String appareil, String? detailId}) async {
+    try {
+      final r = await _dio().post<dynamic>(_cheminReservation(blId),
+          data: {'appareil': appareil, if (detailId != null && detailId.isNotEmpty) 'detailId': detailId}, options: _options);
+      final s = r.statusCode ?? 0;
+      final occupe = ReponseReservation.occupeDe(s, r.data);
+      if (occupe != null) return occupe;
+      if (s == 200) {
+        final j = corpsJson(r.data);
+        return ReponseReservation(j != null && j['success'] == true ? IssuePresence.ok : IssuePresence.erreur);
+      }
+      return ReponseReservation(issueDe(s, r.data));
+    } catch (_) {
+      return const ReponseReservation(IssuePresence.erreur);
+    }
+  }
+
+  @override
+  Future<bool> liberer(String blId, {required String appareil}) async {
+    try {
+      // Appareil en paramètre d'URL, jamais de corps ; un 401 (déconnexion en cours) ne relance aucune reconnexion.
+      final r = await _dio().delete<dynamic>(_chemin(blId),
+          queryParameters: {'appareil': appareil},
+          options: Options(
+              validateStatus: (_) => true,
+              sendTimeout: delai,
+              receiveTimeout: delai,
+              extra: {IntercepteurSession.cleRejouee: true}));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<String?> nomAppareil(String appareil) async {
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(appareil)) return null;
@@ -269,12 +368,28 @@ class PresencePointageBl {
   /// Hors ligne (mode hors ligne de l'application) : rien n'est demandé au serveur.
   static bool Function() horsLigne = () => HorsLigne.instance.offline;
 
+  /// 5.22.0 (demande 88) : le serveur annonce la réservation du BL (`reservationBl: true`).
+  static bool Function() reservation = () => ControleBlServeur.instance.reservationBl;
+
+  /// 5.22.0 : appareil à joindre à l'écriture d'une quantité pointée (`appareil` du corps), null : rien de plus (serveur
+  /// sans la réservation, ou vérification non branchée) : corps d'avant.
+  static Future<String?> appareilEcriture() async {
+    if (api == null || !reservation()) return null;
+    try {
+      final a = await appareil();
+      return a == null || a.isEmpty ? null : a;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @visibleForTesting
   static void reinitialiser() {
     api = null;
     appareil = identifiantAppareilPresence;
     intervalle = const Duration(seconds: 20);
     horsLigne = () => HorsLigne.instance.offline;
+    reservation = () => ControleBlServeur.instance.reservationBl;
     _empreinte = null;
   }
 
@@ -332,16 +447,26 @@ class GardePresenceBl extends ChangeNotifier {
     Future<String?> Function()? appareil,
     Duration? intervalle,
     bool Function()? horsLigne,
+    bool Function()? reservation,
+    Future<void> Function()? capacites,
   })  : _api = api,
         _appareil = appareil ?? PresencePointageBl.appareil,
         intervalle = intervalle ?? PresencePointageBl.intervalle,
-        _horsLigne = horsLigne ?? PresencePointageBl.horsLigne;
+        _horsLigne = horsLigne ?? PresencePointageBl.horsLigne,
+        _reservation = reservation ?? PresencePointageBl.reservation,
+        _capacites = capacites;
 
   final String blId;
   final PresenceBlApi _api;
   final Future<String?> Function() _appareil;
   final bool Function() _horsLigne;
   final Duration intervalle;
+
+  /// 5.22.0 : le serveur annonce la réservation du BL (relu à chaque vérification, aucune requête).
+  final bool Function() _reservation;
+
+  /// 5.22.0 : lecture des capacités (GET v1/reception/parametres) attendue avant la première vérification ; null : rien.
+  final Future<void> Function()? _capacites;
 
   EtatPresenceBl _etat = EtatPresenceBl.verification;
   EtatPresenceBl get etat => _etat;
@@ -353,12 +478,39 @@ class GardePresenceBl extends ChangeNotifier {
 
   final Map<String, String?> _noms = {};
 
+  /// 5.22.0 : `msg` du 409 BL_OCCUPE (affiché tel quel) ; null : message de l'application.
+  String? _messageServeur;
+
+  /// 5.22.0 : le refus ou la lecture seule viennent d'un 409 BL_OCCUPE du serveur (et non de la règle 5.17).
+  bool _refusServeur = false;
+
   /// Message du refus / de la lecture seule ; null sinon.
   String? get message {
     final o = _occupant;
     if (o == null || (_etat != EtatPresenceBl.refuse && _etat != EtatPresenceBl.lectureSeule)) return null;
-    return messageBlOccupe(o, nomAppareil: _noms[o.appareil]);
+    return _messageServeur ?? messageBlOccupe(o, nomAppareil: _noms[o.appareil]);
   }
+
+  /// 5.22.0 : le détenteur est CE terminal sous un autre utilisateur (session précédente, application arrêtée sans
+  /// libérer le BL) : le serveur le compte comme un autre détenteur jusqu'à 120 s après son dernier signal.
+  bool get occupantSurCeTerminal {
+    final o = _occupant;
+    final a = _appareilUtilise;
+    return o != null && a != null && _refusServeur && o.appareil.toLowerCase() == a.toLowerCase();
+  }
+
+  /// 5.22.0 : la réservation du serveur est utilisée pour ce BL (annonce présente, route répondue).
+  bool get modeReservation => _reservation() && !_reservationAbsente;
+
+  /// Diagnostic (tests) : réservations demandées, libérations envoyées.
+  int reservations = 0;
+  int liberations = 0;
+
+  /// Ce terminal a obtenu la réservation (200) et ne l'a pas perdue depuis (409) : libérée en quittant le BL.
+  bool _detenteur = false;
+  bool get detenteur => _detenteur;
+  String? _appareilUtilise;
+  bool _reservationAbsente = false;
 
   /// Aucune saisie possible.
   bool get saisieBloquee =>
@@ -434,12 +586,22 @@ class GardePresenceBl extends ChangeNotifier {
     if (_etat != EtatPresenceBl.lectureSeule && _etat != EtatPresenceBl.refuse) _definir(EtatPresenceBl.indisponible);
   }
 
+  bool _capacitesLues = false;
+
   Future<void> _verifier({required bool ouverture}) async {
     if (_ferme || _enCours) return;
     _enCours = true;
     try {
       // Jamais de notification pendant l'appel (initState de l'écran) : la suite part au prochain tour.
       await Future<void>.value();
+      final c = _capacites;
+      if (c != null && !_capacitesLues) {
+        _capacitesLues = true;
+        try {
+          await c();
+        } catch (_) {}
+        if (_ferme) return;
+      }
       await _verification(ouverture: ouverture);
     } finally {
       _enCours = false;
@@ -463,6 +625,7 @@ class GardePresenceBl extends ChangeNotifier {
         _impossible();
         return false;
       case IssuePresence.erreur:
+      case IssuePresence.occupe:
         _impossible();
         return false;
     }
@@ -485,6 +648,13 @@ class GardePresenceBl extends ChangeNotifier {
       return;
     }
     _sessionAbsente = false;
+    _appareilUtilise = app;
+    if (modeReservation) {
+      await _verificationReservation(app, ouverture: ouverture);
+      return;
+    }
+    _messageServeur = null;
+    _refusServeur = false;
     final s = await _api.signaler(blId, appareil: app, detailId: ligneEnCours);
     signaux++;
     if (_ferme || !_traiterIssue(s)) return;
@@ -507,6 +677,64 @@ class GardePresenceBl extends ChangeNotifier {
     unawaited(_resoudreNom(o.appareil));
   }
 
+  /// 5.22.0 (demande 88) : réservation demandée au serveur (ouverture et signal périodique).
+  Future<void> _verificationReservation(String app, {required bool ouverture}) async {
+    final r = await _api.reserver(blId, appareil: app, detailId: ligneEnCours);
+    reservations++;
+    if (_ferme) {
+      // Écran quitté pendant la demande : la réservation accordée est rendue aussitôt.
+      if (r.issue == IssuePresence.ok) _liberer(app);
+      return;
+    }
+    switch (r.issue) {
+      case IssuePresence.ok:
+        _detenteur = true;
+        _messageServeur = null;
+        courseASignaler = false;
+        _definir(EtatPresenceBl.libre);
+      case IssuePresence.occupe:
+        _occupe(r, ouverture: ouverture);
+      case IssuePresence.routeAbsente:
+        // Annonce présente mais route absente : règle 5.17 pour ce BL.
+        _reservationAbsente = true;
+        _messageServeur = null;
+        await _verification(ouverture: ouverture);
+      case IssuePresence.blInconnu:
+      case IssuePresence.session:
+      case IssuePresence.erreur:
+        _traiterIssue(r.issue);
+    }
+  }
+
+  void _occupe(ReponseReservation r, {required bool ouverture}) {
+    final o = r.occupant;
+    if (o == null) return;
+    _detenteur = false;
+    _refusServeur = true;
+    _messageServeur = r.message;
+    if (r.nomAppareil != null) _noms[o.appareil] = r.nomAppareil;
+    final avant = _etat;
+    if (ouverture && (avant == EtatPresenceBl.verification || avant == EtatPresenceBl.refuse)) {
+      _definir(EtatPresenceBl.refuse, occupant: o);
+    } else {
+      if (avant != EtatPresenceBl.lectureSeule) courseASignaler = true;
+      _definir(EtatPresenceBl.lectureSeule, occupant: o);
+    }
+  }
+
+  /// 5.22.0 : écriture d'une quantité refusée (409 BL_OCCUPE) : lecture seule, fenêtre d'avertissement une fois.
+  void refusEcriture(ReponseReservation r) {
+    if (_ferme || r.issue != IssuePresence.occupe) return;
+    _occupe(r, ouverture: false);
+    _planifier();
+  }
+
+  void _liberer(String app) {
+    liberations++;
+    _detenteur = false;
+    unawaited(_api.liberer(blId, appareil: app));
+  }
+
   Future<void> _resoudreNom(String appareil) async {
     if (_noms.containsKey(appareil)) return;
     _noms[appareil] = null;
@@ -520,6 +748,9 @@ class GardePresenceBl extends ChangeNotifier {
   void dispose() {
     _ferme = true;
     _arreter();
+    // 5.22.0 : BL quitté (Retour, rapport, déconnexion) : la réservation de ce terminal est rendue.
+    final app = _appareilUtilise;
+    if (_detenteur && app != null) _liberer(app);
     super.dispose();
   }
 }
