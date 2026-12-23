@@ -69,6 +69,20 @@ class FauxServeurMessagerie {
   /// Évolutions du lot S1 (0 = serveur actuel).
   int version = 0;
 
+  /// 5.22.0 : demande 87 du serveur (contrat du 22/12/2026, MessageInterneService) : `extrait` dans `conversations`
+  /// (80 premiers points de code du dernier message, envoyé ou reçu, « … » si plus long, retours à la ligne gardés ;
+  /// toujours présent) et `destinataires` (membres actifs sans soi) sur les groupes de `destinataires`. Sans capacité
+  /// annoncée : faux = serveur d'avant (champs absents).
+  bool demande87 = false;
+
+  /// MessagesInternes.extraitConversation.
+  static String extraitConversation(String? texte) {
+    if (texte == null) return '';
+    final r = texte.runes.toList();
+    if (r.length <= 80) return texte;
+    return '${String.fromCharCodes(r.take(80))}…';
+  }
+
   /// Serveur sans messagerie : 404 de Payara sur toutes les routes.
   bool absente = false;
 
@@ -216,6 +230,15 @@ class FauxServeurMessagerie {
       if (d.destinataire == de) lignes.add((autre: m.expediteur, cree: m.creeLe, nonLu: d.luLe == null ? 1 : 0));
     }
     final parAutre = <String, ({DateTime dernier, int total, int nonLus})>{};
+    // Demande 87 : dernier message de chaque conversation, celui que `fil` rend en dernier (date puis identifiant).
+    final derniers = <String, MessageFictif>{};
+    for (final d in dest) {
+      final m = _message(d.messageId);
+      final autre = m.expediteur == de ? d.destinataire : (d.destinataire == de ? m.expediteur : null);
+      if (autre == null) continue;
+      final p = derniers[autre];
+      if (p == null || m.creeLe.isAfter(p.creeLe) || (m.creeLe == p.creeLe && m.id.compareTo(p.id) > 0)) derniers[autre] = m;
+    }
     for (final l in lignes) {
       final p = parAutre[l.autre];
       parAutre[l.autre] = p == null
@@ -225,7 +248,14 @@ class FauxServeurMessagerie {
     final tri = parAutre.entries.toList()..sort((a, b) => b.value.dernier.compareTo(a.value.dernier));
     final data = [
       for (final e in tri.take(500))
-        {'avec': e.key, 'nom': nomDe(e.key), 'dernier': date(e.value.dernier), 'total': e.value.total, 'nonLus': e.value.nonLus}
+        {
+          'avec': e.key,
+          'nom': nomDe(e.key),
+          'dernier': date(e.value.dernier),
+          'total': e.value.total,
+          'nonLus': e.value.nonLus,
+          if (demande87) 'extrait': extraitConversation(derniers[e.key]?.texte),
+        }
     ];
     return {'success': true, 'data': data, 'total': data.length};
   }
@@ -318,7 +348,14 @@ class FauxServeurMessagerie {
     final data = <Map<String, dynamic>>[];
     final gs = groupes.values.where((g) => g.nom.toLowerCase().contains(q)).toList()..sort((a, b) => a.nom.compareTo(b.nom));
     for (final g in gs.take(50)) {
-      data.add({'cle': 'g:${g.id}', 'nom': 'Groupe ${g.nom}', 'type': 'groupe', 'membres': g.membres.where((m) => utilisateurs[m]?.actif == true).length});
+      final actifs = g.membres.where((m) => utilisateurs[m]?.actif == true);
+      data.add({
+        'cle': 'g:${g.id}',
+        'nom': 'Groupe ${g.nom}',
+        'type': 'groupe',
+        'membres': actifs.length,
+        if (demande87) 'destinataires': actifs.where((m) => m != moi).length,
+      });
     }
     final us = utilisateurs.values
         .where((u) => u.actif && u.id != moi && u.id != '00' && (u.nom.toLowerCase().contains(q) || u.login.toLowerCase().contains(q)))

@@ -19,6 +19,10 @@
 //   absente : indicateurs masqués, comme avant.
 // 5.19.0 (demande 89) : `explicationsEcarts: true` annonce GET / PUT / DELETE v1/reception/{blId}/explications
 //   (explication des écarts du pointage BL gardée sur le serveur) ; absente : explications gardées sur le terminal.
+// 5.22.0 (demande 88) : `reservationBl: true` annonce la réservation du BL en pointage (POST v1/reception/{blId}/
+//   reservation, DELETE …/presence?appareil=…, 409 BL_OCCUPE à l'écriture des quantités : lib/reception/presence_bl.dart) ;
+//   absente : règle 5.17 (présence), comme avant. Une lecture déjà en cours est partagée (l'écran du BL l'attend avant
+//   sa première vérification) : aucune requête de plus.
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:prestige_vente_app/api/dio_client.dart';
@@ -46,6 +50,10 @@ class ControleBlServeur extends ChangeNotifier {
   String _comparaison = 'theorique';
   bool _mouvements = false;
   bool _explications = false;
+  bool _reservation = false;
+
+  /// 5.22.0 (demande 88) : le serveur réserve le BL ouvert en pointage à un seul terminal (`reservationBl: true`).
+  bool get reservationBl => _reservation;
 
   /// 5.19.0 (demande 89) : le serveur garde les explications des écarts du pointage BL (`explicationsEcarts: true`) ;
   /// sinon elles restent sur le terminal (lib/reception/explications_ecarts.dart).
@@ -87,33 +95,44 @@ class ControleBlServeur extends ChangeNotifier {
       final j = r.data;
       if (s == 200 && j is Map) {
         _appliquer(j['controleBlCentralise'] == true, '${j['comparaisonStockBl'] ?? ''}',
-            mouvements: j['mouvementsPointageBl'] == true, explications: j['explicationsEcarts'] == true);
+            mouvements: j['mouvementsPointageBl'] == true,
+            explications: j['explicationsEcarts'] == true,
+            reservation: j['reservationBl'] == true);
       } else if (s == 404 || s == 405 || s == 501) {
-        _appliquer(false, '', mouvements: false, explications: false);
+        _appliquer(false, '', mouvements: false, explications: false, reservation: false);
       }
     } catch (_) {}
   }
 
   DateTime? _derniere;
+  Future<void>? _lectureEnCours;
 
   /// Relit à l'ouverture des écrans du contrôle des BL et des réglages Stock (client de la session) ; pas plus d'une
-  /// fois par [intervalle]. La connexion n'en fait aucune requête de plus.
+  /// fois par [intervalle]. La connexion n'en fait aucune requête de plus. 5.22.0 : une lecture encore en cours est
+  /// rendue (sa fin est attendue), sans nouvelle requête.
   Future<void> relire({Dio? dio, Duration intervalle = const Duration(seconds: 60)}) {
     final d = _derniere;
-    if (d != null && DateTime.now().difference(d) < intervalle) return Future.value();
+    if (d != null && DateTime.now().difference(d) < intervalle) return _lectureEnCours ?? Future.value();
     _derniere = DateTime.now();
-    return actualiser(dio ?? DioClient.session);
+    final f = actualiser(dio ?? DioClient.session);
+    _lectureEnCours = f;
+    f.whenComplete(() {
+      if (identical(_lectureEnCours, f)) _lectureEnCours = null;
+    });
+    return f;
   }
 
-  void _appliquer(bool centralise, String comparaison, {bool? mouvements, bool? explications}) {
+  void _appliquer(bool centralise, String comparaison, {bool? mouvements, bool? explications, bool? reservation}) {
     final c = comparaison.trim().toUpperCase() == 'MACHINE' ? 'machine' : 'theorique';
     final m = mouvements ?? _mouvements;
     final x = explications ?? _explications;
-    if (centralise == _centralise && c == _comparaison && m == _mouvements && x == _explications) return;
+    final r = reservation ?? _reservation;
+    if (centralise == _centralise && c == _comparaison && m == _mouvements && x == _explications && r == _reservation) return;
     _centralise = centralise;
     _comparaison = c;
     _mouvements = m;
     _explications = x;
+    _reservation = r;
     notifyListeners();
   }
 
@@ -135,14 +154,16 @@ class ControleBlServeur extends ChangeNotifier {
   /// Changement de serveur.
   void oublier() {
     _derniere = null;
-    _appliquer(false, '', mouvements: false, explications: false);
+    _lectureEnCours = null;
+    _appliquer(false, '', mouvements: false, explications: false, reservation: false);
   }
 
   /// Tests : état fixé sans serveur.
   @visibleForTesting
-  void fixer({required bool centralise, String comparaison = 'THEORIQUE', bool mouvements = false, bool explications = false}) {
+  void fixer(
+      {required bool centralise, String comparaison = 'THEORIQUE', bool mouvements = false, bool explications = false, bool reservation = false}) {
     _derniere = DateTime.now();
-    _appliquer(centralise, comparaison, mouvements: mouvements, explications: explications);
+    _appliquer(centralise, comparaison, mouvements: mouvements, explications: explications, reservation: reservation);
   }
 }
 

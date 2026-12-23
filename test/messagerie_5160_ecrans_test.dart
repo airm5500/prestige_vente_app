@@ -7,10 +7,13 @@
 //  - messages marqués lus : seulement ceux réellement affichés (fil de 500, liste paresseuse) ;
 //  - lecteur d'écran : chaque bulle annonce l'expéditeur, l'heure et l'état ; boutons de 48 px au moins.
 // Données fictives uniquement.
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prestige_vente_app/messagerie/messagerie_ecrans.dart';
+import 'package:prestige_vente_app/messagerie/messagerie_modeles.dart';
 import 'package:prestige_vente_app/messagerie/messagerie_service.dart';
 
 import 'outils/faux_serveur_messagerie.dart';
@@ -47,11 +50,23 @@ Future<void> _ouvrir(WidgetTester t, Widget ecran, {Size taille = const Size(360
   await t.pumpAndSettle();
 }
 
+/// 5.22.0 : E2 ne dépend plus de l'heure à laquelle il tourne (il échouait entre 00:00 et ~00:34, quand « maintenant −
+/// 30 min » tombait la veille et l'heure s'affichait « jj/mm HH:mm »). Messages datés à heure fixe, en milieu de
+/// journée (le 23/12/2026 à partir de 13:30) ; horloge de l'appareil injectée, ce même jour à 14:00, ou à l'heure
+/// donnée par HORLOGE_E2=HH:MM pour vérifier le test à toute heure (00:10, 23:55…).
+final DateTime _midi = () {
+  final h = RegExp(r'^(\d{2}):(\d{2})$').firstMatch(Platform.environment['HORLOGE_E2'] ?? '');
+  return h == null ? DateTime(2026, 12, 23, 14, 0) : DateTime(2026, 12, 23, int.parse(h[1]!), int.parse(h[2]!));
+}();
+final DateTime _debutMessages = DateTime(2026, 12, 23, 13, 30);
+
 void main() {
   testWidgets('E2 : bulles (reçue à gauche, envoyée à droite), nom du groupe, heure, « Lu » seulement à une personne', (t) async {
+    horlogeMessagerie = () => _midi;
+    addTearDown(() => horlogeMessagerie = DateTime.now);
     final b = await _banc(t, preparer: (m) {
       m.groupe('G1', 'Caisse', [_moi, _koffi]);
-      final t0 = DateTime.now().subtract(const Duration(minutes: 30));
+      final t0 = _debutMessages;
       m.deposer(_koffi, 'u:$_moi', 'Reçu direct', quand: t0);
       m.deposer(_koffi, 'g:G1', 'Reçu du groupe', quand: t0.add(const Duration(minutes: 1)));
       final a = m.deposer(_moi, 'u:$_koffi', 'Envoyé lu', quand: t0.add(const Duration(minutes: 2)));
@@ -69,6 +84,7 @@ void main() {
     // Heure du serveur sous la bulle.
     final hm = b.m.messages.first.creeLe;
     expect(find.text('${hm.hour.toString().padLeft(2, '0')}:${hm.minute.toString().padLeft(2, '0')}'), findsWidgets);
+    expect(find.text('13:30'), findsWidgets, reason: 'heure seule le jour même (horloge de l\'appareil : ${_midi.hour}:${_midi.minute})');
     // Les deux messages reçus affichés ont été marqués lus (ids précis).
     expect(b.m.nonLusDe(_moi), 0);
     expect(b.m.appels.where((a) => a == 'POST lus'), hasLength(1));

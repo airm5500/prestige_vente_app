@@ -4,8 +4,10 @@
 // (rest/service/impl/messages/MessageInterneService.java, branche recette du 16/12, fusion 14295e191) :
 //  - profil : {success, moi, nom, voitTout, tachesDroit, duree} (+ `version` à venir, lot serveur S1) ;
 //  - destinataires : data[] {cle « u:<id> » | « g:<id> », nom (« Groupe … » pour un groupe), type collegue | groupe,
-//    membres (groupe : membres actifs)} ;
-//  - conversations : data[] {avec, nom, dernier « yyyy-MM-dd HH:mm:ss », total, nonLus} (+ `extrait` à venir) ;
+//    membres (groupe : membres actifs, soi compris), destinataires (groupe, demande 87 : membres actifs sans soi, 0
+//    possible ; absent sur un serveur plus ancien)} ;
+//  - conversations : data[] {avec, nom, dernier « yyyy-MM-dd HH:mm:ss », total, nonLus} (+ `extrait`, demande 87 : 80
+//    premiers points de code du dernier message, envoyé ou reçu, « … » si plus long ; vide : rien d'affiché) ;
 //  - fil : data[] {id, expediteur, destinataire, de, a, groupe (nom du groupe à l'envoi, sans « Groupe »), texte,
 //    creeLe, luLe, lu, sens envoye | recu}, du plus ancien au plus récent, 500 derniers ;
 //  - envoyer : {success, id, destinataires (nombre), groupe} ; refus {success:false, message}.
@@ -193,9 +195,11 @@ class DestinataireMsg {
         personnes: j['destinataires'] is num ? (j['destinataires'] as num).toInt() : null,
       );
 
-  /// « 3 membres », ou « part à 2 personnes » quand le serveur l'indique.
+  /// « 3 membres », ou « part à 2 personnes » quand le serveur l'indique (5.22.0 : « aucun destinataire » pour
+  /// 0 : le serveur refuserait l'envoi).
   String get detailGroupe {
     final p = personnes;
+    if (p == 0) return 'aucun destinataire';
     if (p != null) return 'part à $p personne${p > 1 ? 's' : ''}';
     return '$membres membre${membres > 1 ? 's' : ''}';
   }
@@ -219,12 +223,16 @@ class SignalMsg {
       SignalMsg(id: _s(j['id']), de: _s(j['de']), deNom: _s(j['deNom']), groupe: _s(j['groupe']), extrait: _s(j['texte']));
 }
 
+/// 5.22.0 : horloge de l'appareil lue par [heureAffichee] (« le jour même ») ; les tests la fixent pour ne plus
+/// dépendre de l'heure à laquelle ils tournent.
+DateTime Function() horlogeMessagerie = DateTime.now;
+
 /// Heure affichée d'une date du serveur (« yyyy-MM-dd HH:mm:ss ») : « HH:mm » le jour même (date de l'appareil),
 /// sinon « jj/mm HH:mm ». Jamais convertie de fuseau (heure du serveur, § 12 question 11).
 String heureAffichee(String date, {DateTime? maintenant}) {
   final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})').firstMatch(date);
   if (m == null) return '';
-  final n = maintenant ?? DateTime.now();
+  final n = maintenant ?? horlogeMessagerie();
   final memeJour = int.parse(m[1]!) == n.year && int.parse(m[2]!) == n.month && int.parse(m[3]!) == n.day;
   final hm = '${m[4]}:${m[5]}';
   return memeJour ? hm : '${m[3]}/${m[2]} $hm';

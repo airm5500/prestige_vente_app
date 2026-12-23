@@ -74,7 +74,15 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.21.0+75** (`pubspec.yaml`) : répartition entre assurances (prix de
+Version en préparation (pas encore publiée) : **5.22.0+76** (`pubspec.yaml`) : intégration des demandes serveur 86, 87
+et 88 (réponse du serveur du 22/12/2026) — Pointage BL réservé à un seul terminal par le serveur quand il annonce
+`reservationBl` (réservation à l'ouverture et toutes les 20 s, libération en quittant, `appareil` avec les quantités
+pointées, 409 → lecture seule) ; messagerie : extrait du dernier message et « part à N personnes » quand le serveur les
+envoie ; recherche « contient » sans changement d'appel. Serveur ancien : comportement de la 5.21.0 (voir
+`docs/NOTE_VERSION_5.22.0.md`). Aucune permission ni bibliothèque ajoutée, aucune demande serveur nouvelle. Prestige
+Pointage reste 1.5.3+13.
+
+Avant : **5.21.0+75** (`pubspec.yaml`) : répartition entre assurances (prix de
 référence, § 7 livré par le serveur le 22/12/2026) — après un enregistrement, par assurance le montant demandé, la
 part prise en charge et « plafonné », sous la ligne du panier et dans le panneau « Prise en charge » ; confirmation
 « passe en premier » avec « avant → après » par assurance (lecture seule) ; montants du serveur seulement, rien sans
