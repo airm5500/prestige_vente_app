@@ -17,8 +17,8 @@ String _lire(String p) => File(p).readAsStringSync();
 final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|JournalTerminal');
 
 void main() {
-  test('version 5.19.0+73 puis 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.22.0+76');
+  test('version 5.19.0+73 puis 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.23.0+77');
     expect(_lire('docs/NOTE_VERSION_5.19.0.md'), startsWith('# Prestige Mobile V3 5.19.0+73'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.19.0+73**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.18.0+72**'));
@@ -73,7 +73,8 @@ void main() {
     expect(x, isNot(contains('package:shared_preferences')), reason: 'jamais en clair');
     expect(_lire('lib/providers/settings_provider.dart'), contains('ExplicationsEcarts.instance.toutEffacer()'));
     expect(_lire('lib/main.dart'), contains('activerExplicationsEcarts();'));
-    expect(_lire('lib/reception/controle_bl_serveur.dart'), contains("explications: j['explicationsEcarts'] == true"));
+    // 5.23.0 : capacité `explicationsEcartsV2` seulement (contrat définitif du serveur, 23/12).
+    expect(_lire('lib/reception/controle_bl_serveur.dart'), contains("explications: j['explicationsEcartsV2'] == true"));
   });
 
   test('demande 89 : section avant le récapitulatif, ligne | 89 |, points de la session serveur', () {

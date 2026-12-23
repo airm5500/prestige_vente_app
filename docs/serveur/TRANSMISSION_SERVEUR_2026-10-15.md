@@ -2492,6 +2492,8 @@ Tests de l'application : faux serveur qui reproduit `t_reception_session` (signa
 
 ### Demande 89 — Pointage BL : explication des écarts (motif, produit confondu, commentaire) gardée sur le serveur (P3, demande du pharmacien du 22/12)
 
+Réponse du serveur (23/12) : contrat définitif, capacité explicationsEcartsV2, livré en recette 1410420ca
+
 Demande du pharmacien : sur une ligne du pointage BL en écart, pouvoir **expliquer l'écart** (« confusion avec un autre
 produit », « erreur à la vente »…) et retrouver cette explication dans le rapport ; repérer aussi les écarts qui se
 compensent (une confusion à la vente ou à l'entrée donne -1 sur A et +1 sur B).
@@ -2601,6 +2603,41 @@ nécessaire pour un serveur qui n'a pas encore la demande.
 Sécurité : le commentaire n'est jamais journalisé par l'application ; demande au serveur de ne pas l'écrire dans ses
 journaux non plus (seulement en base).
 
+### Demande 90 — Réservation d'un BL, un même terminal ne se bloque jamais lui-même
+
+#### Constat
+Dans `ReservationBl` (recette, demande 88), un détenteur est le couple « utilisateur + appareil ». Sur un même
+terminal partagé, si Paul quitte le pointage d'un BL sans le fermer proprement (application tuée, batterie, changement
+de session) et que Marie ouvre ce BL sur le même terminal, Marie est refusée (409 `BL_OCCUPE`) jusqu'à 120 secondes,
+et ses quantités sont refusées de la même façon.
+
+L'application ne peut pas libérer la réservation d'un autre utilisateur : elle ne peut qu'afficher le message du serveur.
+
+#### Décision du pharmacien
+En officine, les terminaux sont partagés. Une ancienne session d'un autre utilisateur **sur le même terminal** ne doit
+pas bloquer (règle déjà appliquée par l'application avec un serveur sans la demande 88). Le blocage reste voulu entre
+terminaux différents.
+
+#### Demande
+1. **Détenteur = appareil.** Quand l'`appareil` reçu (corps ou `?appareil=`) est le même que celui de la réservation
+   vivante, la réservation est accordée ou prolongée, quel que soit l'utilisateur ; elle passe au nouvel utilisateur
+   (qui devient l'auteur affiché). Même règle pour l'écriture des quantités pointées et pour les explications d'écart
+   (demande 89).
+2. **Sans appareil comparable** (ancienne application, empreinte absente) : règle actuelle inchangée.
+3. **Message** : inchangé pour un autre terminal.
+4. **Traçabilité** : garder dans `t_reception_session` (ou le journal existant) le passage d'un utilisateur à l'autre
+   sur le même appareil, sans écrire de nom ni d'empreinte dans les journaux texte.
+5. **Capacité** : pas de nouveau nom nécessaire côté application (elle n'a rien à changer) ; signalez-nous toutefois
+   la version du serveur qui l'applique, pour la note de version.
+
+#### Vérification proposée
+- Paul réserve le BL sur le terminal T, puis Marie l'ouvre sur T dans les 120 s → réservation accordée à Marie, ses
+  quantités sont acceptées.
+- Paul sur T, Marie sur un terminal U → 409 `BL_OCCUPE` comme aujourd'hui.
+- Requête sans `appareil` → comportement actuel.
+
+Priorité : P2 (gêne quotidienne sur terminaux partagés, sans risque de données).
+
 ---
 
 ## 5. Récapitulatif des nouvelles demandes
@@ -2648,5 +2685,6 @@ journaux non plus (seulement en base).
 | 87 | Messagerie entre collègues sur le mobile (précisions au cahier du 21/12, lot S1) : 87.1 champ `extrait` (80 points de code du dernier message) dans `GET v1/messages-internes/conversations` (question 7 validée, absent du § 6.2) ; 87.2 champ `destinataires` (membres actifs sans l'utilisateur de la session) dans `GET v1/messages-internes/destinataires` pour un groupe | Mobile, PrestigePOS | P3 |
 | 88 | Pointage BL : ouverture exclusive d'un BL (demande du pharmacien du 21/12) : 88.1 réservation atomique à l'ouverture et au signal (409 `BL_OCCUPE` avec utilisateur, appareil, `depuis`) ; 88.2 libération `DELETE v1/reception/{blId}/presence` ; 88.3 expiration gardée à 120 s ; 88.4 409 à l'écriture des quantités si un autre terminal tient le BL (recommandé) ; 88.5 « reprendre » réservé à un droit (facultatif) ; 88.6 capacité `reservationBl` dans `GET v1/reception/parametres` (l'application bascule dessus) | Mobile, PrestigePOS | P2 |
 | 89 | Pointage BL : explication des écarts gardée sur le serveur (demande du pharmacien du 22/12) : `GET v1/reception/{blId}/explications`, `PUT` / `DELETE …/explications/{detailId}` avec `X-Client-Ref` ; une explication par ligne (`motif` fermé `CONFUSION` / `ERREUR_VENTE` / `ERREUR_LIVRAISON` / `CASSE_PERIME` / `AUTRE`, `detailConfonduId` facultatif, `commentaire` ≤ 200, auteur de la session, date du serveur) ; droits du pointage (`P_BL_MODIFIER_POINTAGE`) ; modifiable et effaçable après entrée en stock (décision serveur du 22/12) ; 409 `BL_OCCUPE` ; `appareil` (corps du `PUT`, paramètre du `DELETE`) ; capacité `explicationsEcarts` dans `GET v1/reception/parametres` ; affichage web (colonne « Motif ») et rapport ; s'appuie sur D13 (`t_reception_anomalie`) ; à étudier après la fusion des demandes 86 à 88 | Mobile, PrestigePOS | P3 |
+| 90 | Réservation BL : un même terminal ne se bloque jamais lui-même (décision du pharmacien du 23/12) : détenteur = appareil quand l'`appareil` reçu est celui de la réservation vivante (réservation accordée ou prolongée et passée au nouvel utilisateur, de même pour les quantités pointées et les explications d'écart de la demande 89) ; sans appareil comparable : règle actuelle ; message inchangé pour un autre terminal ; passage d'un utilisateur à l'autre tracé sans nom ni empreinte dans les journaux texte ; aucune capacité nouvelle (l'application n'a rien à changer), version du serveur à signaler | Mobile, PrestigePOS | P2 |
 
 Plus les décisions du § 1, qui débloquent : 12 (deux points), 17 D7, 24, 32, 38, 39, 36 D18.

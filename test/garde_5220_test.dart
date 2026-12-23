@@ -18,8 +18,8 @@ final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|Journ
 String _section(String s, String debut, String fin) => s.substring(s.indexOf(debut), s.indexOf(fin, s.indexOf(debut)));
 
 void main() {
-  test('version 5.22.0+76 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.22.0+76');
+  test('version 5.22.0+76 puis 5.23.0+77 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.23.0+77');
     final note = _lire('docs/NOTE_VERSION_5.22.0.md');
     expect(note, startsWith('# Prestige Mobile V3 5.22.0+76'));
     for (final m in ['reservationBl', 'Demande 86', 'Demande 87', 'Demande 88', 'Demande 89', '2da87acef', 'messagerie_5160_ecrans_test', '00:10', '23:55']) {
@@ -80,10 +80,10 @@ void main() {
     expect(s, contains("return {'query': envoye, 'mode': 'contient'};"));
   });
 
-  test('89 non intégrée : aucun nom de champ de sa réponse figé', () {
-    for (final f in ['lib/reception/controle_bl_serveur.dart', 'lib/reception/presence_bl.dart', 'lib/reception/explications_ecarts.dart']) {
-      expect(_lire(f), isNot(contains('explicationsEcartsV2')), reason: f);
-    }
+  test('89 non intégrée en 5.22 (intégrée en 5.23.0, garde_5230) : la réservation n\'en dépend pas', () {
+    // 5.23.0 : `explicationsEcartsV2` est lu par controle_bl_serveur.dart et explications_ecarts.dart (contrat définitif du
+    // 23/12) ; la réservation du BL (demande 88) reste indépendante de la demande 89.
+    expect(_lire('lib/reception/presence_bl.dart'), isNot(contains('explicationsEcartsV2')));
   });
 
   test('sécurité : rien de journalisé dans le nouveau code (ni nom, ni appareil, ni texte de message)', () {

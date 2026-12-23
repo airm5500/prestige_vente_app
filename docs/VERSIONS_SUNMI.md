@@ -74,7 +74,14 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.22.0+76** (`pubspec.yaml`) : intégration des demandes serveur 86, 87
+Version en préparation (pas encore publiée) : **5.23.0+77** (`pubspec.yaml`) : explications d'écart du pointage BL
+gardées sur le serveur (demande 89, contrat définitif du 23/12/2026) quand il annonce `explicationsEcartsV2` —
+commentaire, auteur et heure rendus par le serveur sous la ligne et dans le PDF, refus du serveur affichés tels quels,
+copie du terminal effacée seulement après un 200, reprise des explications gardées sur le terminal avant la bascule
+(le serveur fait foi). Serveur sans V2 : comportement de la 5.22.0 (voir `docs/NOTE_VERSION_5.23.0.md`). Aucune
+permission ni bibliothèque ajoutée, aucune demande serveur nouvelle. Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.22.0+76** (`pubspec.yaml`) : intégration des demandes serveur 86, 87
 et 88 (réponse du serveur du 22/12/2026) — Pointage BL réservé à un seul terminal par le serveur quand il annonce
 `reservationBl` (réservation à l'ouverture et toutes les 20 s, libération en quittant, `appareil` avec les quantités
 pointées, 409 → lecture seule) ; messagerie : extrait du dernier message et « part à N personnes » quand le serveur les
