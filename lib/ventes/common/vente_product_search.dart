@@ -2,7 +2,8 @@
 // Recherche / scan produit commun aux ventes : douchette (clavier) ou saisie, délai de frappe,
 // mode scan rapide mémorisé, recherche à partir de 3 caractères (indiqué), panne ≠ introuvable,
 // scans à la suite mis en file (aucun scan perdu), « scan répété » → fenêtre de quantité,
-// puce « Début / Contient » (réglage de recherche texte partagé, jamais appliqué aux codes).
+// recherche texte selon le réglage « Recherche : contient » (Réglages ; jamais appliqué aux codes). 5.26.0 : plus de
+// puce « Début / Contient » dans le champ (elle cachait le texte tapé) ; le choix se fait seulement dans les Réglages.
 import 'dart:async';
 import 'dart:collection';
 
@@ -137,14 +138,6 @@ class VenteProductSearchState extends State<VenteProductSearch> {
 
   void _onModeChanged() {
     if (mounted) setState(() {});
-  }
-
-  /// Bascule « Commence par » / « Contient » et relance la recherche en cours.
-  Future<void> _toggleMode() async {
-    await SearchModePrefs.toggle();
-    if (!mounted) return;
-    if (_ctrl.text.trim().isNotEmpty && !_quick) _onChanged(_ctrl.text);
-    requestFocus();
   }
 
   void _resetRepeat() {
@@ -546,10 +539,8 @@ class VenteProductSearchState extends State<VenteProductSearch> {
       ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
       : Icon(active ? Icons.bolt : Icons.search, color: active ? Colors.green : null);
 
-  Widget _suffix() => Row(mainAxisSize: MainAxisSize.min, children: [
-        SearchModeChip(onToggle: _toggleMode),
-        _clearButton(),
-      ]);
+  // 5.26.0 : seulement « Effacer » (plus de puce « Début / Contient ») : le texte tapé garde toute la largeur.
+  Widget _suffix() => _clearButton();
 
   Widget _clearButton() => IconButton(
         icon: const Icon(Icons.clear),

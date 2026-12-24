@@ -413,6 +413,8 @@
     "test/garde_5240_test.dart": "non_regression",
     "test/ecritures_auteur_5250_integration_test.dart": "integration",
     "test/ecritures_auteur_5250_ecrans_test.dart": "ecrans",
-    "test/garde_5250_test.dart": "non_regression"
+    "test/garde_5250_test.dart": "non_regression",
+    "test/recherche_reglage_5260_test.dart": "ecrans",
+    "test/garde_5260_test.dart": "non_regression"
   }
 }

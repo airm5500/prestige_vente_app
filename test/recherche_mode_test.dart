@@ -1,5 +1,7 @@
 // Recherche « Commence par » / « Contient » : texte envoyé au serveur (produits, clients, tiers payants),
-// codes scannés inchangés dans les deux modes, réglage mémorisé, puce de bascule, 360 px.
+// codes scannés inchangés dans les deux modes, réglage mémorisé, 360 px.
+// 5.26.0 : plus de puce « Début / Contient » dans les champs ; le mode se choisit avec l'interrupteur « Recherche :
+// contient » des Réglages (même préférence) ; les écrans suivent ce réglage.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prestige_vente_app/accueil/recherche_globale_screen.dart';
@@ -140,18 +142,21 @@ void main() {
       expect(rubriqueMatches(Rubrique.apparence, '', 'contient'), isTrue);
     });
 
-    testWidgets('Apparence : choix « Contient » enregistré, explication, 360 px', (tester) async {
+    testWidgets('Apparence : interrupteur « Recherche : contient » enregistré, aide, 360 px', (tester) async {
       phone(tester);
       await tester.pumpWidget(MaterialApp(home: ApparencePage(initial: ListPresentation.dashboard, openOrganiser: (_) async {})));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.byKey(const Key('recherche_mode')), 120, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.byKey(const Key('recherche_contient')), 120, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
-      expect(find.textContaining('« 1000 » ne le trouve pas'), findsOneWidget);
-      await tester.tap(find.descendant(of: find.byKey(const Key('recherche_mode')), matching: find.text('Contient')));
+      expect(find.text('Recherche : contient'), findsOneWidget);
+      expect(find.text(SearchModeSetting.aide), findsOneWidget);
+      final inter = find.descendant(of: find.byKey(const Key('recherche_contient')), matching: find.byType(Switch));
+      expect(tester.widget<Switch>(inter).value, isFalse);
+      await tester.tap(inter);
       await tester.pumpAndSettle();
       expect(SearchModePrefs.current, SearchMode.contient);
       expect((await SharedPreferences.getInstance()).getString(SearchModePrefs.key), 'contient');
-      expect(find.textContaining('« doli 1000 » trouve « DOLIPRANE 1000MG »'), findsOneWidget);
+      expect(tester.widget<Switch>(inter).value, isTrue);
       expect(tester.takeException(), isNull);
     });
   });
@@ -238,7 +243,8 @@ void main() {
     });
   });
 
-  group('puce de bascule', () {
+  // 5.26.0 : la puce est retirée ; le réglage (Réglages) décide, la recherche garde sa logique.
+  group('réglage suivi par les écrans (sans puce)', () {
     Future<_Gw> pumpVente(WidgetTester tester, {bool onDark = false}) async {
       phone(tester);
       final gw = _Gw();
@@ -260,24 +266,24 @@ void main() {
       return gw;
     }
 
-    for (final dark in [false, true]) {
-      testWidgets('ventes${dark ? ' (en-tête bleu)' : ''} : bascule, relance, aide adaptée, codes inchangés, 360 px', (tester) async {
-        final gw = await pumpVente(tester, onDark: dark);
-        final chip = find.byKey(const ValueKey('recherche-mode'));
-        expect(find.descendant(of: chip, matching: find.text('Début')), findsOneWidget);
-        expect(find.byTooltip('Recherche : commence par le texte tapé. Toucher pour « Contient ».'), findsOneWidget);
+    Future<void> taper(WidgetTester tester, String texte) async {
+      await tester.enterText(find.byType(TextField), texte);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+    }
 
-        await tester.enterText(find.byType(TextField), 'zz 9');
-        await tester.pump(const Duration(milliseconds: 50));
-        await tester.pumpAndSettle();
+    for (final dark in [false, true]) {
+      testWidgets('ventes${dark ? ' (en-tête bleu)' : ''} : mode du réglage, aide adaptée, codes inchangés, 360 px', (tester) async {
+        final gw = await pumpVente(tester, onDark: dark);
+        expect(find.byKey(const ValueKey('recherche-mode')), findsNothing);
+
+        await taper(tester, 'zz 9');
         expect(find.text('Aucun produit dont le nom ou le code commence par « zz 9 ».'), findsOneWidget);
 
-        await tester.tap(chip);
-        await tester.pump(const Duration(milliseconds: 50));
-        await tester.pumpAndSettle();
-        expect(SearchModePrefs.current, SearchMode.contient);
-        expect((await SharedPreferences.getInstance()).getString(SearchModePrefs.key), 'contient');
-        expect(find.descendant(of: chip, matching: find.text('Contient')), findsOneWidget);
+        await SearchModePrefs.activerContient(true); // Réglages : « Recherche : contient » activé
+        await tester.pump();
+        await taper(tester, '');
+        await taper(tester, 'zz 9');
         expect(find.text('Aucun produit dont le nom ou le code contient « zz 9 ».'), findsOneWidget);
 
         // Code tapé : recherche exacte, sans joker.
@@ -290,17 +296,22 @@ void main() {
       });
     }
 
-    testWidgets('recherche globale : bascule et relance la recherche produit, 360 px', (tester) async {
+    testWidgets('recherche globale : mode du réglage pour la recherche produit, 360 px', (tester) async {
       phone(tester);
       final api = _Api();
       await tester.pumpWidget(MaterialApp(home: RechercheGlobaleScreen(menus: const [], onOpenMenu: (_) {}, api: () => api)));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('recherche-mode')), findsNothing);
       await tester.enterText(find.byType(TextField), 'doli 1000');
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
       expect(find.text('Aucun produit trouvé.'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('recherche-mode')));
+      await SearchModePrefs.activerContient(true);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.enterText(find.byType(TextField), 'doli 1000');
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
       expect(SearchModePrefs.current, SearchMode.contient);
       expect(find.text('DOLIPRANE 1000MG CP B/8'), findsOneWidget);

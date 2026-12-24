@@ -74,7 +74,14 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.25.0+79** (`pubspec.yaml`) : une écriture saisie par un
+Version en préparation (pas encore publiée) : **5.26.0+80** (`pubspec.yaml`) : le mode de recherche texte se
+choisit seulement dans les Réglages (Apparence › Recherche, interrupteur « Recherche : contient ») ; la puce « Début /
+Contient » qui cachait le texte tapé est retirée des champs de recherche (vente, vente à crédit, assurance, recherche de
+l'accueil). Défaut inchangé (activé), choix déjà enregistré repris tel quel (même préférence) ; recherches, routes et
+paramètres inchangés (voir `docs/NOTE_VERSION_5.26.0.md`). Aucune permission ni bibliothèque ajoutée, aucune demande
+serveur nouvelle. Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.25.0+79** (`pubspec.yaml`) : une écriture saisie par un
 utilisateur ne part jamais sous la session d'un autre — quantité en cours à la fermeture de l'écran du BL, quantités
 « non enregistrées » (« Réessayer »), explications d'écart en attente et requête rejouée après un 401 ne partent que si
 l'utilisateur connecté est leur auteur ; sinon elles sont gardées, affichées « Saisie par un autre utilisateur : non

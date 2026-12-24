@@ -17,8 +17,8 @@ final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|Journ
 String _section(String s, String debut, String fin) => s.substring(s.indexOf(debut), s.indexOf(fin, s.indexOf(debut)));
 
 void main() {
-  test('version 5.24.0+78 puis 5.25.0+79 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.25.0+79');
+  test('version 5.24.0+78 puis 5.25.0+79 puis 5.26.0+80 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.26.0+80');
     final note = _lire('docs/NOTE_VERSION_5.24.0.md');
     expect(note, startsWith('# Prestige Mobile V3 5.24.0+78'));
     for (final m in ['## Demande 90 : réponse du serveur', 'delaiLiberationChangementSession', '2,5 s', 'sessionChangee', '**rien\n   n\'est renvoyé**',
