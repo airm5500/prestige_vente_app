@@ -106,7 +106,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> with Presen
   }
 
   /// Enregistre la quantité saisie si elle est valide et différente ; sinon remet l'ancienne.
-  void _commit(CommandeItem item, TextEditingController controller) {
+  Future<void> _commit(CommandeItem item, TextEditingController controller) async {
     final text = controller.text.trim();
     if (text.isEmpty) return;
     final currentSaved = _provider.checkedQuantities[item.id];
@@ -115,6 +115,16 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> with Presen
       controller.text = currentSaved?.toString() ?? '';
       _toast('$_qtyError (${item.nomProduit})', error: true);
       return;
+    }
+    // 5.27.0 : quantité non envoyée d'un autre utilisateur sur la ligne : confirmation avant de la remplacer (écran
+    // fermé : rien n'est remplacé).
+    if (currentSaved != quantity && _provider.isUnsyncedAutre(item.id)) {
+      if (!mounted) return;
+      if (!await confirmerRemplacementSaisie(context, _provider, item.id)) {
+        if (mounted) controller.text = currentSaved?.toString() ?? '';
+        return;
+      }
+      if (!mounted) return;
     }
     // On vérifie si la valeur a changé pour ne pas spammer le serveur
     if (currentSaved != quantity) {
@@ -232,6 +242,12 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> with Presen
     _dialogOpen = false;
     if (!mounted) return;
 
+    // 5.27.0 : quantité non envoyée d'un autre utilisateur sur la ligne : confirmation avant de la remplacer.
+    if (result != null && result != currentQty && !await confirmerRemplacementSaisie(context, provider, item.id)) {
+      if (mounted) _searchFocusNode.requestFocus();
+      return;
+    }
+    if (!mounted) return;
     if (result != null) {
       provider.updateCheckedQuantity(item.id, result).then((ok) {
         if (!ok && mounted) showUnsyncedSnack(context);

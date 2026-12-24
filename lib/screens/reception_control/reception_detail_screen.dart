@@ -170,6 +170,18 @@ class _ReceptionDetailScreenState extends State<ReceptionDetailScreen> with Pres
       if (!_touched.contains(item.id) && mounted) setState(() => _touched.add(item.id));
       return;
     }
+    // 5.27.0 : quantité non envoyée d'un autre utilisateur sur la ligne : confirmation avant de la remplacer.
+    if (_provider.isUnsyncedAutre(item.id)) {
+      if (!mounted) return;
+      _confirming.add(item.id);
+      final remplacer = await confirmerRemplacementSaisie(context, _provider, item.id);
+      _confirming.remove(item.id);
+      if (!mounted) return;
+      if (!remplacer) {
+        revert();
+        return;
+      }
+    }
     if (ReceptionQuantity.isUnusual(quantity, item.qteRecue)) {
       if (!mounted) return;
       _confirming.add(item.id);
@@ -302,6 +314,12 @@ class _ReceptionDetailScreenState extends State<ReceptionDetailScreen> with Pres
       ),
     );
     if (!mounted || result == null) return;
+    // 5.27.0 : quantité non envoyée d'un autre utilisateur sur la ligne : confirmation avant de la remplacer.
+    if (result != provider.currentCheckedQuantities[item.id] && !await confirmerRemplacementSaisie(context, provider, item.id)) {
+      if (mounted) _searchFocusNode.requestFocus();
+      return;
+    }
+    if (!mounted) return;
     if (ReceptionQuantity.isUnusual(result, item.qteRecue) && result != currentQty) {
       final ok = await _confirmUnusual(item, result);
       if (!mounted) return;

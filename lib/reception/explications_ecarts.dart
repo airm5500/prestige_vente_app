@@ -278,6 +278,9 @@ const String prefixeExplications = 'pointage_bl_explication_v1.';
 
 String _h(String s) => sha256.convert(utf8.encode(s)).toString();
 
+/// 5.27.0 — Empreinte SHA-256 (hexadécimal) utilisée dans les clés du coffre (aucun identifiant lisible dans une clé).
+String empreinteCoffre(String s) => _h(s);
+
 /// Préfixe des entrées d'un BL : empreinte de serveur + officine + BL.
 String prefixeExplicationsBl(String serveur, String officine, String blId) => '$prefixeExplications${_h('$serveur|$officine|$blId').substring(0, 32)}.';
 
@@ -293,14 +296,22 @@ abstract class CoffreExplications {
 }
 
 /// flutter_secure_storage (Keystore Android, exclu des sauvegardes comme les identifiants).
+/// 5.27.0 : [prefixe] : entrées lues par ce coffre (explications par défaut ; quantités non enregistrées :
+/// lib/providers/quantites_gardees.dart, même stockage chiffré, autre préfixe).
 class CoffreExplicationsSecurise implements CoffreExplications {
-  const CoffreExplicationsSecurise([this._s = const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true))]);
+  const CoffreExplicationsSecurise([this._s = stockageParDefaut, this.prefixe = prefixeExplications]);
   final FlutterSecureStorage _s;
+
+  /// Stockage chiffré des explications (et, 5.27.0, des quantités non enregistrées).
+  static const FlutterSecureStorage stockageParDefaut = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
+
+  /// Préfixe des clés lues par [toutLire].
+  final String prefixe;
 
   @override
   Future<Map<String, String>> toutLire() async {
     final t = await _s.readAll();
-    return {for (final e in t.entries) if (e.key.startsWith(prefixeExplications)) e.key: e.value};
+    return {for (final e in t.entries) if (e.key.startsWith(prefixe)) e.key: e.value};
   }
 
   @override

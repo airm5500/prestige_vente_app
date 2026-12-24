@@ -301,6 +301,19 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
     // pour ne pas envoyer de requêtes inutiles au serveur
     if (saved == quantity) return;
 
+    // 5.27.0 : la ligne a une quantité non envoyée d'un autre utilisateur (ou d'auteur inconnu) : confirmation avant
+    // de la remplacer ; écran fermé (pas de confirmation possible) : rien n'est remplacé.
+    if (_provider.isUnsyncedAutre(item.id)) {
+      if (!mounted || _disposing) return;
+      _confirming.add(item.id);
+      final remplacer = await confirmerRemplacementSaisie(context, _provider, item.id);
+      _confirming.remove(item.id);
+      if (!remplacer) {
+        if (!_disposing) controller.text = saved?.toString() ?? '';
+        return;
+      }
+    }
+
     if (isSuspiciousBlCount(counted: quantity, reference: _reference(item))) {
       // Écran fermé : pas de confirmation possible, rien n'est envoyé.
       if (!mounted || _disposing) return;
@@ -448,6 +461,12 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
       Constants.showSnackBar(context, 'Quantité non enregistrée : ce BL est ouvert sur un autre terminal.', isError: true);
       return;
     }
+    // 5.27.0 : quantité non envoyée d'un autre utilisateur sur la ligne : confirmation avant de la remplacer.
+    if (result != existingQty && !await confirmerRemplacementSaisie(context, _provider, item.id)) {
+      if (mounted) _searchFocusNode.requestFocus();
+      return;
+    }
+    if (!mounted) return;
     if (isSuspiciousBlCount(counted: result, reference: _reference(item)) && !await _confirmEcart(item, result)) {
       if (mounted) _searchFocusNode.requestFocus();
       return;
@@ -582,7 +601,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
               _buildFilterBar(provider.isLoading, provider.emplacements),
             ],
           ],
-          body: Column(
+          body: LayoutBuilder(builder: (context, corps) => Column(
             children: [
               if (!compact && !keyboardOpen && _garde?.etat != EtatPresenceBl.refuse)
                 Padding(
@@ -590,7 +609,14 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
                   child: _buildFilterBar(provider.isLoading, provider.emplacements),
                 ),
               if (provider.isLoading) const LinearProgressIndicator(minHeight: 2),
-              UnsyncedBanner(count: provider.unsyncedCount, autres: provider.unsyncedAutresCount, retrying: provider.isRetrying, onRetry: _retryUnsynced),
+              // 5.27.0 : bandeau compact, au plus un quart de la hauteur laissée par l'en-tête (texte défilant au-delà) :
+              // plus de débordement à 360 × 640 et texte × 1,3.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                    maxHeight: corps.maxHeight.isFinite ? math.max(UnsyncedBanner.hauteurMin, corps.maxHeight * 0.25) : double.infinity),
+                child: UnsyncedBanner(
+                    count: provider.unsyncedCount, autres: provider.unsyncedAutresCount, retrying: provider.isRetrying, onRetry: _retryUnsynced),
+              ),
               ..._bandeauPresence(),
               Expanded(
                 child: _garde?.etat == EtatPresenceBl.refuse
@@ -634,7 +660,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
                       ),
               ),
             ],
-          ),
+          )),
           ),
         );
       },
@@ -874,7 +900,12 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
   }
 
   /// 5.19.0 : écran bas (paysage d'un petit terminal) : indicateurs de l'en-tête masqués.
-  static bool _ecranBas(BuildContext context) => MediaQuery.sizeOf(context).height < 480;
+  /// 5.27.0 : de même sur un petit écran en texte agrandi (Sunmi V2s 360 × 640, texte × 1,3) : la barre de progression
+  /// (« x/y lignes ») reste ; la liste et le bandeau des quantités gardent leur place.
+  static bool _ecranBas(BuildContext context) {
+    final h = MediaQuery.sizeOf(context).height;
+    return h < 480 || (h < 700 && MediaQuery.textScalerOf(context).scale(10) > 11.5);
+  }
 
   /// 5.19.0 : écart de la ligne (compté - stock de référence) ; 0 si non contrôlée.
   int _ecart(BonLivraisonItem item, BlControlProvider provider) {

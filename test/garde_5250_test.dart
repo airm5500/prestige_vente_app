@@ -18,8 +18,8 @@ final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|Journ
 String _section(String s, String debut, String fin) => s.substring(s.indexOf(debut), s.indexOf(fin, s.indexOf(debut)));
 
 void main() {
-  test('version 5.25.0+79 puis 5.26.0+80 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.26.0+80');
+  test('version 5.25.0+79 puis 5.26.0+80 puis 5.27.0+81 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.27.0+81');
     final note = _lire('docs/NOTE_VERSION_5.25.0.md');
     expect(note, startsWith('# Prestige Mobile V3 5.25.0+79'));
     for (final m in [
@@ -45,7 +45,9 @@ void main() {
   test('quantités : auteur vérifié avant l\'envoi et à la requête ; « Réessayer » seulement celles de l\'utilisateur connecté', () {
     final q = _lire('lib/providers/quantity_sync.dart');
     final envoi = _section(q, 'Future<bool> _send(', 'Future<int> retryUnsynced(');
-    expect(envoi.indexOf('if (auteur != utilisateurConnecte()) {'), lessThan(envoi.indexOf('await UtilisateurSession.sousAuteur(auteur, post)')));
+    // 5.27.0 : même vérification, après la fin d'une éventuelle relecture du compte (relue).
+    expect(envoi.indexOf('if (!relue || auteur != utilisateurConnecte()) {'), greaterThan(0));
+    expect(envoi.indexOf('if (!relue || auteur != utilisateurConnecte()) {'), lessThan(envoi.indexOf('await UtilisateurSession.sousAuteur(auteur, post)')));
     final reessai = _section(q, 'Future<int> retryUnsynced(', 'void clearUnsynced()');
     expect(reessai, contains('_auteurs[e.key] != moi) continue;'));
     expect(q, isNot(matches(_journalisation)));
@@ -57,7 +59,8 @@ void main() {
 
   test('requête d\'une écriture en attente refusée sans réseau si l\'utilisateur connecté n\'est pas l\'auteur', () {
     final u = _lire('lib/api/utilisateur_session.dart');
-    final req = _section(u, '  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {', '  @override\n  void onResponse(');
+    // 5.27.0 : onRequest devient asynchrone (attente de la fin d'une relecture du compte) ; même vérification.
+    final req = _section(u, '  Future<void> onRequest(RequestOptions options, RequestInterceptorHandler handler) async {', '  @override\n  void onResponse(');
     expect(req.indexOf('if (attendu != null && attendu.id != id) {'), lessThan(req.indexOf('options.headers[UtilisateurSession.entete] = id;')));
     expect(req, contains('handler.reject(DioException(requestOptions: options, type: DioExceptionType.cancel, error: const AutreUtilisateur()))'));
     expect(u, isNot(matches(_journalisation)));

@@ -17,8 +17,8 @@ String _lire(String p) => File(p).readAsStringSync();
 final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|JournalTerminal');
 
 void main() {
-  test('version 5.19.0+73 puis 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 puis 5.24.0+78 puis 5.25.0+79 puis 5.26.0+80 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.26.0+80');
+  test('version 5.19.0+73 puis 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 puis 5.24.0+78 puis 5.25.0+79 puis 5.26.0+80 puis 5.27.0+81 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.27.0+81');
     expect(_lire('docs/NOTE_VERSION_5.19.0.md'), startsWith('# Prestige Mobile V3 5.19.0+73'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.19.0+73**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.18.0+72**'));
@@ -66,7 +66,8 @@ void main() {
 
   test('stockage : chiffré, clé hachée, 60 jours, changement de serveur ; demande 89 branchée', () {
     final x = _lire('lib/reception/explications_ecarts.dart');
-    expect(x, contains('const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true))'));
+    // 5.27.0 : mêmes options, désormais dans la constante stockageParDefaut (partagée avec le coffre des quantités).
+    expect(x, contains('static const FlutterSecureStorage stockageParDefaut = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));'));
     expect(x, contains('const Duration dureeConservationExplications = Duration(days: 60);'));
     expect(x, contains('const int longueurMaxCommentaireEcart = 200;')); // 5.20.0 : 120 → 200
     expect(x, contains("'X-Client-Ref': clientRef"));
