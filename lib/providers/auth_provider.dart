@@ -17,6 +17,7 @@ import 'package:prestige_vente_app/droits/droits_vente.dart';
 import 'package:prestige_vente_app/api/models/officine.dart';
 import 'package:prestige_vente_app/api/models/user.dart';
 import 'package:prestige_vente_app/api/session_expiree.dart';
+import 'package:prestige_vente_app/reception/presence_bl.dart';
 import 'package:prestige_vente_app/services/identifiants_securises.dart';
 import 'package:prestige_vente_app/serveur/panne_serveur.dart';
 
@@ -57,7 +58,31 @@ class AuthProvider with ChangeNotifier {
     _apiService = newApiService;
   }
 
+  /// 5.24.0 (demande 90) : avant de fermer ou de remplacer la session, le BL tenu par ce terminal est rendu sous la
+  /// session ENCORE OUVERTE (réponse attendue au plus [delaiLiberationChangementSession], jamais renvoyé ensuite) ;
+  /// session absente : rien n'est envoyé. Attend aussi une libération déjà en cours (déconnexion juste avant).
+  Future<void> _libererBlAvantFermeture() async {
+    try {
+      await GardePresenceBl.libererAvantFermetureSession(sessionActive: _status == AuthStatus.Authenticated);
+    } catch (_) {}
+  }
+
+  /// 5.24.0 : déconnexion en cours (libération du BL puis POST v1/user/logout) ; une connexion l'attend un court moment
+  /// pour que la fermeture de la session précédente ne croise pas l'ouverture de la suivante.
+  Future<void>? _deconnexionEnCours;
+
+  /// 5.24.0 : attente maximale d'une déconnexion en cours par une connexion.
+  static Duration delaiAttenteDeconnexion = delaiLiberationChangementSession + const Duration(seconds: 2);
+
   Future<bool> login(String login, String password) async {
+    // 5.24.0 : connexion d'un compte (autre, ou le même) : BL de la session précédente rendu avant POST v1/user/auth.
+    await _libererBlAvantFermeture();
+    final d = _deconnexionEnCours;
+    if (d != null) {
+      try {
+        await d.timeout(delaiAttenteDeconnexion);
+      } catch (_) {}
+    }
     _status = AuthStatus.Loading;
     _errorMessage = null;
     _officineDeLaConnexion = false;
@@ -167,6 +192,8 @@ class AuthProvider with ChangeNotifier {
   /// Session expirée sans reconnexion possible : déconnexion LOCALE (pas d'appel au serveur, « Rester
   /// connecté » et files hors ligne conservés) avant le retour à l'écran de connexion.
   void sessionExpiree() {
+    // 5.24.0 : session déjà fermée sur le serveur : BL ouverts fermés sans DELETE (expiration du serveur, 120 s).
+    GardePresenceBl.fermerSansLiberer();
     // 4.5.1 : droits oubliés ; le panier est effacé seulement si un AUTRE compte se connecte ensuite.
     UtilisateurSession.id = null;
     DroitsVente.instance.oublier();
@@ -233,6 +260,8 @@ class AuthProvider with ChangeNotifier {
   /// (GET v1/user/account) et droits relus ; si le compte a changé, le panier du précédent est effacé (files hors
   /// ligne gardées). Compte illisible : déconnexion locale (écran de connexion).
   Future<void> relireSessionChangee() async {
+    // 5.24.0 : la session du serveur est déjà celle d'un autre compte : aucun DELETE (il retirerait SA réservation).
+    GardePresenceBl.fermerSansLiberer();
     User? lu;
     // L'en-tête de l'ancien compte serait refusé (409) : la lecture du compte de la session part sans lui.
     UtilisateurSession.id = null;
@@ -298,8 +327,18 @@ class AuthProvider with ChangeNotifier {
     await loadOfficineInfo();
   }
 
-  Future<void> logout() async {
+  Future<void> logout() {
+    final f = _deconnecter();
+    _deconnexionEnCours = f;
+    return f.whenComplete(() {
+      if (identical(_deconnexionEnCours, f)) _deconnexionEnCours = null;
+    });
+  }
+
+  Future<void> _deconnecter() async {
     final generation = _generationSession;
+    // 5.24.0 (demande 90) : BL rendu sous la session de CE compte, avant POST v1/user/logout et l'effacement des cookies.
+    await _libererBlAvantFermeture();
     try {
       await _apiService.logout();
     } catch (e) {

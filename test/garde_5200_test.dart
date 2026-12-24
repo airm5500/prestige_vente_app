@@ -13,8 +13,8 @@ String _lire(String p) => File(p).readAsStringSync();
 final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|JournalTerminal');
 
 void main() {
-  test('version 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.23.0+77');
+  test('version 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 puis 5.24.0+78 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.24.0+78');
     final note = _lire('docs/NOTE_VERSION_5.20.0.md');
     expect(note, startsWith('# Prestige Mobile V3 5.20.0+74'));
     expect(note, contains('200 caractères'));

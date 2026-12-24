@@ -42,6 +42,22 @@
 // le code natif ; celle de X-Appareil de la messagerie, de la synchro des terminaux et de v1/appareil/nom), à défaut
 // l'identifiant du journal du terminal (T-XXXXXX, tiré une fois). Aucune donnée personnelle. Rien n'est journalisé :
 // ni nom d'utilisateur, ni identifiant d'appareil.
+// 5.24.0 (demande 90 : le serveur libère, sur DELETE …/presence?appareil=…, la réservation de l'UTILISATEUR CONNECTÉ sur
+// cet appareil) — libération sous la bonne session au changement d'utilisateur :
+//  - déconnexion et connexion d'un autre compte (AuthProvider.logout / login) : AVANT de fermer ou remplacer la session,
+//    [GardePresenceBl.libererAvantFermetureSession] arrête le signal de chaque BL ouvert et, si ce terminal détient la
+//    réservation, envoie le DELETE sous la session encore ouverte et attend sa réponse au plus
+//    [delaiLiberationChangementSession] (requête annulée au-delà) ; une demande de réservation encore en vol est
+//    attendue dans le même délai ;
+//  - sans réponse dans ce délai (erreur, délai dépassé) : rien n'est renvoyé, ni sous cette session ni sous la suivante ;
+//    la réservation expire seule (120 s) ;
+//  - session déjà fermée (expiration sans reconnexion, 409 sessionChangee, 401 reçu par la garde) :
+//    [GardePresenceBl.fermerSansLiberer], aucun DELETE ;
+//  - l'écran qui se ferme ensuite n'envoie plus rien (garde fermée) ; et, en toute circonstance, aucun DELETE ne part si
+//    l'utilisateur de la session au moment de l'envoi n'est pas celui qui a obtenu la réservation (comparaison locale :
+//    l'identifiant n'est jamais ajouté aux requêtes de présence ni journalisé).
+// Serveur sans réservation (règle 5.17) : aucun DELETE, comme avant ; seul le signal s'arrête au début de la fermeture
+// de session au lieu de la fermeture de l'écran.
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -56,6 +72,10 @@ import 'package:prestige_vente_app/services/fingerprint_service.dart';
 
 /// Durée de vie d'un signal côté serveur (au-delà, le terminal n'est plus compté).
 const Duration dureeVieSignalPresence = Duration(seconds: 120);
+
+/// 5.24.0 (demande 90) : délai maximal de la libération envoyée avant la fermeture de la session (déconnexion,
+/// connexion d'un autre compte) ; au-delà, la session est fermée quand même et rien n'est renvoyé.
+const Duration delaiLiberationChangementSession = Duration(milliseconds: 2500);
 
 /// Avis discret quand la vérification n'a pas pu se faire.
 const String avisPresenceImpossible = 'Vérification des autres terminaux impossible';
@@ -236,6 +256,9 @@ abstract class PresenceBlApi {
 
   /// 5.22.0 (demande 88) : DELETE v1/reception/{blId}/presence?appareil=… ; vrai : 200.
   Future<bool> liberer(String blId, {required String appareil});
+
+  /// 5.24.0 (demande 90) : même DELETE, abandonné au bout de [delai] (fermeture de session) ; vrai : 200 dans le délai.
+  Future<bool> libererSousDelai(String blId, {required String appareil, required Duration delai});
 }
 
 /// Client de la session (cookies, X-Prestige-Utilisateur, session expirée : intercepteurs existants).
@@ -315,12 +338,31 @@ class DioPresenceBlApi implements PresenceBlApi {
     }
   }
 
+  /// 5.24.0 : annulation de la libération en cours ([libererSousDelai]), lue au départ de la requête.
+  CancelToken? _annulation;
+
+  @override
+  Future<bool> libererSousDelai(String blId, {required String appareil, required Duration delai}) async {
+    final annulation = CancelToken();
+    // Délai dépassé : requête annulée (sa réponse tardive n'est plus traitée), jamais renvoyée.
+    final minuteur = Timer(delai, () => annulation.cancel());
+    _annulation = annulation;
+    final f = liberer(blId, appareil: appareil);
+    _annulation = null;
+    try {
+      return await f;
+    } finally {
+      minuteur.cancel();
+    }
+  }
+
   @override
   Future<bool> liberer(String blId, {required String appareil}) async {
     try {
       // Appareil en paramètre d'URL, jamais de corps ; un 401 (déconnexion en cours) ne relance aucune reconnexion.
       final r = await _dio().delete<dynamic>(_chemin(blId),
           queryParameters: {'appareil': appareil},
+          cancelToken: _annulation,
           options: Options(
               validateStatus: (_) => true,
               sendTimeout: delai,
@@ -371,6 +413,10 @@ class PresencePointageBl {
   /// 5.22.0 (demande 88) : le serveur annonce la réservation du BL (`reservationBl: true`).
   static bool Function() reservation = () => ControleBlServeur.instance.reservationBl;
 
+  /// 5.24.0 (demande 90) : utilisateur de la session (comparaison locale avant tout DELETE ; jamais envoyé par ces
+  /// routes ni journalisé).
+  static String? Function() utilisateur = () => UtilisateurSession.id;
+
   /// 5.22.0 : appareil à joindre à l'écriture d'une quantité pointée (`appareil` du corps), null : rien de plus (serveur
   /// sans la réservation, ou vérification non branchée) : corps d'avant.
   static Future<String?> appareilEcriture() async {
@@ -390,6 +436,7 @@ class PresencePointageBl {
     intervalle = const Duration(seconds: 20);
     horsLigne = () => HorsLigne.instance.offline;
     reservation = () => ControleBlServeur.instance.reservationBl;
+    utilisateur = () => UtilisateurSession.id;
     _empreinte = null;
   }
 
@@ -449,12 +496,51 @@ class GardePresenceBl extends ChangeNotifier {
     bool Function()? horsLigne,
     bool Function()? reservation,
     Future<void> Function()? capacites,
+    String? Function()? utilisateur,
   })  : _api = api,
         _appareil = appareil ?? PresencePointageBl.appareil,
         intervalle = intervalle ?? PresencePointageBl.intervalle,
         _horsLigne = horsLigne ?? PresencePointageBl.horsLigne,
         _reservation = reservation ?? PresencePointageBl.reservation,
-        _capacites = capacites;
+        _capacites = capacites,
+        _utilisateur = utilisateur ?? PresencePointageBl.utilisateur {
+    _ouvertes.add(this);
+  }
+
+  /// 5.24.0 : gardes vivantes (écrans de BL ouverts), fermées avant toute fermeture de session.
+  static final Set<GardePresenceBl> _ouvertes = {};
+
+  /// 5.24.0 : libération de fermeture de session en cours (une connexion l'attend avant d'ouvrir la suivante).
+  static Future<void>? _liberationEnCours;
+
+  /// 5.24.0 (demande 90) — Déconnexion ou connexion d'un autre compte, AVANT de fermer ou remplacer la session :
+  /// signal arrêté sur chaque BL ouvert ; si [sessionActive] et que ce terminal détient la réservation, DELETE envoyé
+  /// sous la session encore ouverte, réponse attendue au plus [delai] (aucun renvoi ensuite). Attend aussi une
+  /// libération déjà en cours (déconnexion suivie aussitôt d'une connexion). Jamais d'exception.
+  static Future<void> libererAvantFermetureSession({required bool sessionActive, Duration delai = delaiLiberationChangementSession}) {
+    final avant = _liberationEnCours;
+    final f = Future.wait<void>([
+      if (avant != null) avant,
+      for (final g in List.of(_ouvertes)) g._fermerPourSession(envoyer: sessionActive, delai: delai),
+    ]).then<void>((_) {}, onError: (Object _) {});
+    _liberationEnCours = f;
+    unawaited(f.whenComplete(() {
+      if (identical(_liberationEnCours, f)) _liberationEnCours = null;
+    }));
+    return f;
+  }
+
+  /// 5.24.0 — Session déjà fermée ou remplacée (expiration sans reconnexion, 409 sessionChangee) : chaque garde est
+  /// fermée sans rien envoyer (la réservation expire seule en 120 s).
+  static void fermerSansLiberer() {
+    for (final g in List.of(_ouvertes)) {
+      unawaited(g._fermerPourSession(envoyer: false, delai: Duration.zero));
+    }
+  }
+
+  /// Tests : gardes encore ouvertes.
+  @visibleForTesting
+  static int get ouvertes => _ouvertes.length;
 
   final String blId;
   final PresenceBlApi _api;
@@ -467,6 +553,19 @@ class GardePresenceBl extends ChangeNotifier {
 
   /// 5.22.0 : lecture des capacités (GET v1/reception/parametres) attendue avant la première vérification ; null : rien.
   final Future<void> Function()? _capacites;
+
+  /// 5.24.0 : utilisateur de la session (comparé à celui qui a obtenu la réservation avant tout DELETE).
+  final String? Function() _utilisateur;
+
+  /// 5.24.0 : utilisateur de la session au départ de la demande de réservation accordée.
+  String? _utilisateurReservation;
+
+  /// 5.24.0 : garde fermée par une fermeture de session : plus aucun DELETE ne part d'elle ensuite.
+  bool _fermeeParSession = false;
+  bool get fermeeParSession => _fermeeParSession;
+
+  /// 5.24.0 : vérification en cours (demande de réservation en vol), attendue par la fermeture de session.
+  Future<void>? _verificationEnCours;
 
   EtatPresenceBl _etat = EtatPresenceBl.verification;
   EtatPresenceBl get etat => _etat;
@@ -505,6 +604,9 @@ class GardePresenceBl extends ChangeNotifier {
   /// Diagnostic (tests) : réservations demandées, libérations envoyées.
   int reservations = 0;
   int liberations = 0;
+
+  /// 5.24.0 — Diagnostic (tests) : libérations écartées (session fermée, autre utilisateur, session absente).
+  int liberationsEcartees = 0;
 
   /// Ce terminal a obtenu la réservation (200) et ne l'a pas perdue depuis (409) : libérée en quittant le BL.
   bool _detenteur = false;
@@ -588,8 +690,14 @@ class GardePresenceBl extends ChangeNotifier {
 
   bool _capacitesLues = false;
 
-  Future<void> _verifier({required bool ouverture}) async {
-    if (_ferme || _enCours) return;
+  Future<void> _verifier({required bool ouverture}) {
+    if (_ferme || _enCours) return Future<void>.value();
+    final f = _verifierUneFois(ouverture: ouverture);
+    _verificationEnCours = f;
+    return f;
+  }
+
+  Future<void> _verifierUneFois({required bool ouverture}) async {
     _enCours = true;
     try {
       // Jamais de notification pendant l'appel (initState de l'écran) : la suite part au prochain tour.
@@ -605,6 +713,7 @@ class GardePresenceBl extends ChangeNotifier {
       await _verification(ouverture: ouverture);
     } finally {
       _enCours = false;
+      _verificationEnCours = null;
       _planifier();
     }
   }
@@ -679,9 +788,19 @@ class GardePresenceBl extends ChangeNotifier {
 
   /// 5.22.0 (demande 88) : réservation demandée au serveur (ouverture et signal périodique).
   Future<void> _verificationReservation(String app, {required bool ouverture}) async {
+    final u = _utilisateur();
     final r = await _api.reserver(blId, appareil: app, detailId: ligneEnCours);
     reservations++;
+    if (r.issue == IssuePresence.ok) _utilisateurReservation = u;
     if (_ferme) {
+      // 5.24.0 : fermeture de session en cours : c'est elle qui libère (dans son délai), jamais cette garde ensuite.
+      if (_fermeeParSession) {
+        if (r.issue == IssuePresence.ok) _detenteur = true;
+        // Réservation perdue (409) ou session absente (401) : plus rien à rendre ; erreur (réseau, 5xx) : inchangé.
+        if (r.issue == IssuePresence.occupe || r.issue == IssuePresence.session) _detenteur = false;
+        if (r.issue == IssuePresence.session) _sessionAbsente = true;
+        return;
+      }
       // Écran quitté pendant la demande : la réservation accordée est rendue aussitôt.
       if (r.issue == IssuePresence.ok) _liberer(app);
       return;
@@ -729,10 +848,56 @@ class GardePresenceBl extends ChangeNotifier {
     _planifier();
   }
 
+  /// 5.24.0 : un DELETE peut partir : garde non fermée par une fermeture de session, session non perdue (401), et
+  /// utilisateur de la session = celui qui a obtenu la réservation (jamais sous la session d'un autre compte).
+  bool get _liberationPermise => !_fermeeParSession && !_sessionAbsente && _utilisateur() == _utilisateurReservation;
+
   void _liberer(String app) {
-    liberations++;
     _detenteur = false;
+    if (!_liberationPermise) {
+      liberationsEcartees++;
+      return;
+    }
+    liberations++;
     unawaited(_api.liberer(blId, appareil: app));
+  }
+
+  /// 5.24.0 (demande 90) : fermeture de session. Signal arrêté, garde fermée (l'écran n'enverra plus rien) ; si
+  /// [envoyer] : demande de réservation en vol attendue, puis DELETE sous la session encore ouverte si ce terminal
+  /// détient le BL, le tout en [delai] au plus. Rien n'est renvoyé après le délai.
+  Future<void> _fermerPourSession({required bool envoyer, required Duration delai}) async {
+    if (_fermeeParSession) return;
+    final chrono = Stopwatch()..start();
+    // Avant toute attente : plus de signal, plus de libération par l'écran ou par une réponse tardive.
+    final peutEnvoyer = envoyer && !_sessionAbsente;
+    _fermeeParSession = true;
+    _ferme = true;
+    _arreter();
+    if (!peutEnvoyer) {
+      if (_detenteur) liberationsEcartees++;
+      _detenteur = false;
+      return;
+    }
+    final enVol = _verificationEnCours;
+    if (enVol != null) {
+      try {
+        await enVol.timeout(delai);
+      } catch (_) {}
+    }
+    final app = _appareilUtilise;
+    final restant = delai - chrono.elapsed;
+    final detenait = _detenteur && app != null;
+    _detenteur = false;
+    if (!detenait) return;
+    // Revérifié juste avant l'envoi : utilisateur de la session inchangé, session non perdue entre-temps.
+    if (restant <= Duration.zero || _sessionAbsente || _utilisateur() != _utilisateurReservation) {
+      liberationsEcartees++;
+      return;
+    }
+    liberations++;
+    try {
+      await _api.libererSousDelai(blId, appareil: app, delai: restant).timeout(restant);
+    } catch (_) {}
   }
 
   Future<void> _resoudreNom(String appareil) async {
@@ -747,6 +912,7 @@ class GardePresenceBl extends ChangeNotifier {
   @override
   void dispose() {
     _ferme = true;
+    _ouvertes.remove(this);
     _arreter();
     // 5.22.0 : BL quitté (Retour, rapport, déconnexion) : la réservation de ce terminal est rendue.
     final app = _appareilUtilise;
