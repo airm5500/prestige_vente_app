@@ -1,4 +1,5 @@
 // ÉCRANS — Prestige Mobile V3 5.25.0 (Sunmi V2s 360 × 640 dp, texte × 1 et × 1,3) : écran du pointage BL.
+// 5.27.0 : le premier test tourne aussi en texte × 1,3 (bandeau compact, plus de débordement).
 //  - quantité en cours de saisie quand l'écran est fermé par un changement de compte (pile vidée) : rien ne part, elle
 //    reste « non enregistrée » de Paul ; même utilisateur : envoyée comme en 5.24 ;
 //  - Marie ouvre le BL : quantité de Paul « Saisie par un autre utilisateur : non envoyée » (bandeau sans
@@ -143,9 +144,8 @@ void main() {
     UtilisateurSession.id = null;
   });
 
-  // Texte × 1 seulement : à 360 × 640 et texte × 1,3, l'écran du BL déborde déjà en 5.24 dès qu'un bandeau de quantités
-  // s'affiche (bandeau orange : 158 px) ; anomalie d'avant, hors de cette version.
-  for (final texte in [1.0]) {
+  // 5.27.0 : aussi en texte × 1,3 (le bandeau des quantités est compact : plus de débordement à 360 × 640).
+  for (final texte in [1.0, 1.3]) {
     testWidgets('quantité en cours, écran fermé après la connexion de Marie : rien ne part ; affichée « autre utilisateur » (texte × $texte)',
         (t) async {
       _taille(t, texte: texte);
@@ -178,6 +178,10 @@ void main() {
       UtilisateurSession.id = _paul;
       await _rouvrir(t);
       expect(find.text('1 quantité non enregistrée sur le serveur.'), findsOneWidget);
+      // 5.27.0 : message passager précédent retiré (en texte × 1,3 il recouvre le bas de l'écran, donc « Réessayer »).
+      t.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull, reason: 'pas de débordement');
       await t.tap(find.widgetWithText(TextButton, 'Réessayer'));
       await t.pumpAndSettle();
       expect(api.posts, [('d1', 5, _paul)]);

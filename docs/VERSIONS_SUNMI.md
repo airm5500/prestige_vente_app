@@ -74,7 +74,16 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.26.0+80** (`pubspec.yaml`) : le mode de recherche texte se
+Version en préparation (pas encore publiée) : **5.27.0+81** (`pubspec.yaml`) : les quantités « non enregistrées »
+du pointage BL, du contrôle réception et du contrôle des livraisons sont gardées sur le téléphone avec leur auteur
+(coffre chiffré des explications d'écart) et restaurées après un arrêt de l'application, sans envoi automatique ;
+confirmation « Remplacer une saisie non envoyée ? » avant qu'une saisie remplace celle, non envoyée, d'un autre
+utilisateur ; après un 409 `sessionChangee`, aucune requête ne part pendant la relecture du compte et le rejeu attend sa
+fin ; bandeau des quantités compact (écran du BL sans débordement à 360 × 640, texte × 1,3) (voir
+`docs/NOTE_VERSION_5.27.0.md`). Aucune permission ni bibliothèque ajoutée, aucune demande serveur nouvelle, aucune route
+ni corps de requête modifié. Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.26.0+80** (`pubspec.yaml`) : le mode de recherche texte se
 choisit seulement dans les Réglages (Apparence › Recherche, interrupteur « Recherche : contient ») ; la puce « Début /
 Contient » qui cachait le texte tapé est retirée des champs de recherche (vente, vente à crédit, assurance, recherche de
 l'accueil). Défaut inchangé (activé), choix déjà enregistré repris tel quel (même préférence) ; recherches, routes et

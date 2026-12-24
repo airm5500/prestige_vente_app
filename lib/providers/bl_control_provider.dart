@@ -7,9 +7,9 @@ import 'package:prestige_vente_app/horsligne/stock/stock_models.dart';
 import 'package:prestige_vente_app/api/api_service.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison.dart';
 import 'package:prestige_vente_app/api/models/bon_livraison_item.dart';
+import 'package:prestige_vente_app/providers/quantites_gardees.dart';
 import 'package:prestige_vente_app/providers/quantity_sync.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
-import 'package:prestige_vente_app/horsligne/synchro_officine.dart';
 import 'package:prestige_vente_app/reception/ecarts_compenses.dart';
 import 'package:prestige_vente_app/reception/explications_ecarts.dart';
 import 'package:prestige_vente_app/reception/mouvements_pointage.dart';
@@ -76,17 +76,16 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
       Map.unmodifiable({for (final e in _explications.entries) if (e.value.refus.isEmpty) e.key: e.value});
 
   /// Serveur et officine de la session (clé du stockage des explications).
-  ContexteExplications get contexteExplications {
-    var serveur = '';
-    try {
-      serveur = _apiService.dio.options.baseUrl;
-    } catch (_) {}
-    var officine = '';
-    try {
-      officine = SynchroOfficine.instance.courante?.id ?? '';
-    } catch (_) {}
-    return (serveur: serveur, officine: officine);
-  }
+  ContexteExplications get contexteExplications => contexteSession(() => _apiService.dio.options.baseUrl);
+
+  /// 5.27.0 : quantités non enregistrées gardées sur le téléphone (même coffre et même clé que les explications).
+  @override
+  EcranQuantites get ecranQuantites => EcranQuantites.pointageBl;
+  @override
+  ContexteExplications get contexteQuantites => contexteExplications;
+  @override
+  void restaurerQuantiteLocale(String bon, String ligne, int quantite) =>
+      _checkedQuantitiesPerBl.putIfAbsent(bon, () => {})[ligne] = quantite;
 
   /// 5.19.0 : écarts qui se compensent peut-être (règle de lib/reception/ecarts_compenses.dart), sur toutes les lignes
   /// du BL ouvert, avec la référence [comparaison] de l'écran.
@@ -299,6 +298,9 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
         _checkedQuantitiesPerBl[bl.id]![item.id] = item.checkedQuantity;
       }
     }
+    // 5.27.0 : quantités non enregistrées (gardées sur le téléphone, ou en mémoire) : restaurées, sans rien envoyer ;
+    // elles restent la valeur affichée de leur ligne.
+    await restaurerQuantites();
 
     _isLoading = false;
     notifyListeners();
@@ -369,7 +371,7 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
     notifyListeners();
 
     final blId = _selectedBonLivraison!.id;
-    return sendQuantity(detailId, quantity, () => _post(detailId, quantity, blId), auteur: auteur);
+    return sendQuantity(detailId, quantity, () => _post(detailId, quantity, blId), auteur: auteur, bon: blId);
   }
 
   /// 5.22.0 (demande 88) : dernier refus 409 BL_OCCUPE d'une écriture (un autre terminal tient le BL) ; lu une fois.

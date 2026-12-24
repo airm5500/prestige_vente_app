@@ -260,13 +260,25 @@ class AuthProvider with ChangeNotifier {
   /// (GET v1/user/account) et droits relus ; si le compte a changé, le panier du précédent est effacé (files hors
   /// ligne gardées). Compte illisible : déconnexion locale (écran de connexion).
   Future<void> relireSessionChangee() async {
+    try {
+      await _relireSessionChangee();
+    } finally {
+      // 5.27.0 : jamais de relecture laissée ouverte (exception imprévue) : les requêtes en attente sont refusées.
+      UtilisateurSession.terminerRelecture(false);
+    }
+  }
+
+  Future<void> _relireSessionChangee() async {
     // 5.24.0 : la session du serveur est déjà celle d'un autre compte : aucun DELETE (il retirerait SA réservation).
     GardePresenceBl.fermerSansLiberer();
     User? lu;
+    // 5.27.0 : relecture en cours : les autres requêtes attendent sa fin (jamais d'identifiant vide).
+    UtilisateurSession.commencerRelecture();
     // L'en-tête de l'ancien compte serait refusé (409) : la lecture du compte de la session part sans lui.
     UtilisateurSession.id = null;
     try {
-      final r = await _apiService.dio.get<dynamic>('/user/account', options: Options(validateStatus: (_) => true));
+      final r = await _apiService.dio.get<dynamic>('/user/account',
+          options: Options(validateStatus: (_) => true, extra: {UtilisateurSession.cleRelecture: true}));
       final info = r.data is Map ? (r.data as Map)['accountInfo'] : null;
       // AccountInfoDTO du serveur : lg_USER_ID, str_LOGIN, str_FIRST_NAME, str_LAST_NAME (noms JSON du DTO).
       String champ(Map m, String json, String java) => '${m[json] ?? m[java] ?? ''}';
@@ -282,6 +294,8 @@ class AuthProvider with ChangeNotifier {
     } catch (_) {}
     if (lu == null) {
       UtilisateurSession.id = null;
+      // 5.27.0 : relecture échouée : les requêtes en attente sont refusées sans rien envoyer.
+      UtilisateurSession.terminerRelecture(false);
       _dernierUtilisateur = null;
       await EtatLocalVente.effacer();
       sessionExpiree();
@@ -294,6 +308,8 @@ class AuthProvider with ChangeNotifier {
     }
     _dernierUtilisateur = lu.userId;
     UtilisateurSession.id = lu.userId;
+    // 5.27.0 : compte relu, identifiant posé : les requêtes en attente partent avec lui.
+    UtilisateurSession.terminerRelecture(true);
     _user = lu;
     _status = AuthStatus.Authenticated;
     try {

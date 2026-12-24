@@ -7,7 +7,9 @@ import 'package:prestige_vente_app/horsligne/stock/stock_models.dart';
 import 'package:prestige_vente_app/api/api_service.dart';
 import 'package:prestige_vente_app/api/models/commande.dart';
 import 'package:prestige_vente_app/api/models/commande_item.dart';
+import 'package:prestige_vente_app/providers/quantites_gardees.dart';
 import 'package:prestige_vente_app/providers/quantity_sync.dart';
+import 'package:prestige_vente_app/reception/explications_ecarts.dart' show ContexteExplications;
 
 class DeliveryControlProvider with ChangeNotifier, QuantitySync {
   ApiService _apiService;
@@ -15,6 +17,15 @@ class DeliveryControlProvider with ChangeNotifier, QuantitySync {
   void updateApiService(ApiService newApiService) { _apiService = newApiService; }
 
   bool _isLoading = false;
+
+  /// 5.27.0 : quantités non enregistrées gardées sur le téléphone (coffre commun, lib/providers/quantites_gardees.dart).
+  @override
+  EcranQuantites get ecranQuantites => EcranQuantites.livraisons;
+  @override
+  ContexteExplications get contexteQuantites => contexteSession(() => _apiService.dio.options.baseUrl);
+  @override
+  void restaurerQuantiteLocale(String bon, String ligne, int quantite) =>
+      _checkedQuantitiesPerOrder.putIfAbsent(bon, () => {})[ligne] = quantite;
 
   /// Message si le dernier chargement des commandes a échoué (null si chargé, même vide).
   String? _loadError;
@@ -95,6 +106,8 @@ class DeliveryControlProvider with ChangeNotifier, QuantitySync {
         _checkedQuantitiesPerOrder[commande.id]![item.id] = item.checkedQuantity;
       }
     }
+    // 5.27.0 : quantités non enregistrées (téléphone ou mémoire) restaurées, sans rien envoyer.
+    await restaurerQuantites();
 
     _isLoading = false;
     notifyListeners();
@@ -114,7 +127,7 @@ class DeliveryControlProvider with ChangeNotifier, QuantitySync {
     _checkedQuantitiesPerOrder[_selectedCommande!.id]![detailId] = quantity;
     notifyListeners();
     final orderId = _selectedCommande!.id;
-    return sendQuantity(detailId, quantity, () => _post(detailId, quantity, orderId));
+    return sendQuantity(detailId, quantity, () => _post(detailId, quantity, orderId), bon: orderId);
   }
 
   /// En ligne : envoi au serveur (inchangé). Hors ligne : file des opérations (envoyée plus tard).

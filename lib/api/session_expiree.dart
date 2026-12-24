@@ -18,6 +18,9 @@
 //    partie (comparaison locale de UtilisateurSession.id, jamais envoyée ni journalisée) ; sinon pas de rejeu : l'appel
 //    échoue comme un refus de session (réponse 401 d'origine), sans retour à la connexion (la nouvelle session est
 //    valide) ; l'appelant garde l'écriture (non enregistrée / en attente de son auteur).
+// 5.27.0 : pendant la relecture du compte après un 409 sessionChangee (identifiant vide), la décision attend la fin de
+//    la relecture (UtilisateurSession.attendreRelecture) : même utilisateur → rejeu ; autre → pas de rejeu ; relecture
+//    échouée → pas de rejeu.
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -181,6 +184,14 @@ class IntercepteurSession extends Interceptor {
   /// nouveau refusée est rendue telle quelle (pas de boucle).
   Future<Response<dynamic>?> _rejouer(RequestOptions o) async {
     final s = _session();
+    // 5.27.0 : relecture du compte en cours (409 sessionChangee, identifiant vide) : pas de décision avant sa fin ;
+    // relecture échouée (ou trop longue) : pas de rejeu. La lecture du compte elle-même n'attend pas.
+    if (UtilisateurSession.relectureEnCours && o.extra[UtilisateurSession.cleRelecture] != true) {
+      if (!await UtilisateurSession.attendreRelecture()) {
+        s.rejeuxRefuses++;
+        return null;
+      }
+    }
     final gen = o.extra[cleGeneration];
     // Partie avant une reconnexion déjà réussie : simplement rejouée avec la nouvelle session.
     final ok = (gen is int && gen < s.generation) ? true : await s.reconnexionPartagee();

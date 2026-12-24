@@ -21,10 +21,18 @@
 //   par l'intercepteur de session (lib/api/session_expiree.dart) : jamais de rejeu sous un autre utilisateur.
 // L'identifiant reste sur le téléphone : il n'est ajouté à aucune requête (l'en-tête X-Prestige-Utilisateur est
 // inchangé : utilisateur connecté) et n'est jamais journalisé.
+//
+// 5.27.0 — Relecture du compte après un 409 `sessionChangee` (AuthProvider.relireSessionChangee) : pendant la relecture,
+// l'identifiant est vide. Aucune requête ne part alors avec un identifiant vide : une requête lancée pendant la
+// relecture attend sa fin ([UtilisateurSession.attendreRelecture], au plus [UtilisateurSession.delaiRelecture]), puis
+// part avec l'utilisateur relu ; relecture échouée ou trop longue : refusée sur le téléphone, sans rien envoyer
+// ([RelectureCompte]). Seule la lecture du compte elle-même ([UtilisateurSession.cleRelecture]) part sans en-tête.
+// L'intercepteur de session attend de même la fin de la relecture avant de décider d'un rejeu.
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:prestige_vente_app/api/session_expiree.dart' show routeSansSession;
 
 class UtilisateurSession {
   UtilisateurSession._();
@@ -50,6 +58,50 @@ class UtilisateurSession {
     final a = Zone.current[_cleZone];
     return a is AuteurAttendu ? a : null;
   }
+
+  /// 5.27.0 — Extra (local) de la lecture du compte pendant la relecture : elle seule part sans attendre.
+  static const cleRelecture = 'relecture_compte';
+
+  /// 5.27.0 — Attente maximale de la fin d'une relecture du compte (même valeur que le délai de réponse du client de la
+  /// session, lib/api/dio_client.dart).
+  static Duration delaiRelecture = const Duration(seconds: 10);
+
+  static Completer<bool>? _relecture;
+
+  /// 5.27.0 — Une relecture du compte est en cours (identifiant vide un court instant).
+  static bool get relectureEnCours => _relecture != null;
+
+  /// 5.27.0 — Début de la relecture du compte ; [terminerRelecture] doit suivre (réussie ou non).
+  static void commencerRelecture() {
+    _relecture ??= Completer<bool>();
+  }
+
+  /// 5.27.0 — Fin de la relecture : [reussie] (compte relu, identifiant posé) ou non (session fermée).
+  static void terminerRelecture(bool reussie) {
+    final c = _relecture;
+    _relecture = null;
+    if (c != null && !c.isCompleted) c.complete(reussie);
+  }
+
+  /// 5.27.0 — Attend la fin de la relecture en cours : true si aucune relecture, ou relecture réussie ; false si elle a
+  /// échoué ou dépasse [delaiRelecture].
+  static Future<bool> attendreRelecture() async {
+    final c = _relecture;
+    if (c == null) return true;
+    try {
+      return await c.future.timeout(delaiRelecture, onTimeout: () => false);
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+/// 5.27.0 — Requête refusée sur le téléphone : lancée pendant la relecture du compte, et la relecture a échoué ou a
+/// dépassé le délai. Rien n'est envoyé (jamais d'identifiant vide).
+class RelectureCompte implements Exception {
+  const RelectureCompte();
+  @override
+  String toString() => 'RelectureCompte';
 }
 
 /// 5.25.0 — Auteur (identifiant local) d'une écriture en attente ; [id] null : saisie sans utilisateur connecté.
@@ -154,7 +206,16 @@ class IntercepteurUtilisateur extends Interceptor {
   }
 
   @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+  Future<void> onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
+    // 5.27.0 : relecture du compte en cours (identifiant vide) : attendre sa fin ; échec ou délai : rien n'est envoyé.
+    if (UtilisateurSession.relectureEnCours &&
+        options.extra[UtilisateurSession.cleRelecture] != true &&
+        !_sansEntete(options.uri.path) &&
+        !routeSansSession(options.uri.path)) {
+      if (!await UtilisateurSession.attendreRelecture()) {
+        return handler.reject(DioException(requestOptions: options, type: DioExceptionType.cancel, error: const RelectureCompte()));
+      }
+    }
     final id = _utilisateur();
     // 5.25.0 : écriture en attente d'un autre utilisateur (ou d'une session fermée) : jamais envoyée.
     final attendu = UtilisateurSession.auteurAttendu;

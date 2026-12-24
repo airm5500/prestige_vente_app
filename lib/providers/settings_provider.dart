@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
+import 'package:prestige_vente_app/providers/quantites_gardees.dart';
 import 'package:prestige_vente_app/reception/explications_ecarts.dart';
 import 'package:dio/dio.dart';
 import 'package:prestige_vente_app/serveur/nom_appareil.dart';
@@ -399,6 +400,8 @@ class SettingsProvider with ChangeNotifier {
     ControleBlServeur.instance.oublier();
     // 5.19.0 : explications des écarts du pointage BL gardées sur le terminal pour l'ancien serveur : effacées.
     unawaited(ExplicationsEcarts.instance.toutEffacer().catchError((_) {}));
+    // 5.27.0 : quantités non enregistrées gardées sur le téléphone pour l'ancien serveur : effacées (même règle).
+    unawaited(QuantitesGardees.instance.toutEffacer().catchError((_) {}));
 
     _setLoading(false);
     return true;
