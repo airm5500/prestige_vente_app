@@ -828,31 +828,24 @@ class ApercuAccueil extends StatelessWidget {
 }
 
 /// Recherche texte des produits, clients et tiers payants : « Commence par » / « Contient ».
+/// 5.26.0 : un seul interrupteur « Recherche : contient » (la puce des champs de recherche est retirée). Même
+/// préférence que la puce et l'ancien choix segmenté (clé [SearchModePrefs.key]) : le choix de chacun est gardé.
 class SearchModeSetting extends StatelessWidget {
   const SearchModeSetting({super.key});
+
+  static const titre = 'Recherche : contient';
+  static const aide =
+      'Activé : trouve les produits, clients et tiers payants dont le nom contient le texte saisi. Désactivé : commence par.';
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<SearchMode>(
         valueListenable: SearchModePrefs.mode,
-        builder: (context, mode, _) => SettingCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const SettingText('Recherche des produits, clients et tiers payants',
-                subtitle: 'Les codes scannés ou tapés (CIP, EAN) cherchent toujours le produit exact.'),
-            const SizedBox(height: 10),
-            Segmented<SearchMode>(
-              key: const Key('recherche_mode'),
-              options: [for (final m in SearchMode.values) (m, m.label)],
-              value: mode,
-              onChanged: SearchModePrefs.save,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              mode == SearchMode.contient
-                  ? 'Le nom contient le texte tapé, mots dans l\'ordre (dès 3 caractères) : « doli 1000 » trouve « DOLIPRANE 1000MG ».'
-                  : 'Le nom commence par le texte tapé : « doli » trouve « DOLIPRANE… », « 1000 » ne le trouve pas.',
-              style: const TextStyle(fontSize: 12.5, color: Pal.muted),
-            ),
-          ]),
+        builder: (context, mode, _) => SwitchCard(
+          key: const Key('recherche_contient'),
+          title: titre,
+          subtitle: aide,
+          value: mode == SearchMode.contient,
+          onChanged: SearchModePrefs.activerContient,
         ),
       );
 }

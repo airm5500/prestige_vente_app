@@ -29,6 +29,7 @@ import 'package:prestige_vente_app/connexion/lancement_screen.dart';
 import 'package:prestige_vente_app/screens/auth/login_screen.dart';
 import 'package:prestige_vente_app/screens/auth/settings_screen.dart';
 import 'package:prestige_vente_app/screens/splash_screen.dart';
+import 'package:prestige_vente_app/parametres/rubriques_pages.dart' show SearchModeSetting;
 import 'package:prestige_vente_app/services/search_mode.dart';
 
 import 'outils/app_e2e.dart';
@@ -218,32 +219,21 @@ void main() {
       expect(source, contains('Color.lerp(c, Colors.black, 0.2)'), reason: 'texte du bandeau du sens assombri');
     });
 
-    testWidgets('ANO-02 : puce « Début / Contient » : zone tactile ≥ 48 × 48 dp, aspect inchangé (32 dp), bascule', (t) async {
+    // 5.26.0 : la puce « Début / Contient » des champs de recherche est retirée (elle cachait le texte tapé) ; ANO-02
+    // porte désormais sur l'interrupteur « Recherche : contient » des Réglages, qui la remplace.
+    testWidgets('ANO-02 : interrupteur « Recherche : contient » (Réglages) : zone tactile ≥ 48 dp, bascule', (t) async {
       SearchModePrefs.mode.value = SearchMode.commencePar;
       addTearDown(() => SearchModePrefs.mode.value = SearchMode.commencePar);
-      var bascules = 0;
-      await t.pumpWidget(MaterialApp(
-          // Comme dans la vente et la recherche : suffixe d'un champ placé dans une colonne.
-          home: Scaffold(
-              body: Column(children: [
-            SizedBox(
-                width: 320,
-                child: TextField(
-                    decoration: InputDecoration(
-                        suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [SearchModeChip(onToggle: () => bascules++)])))),
-          ]))));
-      final zone = t.getSize(find.byKey(const ValueKey('recherche-mode')));
-      expect(zone.height, greaterThanOrEqualTo(48));
-      expect(zone.width, greaterThanOrEqualTo(48));
-      // Aspect : la puce décorée (fond, bordure) garde sa hauteur de 32 dp, centrée dans la zone tactile.
-      final puce = find.descendant(of: find.byKey(const ValueKey('recherche-mode')), matching: find.byType(DecoratedBox));
-      expect(puce, findsOneWidget);
-      expect(t.getSize(puce).height, 32);
-      expect(t.getCenter(puce), t.getCenter(find.byKey(const ValueKey('recherche-mode'))));
-      // Toucher le bord de la zone (hors de la puce visible) bascule aussi.
-      final r = t.getRect(find.byKey(const ValueKey('recherche-mode')));
-      await t.tapAt(Offset(r.center.dx, r.top + 3));
-      expect(bascules, 1);
+      await t.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox(width: 320, child: SearchModeSetting()))));
+      final carte = find.byKey(const Key('recherche_contient'));
+      expect(t.getSize(find.descendant(of: carte, matching: find.byType(InkWell)).first).height, greaterThanOrEqualTo(48));
+      expect(t.widget<Switch>(find.byType(Switch)).value, isFalse);
+      // Toucher le texte du réglage (hors de l'interrupteur) bascule aussi.
+      await t.tap(find.text('Recherche : contient'));
+      await t.pump();
+      expect(SearchModePrefs.current, SearchMode.contient);
+      expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(find.byKey(const ValueKey('recherche-mode')), findsNothing, reason: 'plus de puce');
       await expectLater(t, meetsGuideline(androidTapTargetGuideline));
     });
 
