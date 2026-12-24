@@ -11,6 +11,16 @@
 // - 403 `interdit` (droit manquant) : jamais une déconnexion (seul 401 = session absente) ; [refusDeDroit] lit le
 //   message du serveur.
 // Valeurs en MÉMOIRE seulement (jamais sur disque).
+//
+// 5.25.0 — Une écriture saisie par un utilisateur ne part jamais sous la session d'un autre utilisateur :
+// - [UtilisateurSession.sousAuteur] : une écriture en attente (quantité non enregistrée, explication en attente,
+//   quantité en cours à la fermeture de l'écran) est envoyée dans une zone qui porte l'identifiant local de son auteur ;
+//   [IntercepteurUtilisateur] REFUSE la requête sans rien envoyer (DioException `cancel`) si l'utilisateur connecté au
+//   moment de l'envoi n'est pas cet auteur (l'appelant la garde comme non enregistrée / en attente) ;
+// - [UtilisateurSession.cleOrigine] : utilisateur sous lequel une requête est partie (extra de la requête, local), lu
+//   par l'intercepteur de session (lib/api/session_expiree.dart) : jamais de rejeu sous un autre utilisateur.
+// L'identifiant reste sur le téléphone : il n'est ajouté à aucune requête (l'en-tête X-Prestige-Utilisateur est
+// inchangé : utilisateur connecté) et n'est jamais journalisé.
 import 'dart:async';
 import 'dart:convert';
 
@@ -24,6 +34,37 @@ class UtilisateurSession {
 
   /// `str_USER_ID` du compte connecté (null : personne, ou déconnecté).
   static String? id;
+
+  /// 5.25.0 — Extra (local) d'une requête : utilisateur sous lequel elle est partie (en-tête posé, ou null).
+  static const cleOrigine = 'utilisateur_origine';
+
+  static final Object _cleZone = Object();
+
+  /// 5.25.0 — Exécute [envoi] (une écriture en attente de [auteur]) : toute requête Prestige lancée dans cette zone
+  /// est refusée sans être envoyée si l'utilisateur connecté au moment de l'envoi n'est pas [auteur].
+  static Future<T> sousAuteur<T>(String? auteur, Future<T> Function() envoi) =>
+      runZoned(envoi, zoneValues: {_cleZone: AuteurAttendu(auteur)});
+
+  /// 5.25.0 — Auteur attendu de la zone courante (null : aucune exigence).
+  static AuteurAttendu? get auteurAttendu {
+    final a = Zone.current[_cleZone];
+    return a is AuteurAttendu ? a : null;
+  }
+}
+
+/// 5.25.0 — Auteur (identifiant local) d'une écriture en attente ; [id] null : saisie sans utilisateur connecté.
+class AuteurAttendu {
+  const AuteurAttendu(this.id);
+  final String? id;
+}
+
+/// 5.25.0 — Requête refusée sur le téléphone : l'utilisateur connecté n'est pas l'auteur de l'écriture. Rien n'est
+/// envoyé. Le message ne contient aucun identifiant.
+class AutreUtilisateur implements Exception {
+  const AutreUtilisateur();
+  static const message = 'Saisie par un autre utilisateur : non envoyée';
+  @override
+  String toString() => 'AutreUtilisateur';
 }
 
 /// Corps JSON d'une réponse (texte ou objet), null s'il n'est pas un objet.
@@ -115,6 +156,12 @@ class IntercepteurUtilisateur extends Interceptor {
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     final id = _utilisateur();
+    // 5.25.0 : écriture en attente d'un autre utilisateur (ou d'une session fermée) : jamais envoyée.
+    final attendu = UtilisateurSession.auteurAttendu;
+    if (attendu != null && attendu.id != id) {
+      return handler.reject(DioException(requestOptions: options, type: DioExceptionType.cancel, error: const AutreUtilisateur()));
+    }
+    options.extra[UtilisateurSession.cleOrigine] = id;
     if (id != null && id.isNotEmpty && !_sansEntete(options.uri.path)) {
       options.headers[UtilisateurSession.entete] = id;
     } else {

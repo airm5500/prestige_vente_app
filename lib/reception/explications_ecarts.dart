@@ -49,6 +49,16 @@
 //    serveur a déjà une explication pour la même ligne, LE SERVEUR FAIT FOI : celle du serveur est gardée et la copie
 //    du terminal effacée (aucun écrasement d'une saisie faite ailleurs, peut-être plus récente) ;
 //  - clé `X-Client-Ref` : « BLE- » + UUID v4 = 40 caractères (le serveur en accepte 64).
+// 5.25.0 — Une explication saisie par un utilisateur ne part jamais sous la session d'un autre utilisateur :
+//  - chaque explication gardée sur le terminal porte l'identifiant LOCAL de son auteur ([ExplicationEcart.saisiPar] :
+//    UtilisateurSession.id à la saisie ; jamais envoyé au serveur, jamais journalisé ; stocké seulement dans le coffre
+//    chiffré du terminal) ;
+//  - envoi automatique (ouverture du BL : reprise et envoi des entrées en attente) seulement si l'utilisateur connecté
+//    est l'auteur (vérifié ici, puis à l'envoi de la requête : UtilisateurSession.sousAuteur) ; sinon l'entrée reste,
+//    non envoyée, affichée « Saisie par un autre utilisateur : non envoyée » ; elle repart quand l'auteur se reconnecte ;
+//  - entrée sans auteur (créée par la 5.24 ou avant) : plus jamais envoyée automatiquement ; affichée « Auteur
+//    inconnu : non envoyée » ; envoi manuel seulement après la confirmation « Envoyer sous votre nom ? »
+//    ([ExplicationsEcarts.adopter]) ; rien n'est effacé sans action.
 // Jamais de correction automatique du stock ni de la quantité. Sécurité : le commentaire n'est JAMAIS journalisé (ni
 // debugPrint, ni journal du terminal, ni message d'erreur) ; il ne quitte le terminal que vers le serveur de la session.
 import 'dart:async';
@@ -130,6 +140,8 @@ class ExplicationEcart {
     this.supprimee = false,
     this.refus = '',
     this.reprise = false,
+    this.saisiPar,
+    this.locale = false,
   });
 
   /// Ligne du BL (lg_BON_LIVRAISON_DETAIL).
@@ -159,7 +171,15 @@ class ExplicationEcart {
   /// jamais envoyée si le serveur a déjà une explication pour la même ligne (le serveur fait foi).
   final bool reprise;
 
-  ExplicationEcart copie({bool? aEnvoyer, bool? supprimee, String? clientRef, DateTime? le, String? refus, bool? reprise}) => ExplicationEcart(
+  /// 5.25.0 — Auteur LOCAL de l'entrée gardée sur le terminal (UtilisateurSession.id à la saisie ; '' : saisie sans
+  /// utilisateur connecté) ; null : entrée sans auteur (5.24 ou avant) ou explication lue sur le serveur. Jamais envoyé
+  /// au serveur, jamais journalisé, hors de [==] (comparaison des explications affichées).
+  final String? saisiPar;
+
+  /// 5.25.0 — Entrée lue dans le coffre du terminal (et non sur le serveur). Non gardée, hors de [==].
+  final bool locale;
+
+  ExplicationEcart copie({bool? aEnvoyer, bool? supprimee, String? clientRef, DateTime? le, String? refus, bool? reprise, String? saisiPar}) => ExplicationEcart(
         detailId: detailId,
         motif: motif,
         detailConfonduId: detailConfonduId,
@@ -171,6 +191,8 @@ class ExplicationEcart {
         supprimee: supprimee ?? this.supprimee,
         refus: refus ?? this.refus,
         reprise: reprise ?? this.reprise,
+        saisiPar: saisiPar ?? this.saisiPar,
+        locale: locale,
       );
 
   Map<String, dynamic> versJson() => {
@@ -185,6 +207,7 @@ class ExplicationEcart {
         if (supprimee) 'supprimee': true,
         if (refus.isNotEmpty) 'refus': refus,
         if (reprise) 'reprise': true,
+        if (saisiPar != null) 'saisiPar': saisiPar,
       };
 
   /// Lecture (terminal ou serveur) ; null si illisible (motif inconnu, ligne absente). 5.23.0 : [serveur] : réponse
@@ -211,6 +234,8 @@ class ExplicationEcart {
       supprimee: o['supprimee'] == true,
       refus: serveur ? '' : '${o['refus'] ?? ''}'.trim(),
       reprise: !serveur && o['reprise'] == true,
+      saisiPar: !serveur && o['saisiPar'] is String ? o['saisiPar'] as String : null,
+      locale: !serveur,
     );
   }
 
@@ -231,7 +256,7 @@ class ExplicationEcart {
   @override
   int get hashCode => Object.hash(detailId, motif, detailConfonduId, commentaire, auteur, le, aEnvoyer, supprimee, refus, reprise);
 
-  /// Jamais le commentaire, l'auteur ni le message de refus (sécurité : rien de saisi ne part dans un journal).
+  /// Jamais le commentaire, l'auteur (ni [saisiPar]) ni le message de refus (sécurité : rien de saisi ne part dans un journal).
   @override
   String toString() =>
       'ExplicationEcart($detailId, ${motif.code}${aEnvoyer ? ', à envoyer' : ''}${supprimee ? ', supprimée' : ''}${refus.isNotEmpty ? ', refusée' : ''})';
@@ -474,10 +499,36 @@ enum IssueEnregistrement {
 
 typedef ResultatExplication = ({IssueEnregistrement issue, ExplicationEcart? explication, String? message});
 
+/// 5.25.0 — Pourquoi une explication gardée sur le terminal n'est pas envoyée automatiquement.
+enum BlocageExplication {
+  /// Rien ne la retient (envoyée par les règles d'avant, ou rien à envoyer).
+  aucun,
+
+  /// Saisie par un autre utilisateur que celui connecté : gardée, repart quand l'auteur se reconnecte.
+  autreUtilisateur,
+
+  /// Entrée sans auteur (5.24 ou avant) : envoi manuel seulement, après confirmation.
+  auteurInconnu;
+
+  /// Texte affiché sous la ligne (jamais de nom).
+  String get texte => switch (this) {
+        aucun => '',
+        autreUtilisateur => 'Saisie par un autre utilisateur : non envoyée',
+        auteurInconnu => 'Auteur inconnu : non envoyée',
+      };
+}
+
 class ExplicationsEcarts {
   ExplicationsEcarts(
-      {CoffreExplications? coffre, this.api, DateTime Function()? horloge, bool Function()? capacite, bool Function()? horsLigne, Future<String?> Function()? appareil})
+      {CoffreExplications? coffre,
+      this.api,
+      DateTime Function()? horloge,
+      bool Function()? capacite,
+      bool Function()? horsLigne,
+      Future<String?> Function()? appareil,
+      String? Function()? utilisateur})
       : coffre = coffre ?? const CoffreExplicationsSecurise(),
+        utilisateur = utilisateur ?? (() => UtilisateurSession.id),
         appareil = appareil ?? (() => PresencePointageBl.appareil()),
         horloge = horloge ?? DateTime.now,
         capacite = capacite ?? (() => ControleBlServeur.instance.explicationsEcarts),
@@ -497,6 +548,27 @@ class ExplicationsEcarts {
   Future<String?> Function() appareil;
   bool Function() capacite;
   bool Function() horsLigne;
+
+  /// 5.25.0 — Utilisateur connecté (identifiant local, jamais envoyé ni journalisé).
+  String? Function() utilisateur;
+
+  /// 5.25.0 — Auteur local d'une nouvelle saisie ('' : aucun utilisateur connecté).
+  String get _auteurActuel => utilisateur() ?? '';
+
+  /// 5.25.0 — Une entrée du terminal (en attente, ou à reprendre par le serveur V2) qui ne doit pas partir
+  /// automatiquement : saisie par un autre utilisateur, ou sans auteur (5.24 ou avant). Explication du serveur, entrée
+  /// refusée (jamais renvoyée automatiquement) ou serveur sans V2 (rien n'est envoyé) : [BlocageExplication.aucun].
+  BlocageExplication blocage(ExplicationEcart e) {
+    if (!e.locale || e.refus.isNotEmpty || !_serveurV2) return BlocageExplication.aucun;
+    final a = e.saisiPar;
+    if (a == null) return BlocageExplication.auteurInconnu;
+    return a == _auteurActuel ? BlocageExplication.aucun : BlocageExplication.autreUtilisateur;
+  }
+
+  /// 5.25.0 — Envoi d'une entrée en attente sous son auteur : refusé sans rien envoyer si un autre utilisateur est
+  /// connecté au moment de la requête.
+  Future<ReponseExplications> _sousAuteur(String? saisiPar, Future<ReponseExplications> Function() envoi) =>
+      UtilisateurSession.sousAuteur(saisiPar == null || saisiPar.isEmpty ? null : saisiPar, envoi);
 
   /// Le stockage sûr a échoué (Keystore indisponible…) : explications gardées en mémoire pour la session.
   final CoffreExplicationsMemoire _secours = CoffreExplicationsMemoire();
@@ -627,7 +699,8 @@ class ExplicationsEcarts {
     final locales = await _locales(ctx, blId);
     final aReprendre = [
       for (final l in locales.values)
-        if ((!l.aEnvoyer || l.reprise) && !l.supprimee && l.refus.isEmpty) l,
+        // 5.25.0 : seulement celles de l'utilisateur connecté (les autres restent telles quelles, rien n'est effacé).
+        if ((!l.aEnvoyer || l.reprise) && !l.supprimee && l.refus.isEmpty && blocage(l) == BlocageExplication.aucun) l,
     ];
     if (aReprendre.isEmpty) return true;
     appelsServeur++;
@@ -659,10 +732,13 @@ class ExplicationsEcarts {
       auteur: e.auteur.trim(),
       le: horloge(),
       clientRef: nouvelleCleExplication(),
+      // 5.25.0 : auteur local (gardé sur le terminal seulement).
+      saisiPar: _auteurActuel,
     );
     if (_serveurPossible) {
       appelsServeur++;
-      final r = await api!().ecrire(blId, x, clientRef: x.clientRef, appareil: await _appareil());
+      final app = await _appareil();
+      final r = await _sousAuteur(x.saisiPar, () => api!().ecrire(blId, x, clientRef: x.clientRef, appareil: app));
       switch (r.issue) {
         case IssueExplication.ok:
           await _oublierLocale(ctx, blId, x.detailId);
@@ -710,9 +786,12 @@ class ExplicationsEcarts {
       return (issue: IssueEnregistrement.terminal, explication: null, message: null);
     }
     final ref = nouvelleCleExplication();
+    // 5.25.0 : la suppression est une écriture de l'utilisateur connecté.
+    final auteur = _auteurActuel;
     if (_serveurPossible) {
       appelsServeur++;
-      final r = await api!().supprimer(blId, detailId, clientRef: ref, appareil: await _appareil());
+      final app = await _appareil();
+      final r = await _sousAuteur(auteur, () => api!().supprimer(blId, detailId, clientRef: ref, appareil: app));
       switch (r.issue) {
         case IssueExplication.ok:
           await _oublierLocale(ctx, blId, detailId);
@@ -735,7 +814,8 @@ class ExplicationsEcarts {
           break;
       }
     }
-    await _garderLocale(ctx, blId, existante.copie(supprimee: true, aEnvoyer: true, clientRef: ref, le: horloge(), refus: '', reprise: false));
+    await _garderLocale(
+        ctx, blId, existante.copie(supprimee: true, aEnvoyer: true, clientRef: ref, le: horloge(), refus: '', reprise: false, saisiPar: auteur));
     return (issue: IssueEnregistrement.enAttente, explication: null, message: null);
   }
 
@@ -743,19 +823,24 @@ class ExplicationsEcarts {
   /// Même clé `X-Client-Ref` qu'au premier essai pour une entrée en attente (idempotence). 5.23.0 : une entrée
   /// refusée pour de bon (400, 403, 404, 409 CLIENT_REF) est marquée refusée et gardée (effacée seulement sur un 200) ;
   /// les entrées refusées ne sont plus renvoyées automatiquement.
+  /// 5.25.0 : seulement les entrées de l'utilisateur connecté ; celles d'un autre utilisateur ou sans auteur restent
+  /// (comptées dans le nombre restant), non envoyées.
   Future<int> envoyerEnAttente(ContexteExplications ctx, String blId) async {
     final locales = (await _locales(ctx, blId)).values.where((l) => l.refus.isEmpty).toList();
     if (locales.isEmpty) return 0;
     var restant = locales.length;
     for (final l in locales) {
       if (!_serveurPossible) break;
+      if (blocage(l) != BlocageExplication.aucun) continue;
       final ref = l.clientRef.isEmpty ? nouvelleCleExplication() : l.clientRef;
       if (l.clientRef.isEmpty) await _garderLocale(ctx, blId, l.copie(clientRef: ref, aEnvoyer: true));
       appelsServeur++;
       final app = await _appareil();
-      final r = l.supprimee
-          ? await api!().supprimer(blId, l.detailId, clientRef: ref, appareil: app)
-          : await api!().ecrire(blId, l.copie(clientRef: ref), clientRef: ref, appareil: app);
+      final r = await _sousAuteur(
+          l.saisiPar,
+          () => l.supprimee
+              ? api!().supprimer(blId, l.detailId, clientRef: ref, appareil: app)
+              : api!().ecrire(blId, l.copie(clientRef: ref), clientRef: ref, appareil: app));
       switch (r.issue) {
         case IssueExplication.ok:
           await _oublierLocale(ctx, blId, l.detailId);
@@ -785,6 +870,17 @@ class ExplicationsEcarts {
     return restant;
   }
 
+  /// 5.25.0 — Envoi manuel d'une entrée SANS AUTEUR (5.24 ou avant), après la confirmation « Envoyer sous votre nom ? » :
+  /// elle devient une saisie de l'utilisateur connecté, puis part par les règles habituelles (reprise, envoi en attente :
+  /// [charger]). Faux si l'entrée n'existe plus ou a déjà un auteur (rien n'est changé). Jamais une entrée d'un autre
+  /// utilisateur.
+  Future<bool> adopter(ContexteExplications ctx, String blId, String detailId) async {
+    final l = (await _locales(ctx, blId))[detailId];
+    if (l == null || l.saisiPar != null || utilisateur() == null) return false;
+    await _garderLocale(ctx, blId, l.copie(saisiPar: _auteurActuel));
+    return true;
+  }
+
   /// BL clos ou validé : ses explications locales sont effacées.
   Future<void> effacerBl(ContexteExplications ctx, String blId) async {
     final prefixe = prefixeExplicationsBl(ctx.serveur, ctx.officine, blId);
@@ -801,8 +897,14 @@ class ExplicationsEcarts {
   }
 
   @visibleForTesting
-  static void reinitialiser({CoffreExplications? coffre, ExplicationsEcartsApi Function()? api, DateTime Function()? horloge, Future<String?> Function()? appareil}) {
-    instance = ExplicationsEcarts(coffre: coffre ?? CoffreExplicationsMemoire(), horloge: horloge, appareil: appareil)..api = api;
+  static void reinitialiser(
+      {CoffreExplications? coffre,
+      ExplicationsEcartsApi Function()? api,
+      DateTime Function()? horloge,
+      Future<String?> Function()? appareil,
+      String? Function()? utilisateur}) {
+    instance = ExplicationsEcarts(coffre: coffre ?? CoffreExplicationsMemoire(), horloge: horloge, appareil: appareil, utilisateur: utilisateur)
+      ..api = api;
   }
 }
 

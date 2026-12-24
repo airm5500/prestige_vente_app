@@ -321,7 +321,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> with Presen
           body: Column(
             children: [
               if (provider.isLoading) const LinearProgressIndicator(minHeight: 2),
-              UnsyncedBanner(count: provider.unsyncedCount, retrying: provider.isRetrying, onRetry: _retryUnsynced),
+              UnsyncedBanner(count: provider.unsyncedCount, autres: provider.unsyncedAutresCount, retrying: provider.isRetrying, onRetry: _retryUnsynced),
               Padding(
                 padding: EdgeInsets.fromLTRB(compact ? 16 : 12, 10, compact ? 16 : 12, 0),
                 child: ThinProgress(
@@ -517,7 +517,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> with Presen
       Icon(isChecked ? Icons.check_circle : Icons.radio_button_unchecked, color: isEnabled ? statusColor : Colors.grey),
       const SizedBox(width: 10),
       Expanded(child: info),
-      LineSyncMark(unsynced: provider.isUnsynced(item.id), sending: provider.isSending(item.id)),
+      LineSyncMark(unsynced: provider.isUnsynced(item.id), sending: provider.isSending(item.id), autreAuteur: provider.isUnsyncedAutre(item.id)),
       const SizedBox(width: 4),
       field,
     ]);

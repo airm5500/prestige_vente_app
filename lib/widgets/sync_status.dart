@@ -53,15 +53,42 @@ class LoadErrorView extends StatelessWidget {
 }
 
 /// Quantités saisies mais pas encore enregistrées sur le serveur.
+/// 5.25.0 : [count] : quantités de l'utilisateur connecté (« Réessayer ») ; [autres] : quantités saisies par un autre
+/// utilisateur, gardées et non envoyées (« Saisie par un autre utilisateur : non envoyée », sans bouton, jamais de nom).
 class UnsyncedBanner extends StatelessWidget {
   final int count;
+  final int autres;
   final bool retrying;
   final VoidCallback onRetry;
-  const UnsyncedBanner({super.key, required this.count, required this.retrying, required this.onRetry});
+  const UnsyncedBanner({super.key, required this.count, this.autres = 0, required this.retrying, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
-    if (count == 0) return const SizedBox.shrink();
+    if (count == 0 && autres == 0) return const SizedBox.shrink();
+    if (count == 0) {
+      return Container(
+        key: const ValueKey('quantites-autre-utilisateur'),
+        margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F3F6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFD5DBE3)),
+        ),
+        child: Row(children: [
+          const Icon(Icons.person_off_outlined, color: Pal.muted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              autres == 1
+                  ? '1 quantité saisie par un autre utilisateur : non envoyée.'
+                  : '$autres quantités saisies par un autre utilisateur : non envoyées.',
+              style: const TextStyle(color: Pal.ink, fontSize: 13),
+            ),
+          ),
+        ]),
+      );
+    }
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
@@ -75,9 +102,14 @@ class UnsyncedBanner extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            count == 1
-                ? '1 quantité non enregistrée sur le serveur.'
-                : '$count quantités non enregistrées sur le serveur.',
+            (count == 1
+                    ? '1 quantité non enregistrée sur le serveur.'
+                    : '$count quantités non enregistrées sur le serveur.') +
+                (autres == 0
+                    ? ''
+                    : autres == 1
+                        ? ' 1 autre saisie par un autre utilisateur : non envoyée.'
+                        : ' $autres autres saisies par un autre utilisateur : non envoyées.'),
             style: TextStyle(color: Colors.orange.shade900, fontSize: 13, fontWeight: FontWeight.w600),
           ),
         ),
@@ -96,7 +128,10 @@ class UnsyncedBanner extends StatelessWidget {
 class LineSyncMark extends StatelessWidget {
   final bool unsynced;
   final bool sending;
-  const LineSyncMark({super.key, required this.unsynced, required this.sending});
+
+  /// 5.25.0 : quantité non enregistrée saisie par un autre utilisateur (gardée, non envoyée).
+  final bool autreAuteur;
+  const LineSyncMark({super.key, required this.unsynced, required this.sending, this.autreAuteur = false});
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +142,15 @@ class LineSyncMark extends StatelessWidget {
       );
     }
     if (!unsynced) return const SizedBox.shrink();
+    if (autreAuteur) {
+      return const Tooltip(
+        message: texteSaisieAutreUtilisateur,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4),
+          child: Icon(Icons.person_off_outlined, size: 18, color: Pal.muted, semanticLabel: texteSaisieAutreUtilisateur),
+        ),
+      );
+    }
     return Tooltip(
       message: 'Non enregistrée sur le serveur',
       child: Padding(

@@ -74,7 +74,15 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.24.0+78** (`pubspec.yaml`) : libération du BL sous la bonne
+Version en préparation (pas encore publiée) : **5.25.0+79** (`pubspec.yaml`) : une écriture saisie par un
+utilisateur ne part jamais sous la session d'un autre — quantité en cours à la fermeture de l'écran du BL, quantités
+« non enregistrées » (« Réessayer »), explications d'écart en attente et requête rejouée après un 401 ne partent que si
+l'utilisateur connecté est leur auteur ; sinon elles sont gardées, affichées « Saisie par un autre utilisateur : non
+envoyée », et repartent quand l'auteur se reconnecte ; explication sans auteur (5.24 ou avant) : « Auteur inconnu : non
+envoyée », envoi manuel après « Envoyer sous votre nom ? » (voir `docs/NOTE_VERSION_5.25.0.md`). Aucune permission ni
+bibliothèque ajoutée, aucune demande serveur nouvelle, aucune requête modifiée. Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.24.0+78** (`pubspec.yaml`) : libération du BL sous la bonne
 session au changement d'utilisateur (demande 90 : le serveur libère la réservation de l'utilisateur connecté) — à la
 déconnexion et à la connexion d'un autre compte, le BL tenu par ce terminal est rendu AVANT la fermeture de la session
 (réponse attendue 2,5 s au plus, jamais renvoyée sous la session suivante) ; session déjà expirée ou changée : rien
