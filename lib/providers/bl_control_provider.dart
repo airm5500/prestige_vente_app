@@ -118,6 +118,33 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
     notifyListeners();
   }
 
+  /// 5.25.0 : explication gardée sur le terminal qui ne part pas automatiquement (autre utilisateur, auteur inconnu).
+  BlocageExplication blocageExplication(String detailId) {
+    final e = _explications[detailId];
+    if (e == null) return BlocageExplication.aucun;
+    try {
+      return explicationsEcarts().blocage(e);
+    } catch (_) {
+      return BlocageExplication.aucun;
+    }
+  }
+
+  /// 5.25.0 : envoi manuel d'une explication SANS AUTEUR (5.24 ou avant), après la confirmation « Envoyer sous votre
+  /// nom ? » : elle devient une saisie de l'utilisateur connecté, puis les explications du BL sont relues (envoi par les
+  /// règles habituelles). Faux si rien n'a été changé.
+  Future<bool> envoyerExplicationSansAuteur(String detailId) async {
+    final bl = _selectedBonLivraison;
+    if (bl == null || blocageExplication(detailId) != BlocageExplication.auteurInconnu) return false;
+    bool ok;
+    try {
+      ok = await explicationsEcarts().adopter(contexteExplications, bl.id, detailId);
+    } catch (_) {
+      ok = false;
+    }
+    if (ok) await chargerExplications();
+    return ok;
+  }
+
   /// 5.19.0 : enregistre (ou remplace) l'explication de l'écart d'une ligne du BL ouvert.
   Future<ResultatExplication> enregistrerExplication(ExplicationEcart e) async {
     final bl = _selectedBonLivraison;
@@ -332,14 +359,17 @@ class BlControlProvider with ChangeNotifier, QuantitySync {
   }
 
   /// Enregistre la quantité localement puis attend le serveur ; `false` si elle n'est pas enregistrée.
-  Future<bool> updateCheckedQuantity(String detailId, int quantity) async {
+  /// 5.25.0 : [auteur] (identifiant local ; par défaut l'utilisateur connecté) : quantité saisie par un utilisateur
+  /// qui n'est plus connecté (fermeture de l'écran après un changement de compte) : gardée non enregistrée de son
+  /// auteur, rien n'est envoyé.
+  Future<bool> updateCheckedQuantity(String detailId, int quantity, {Object? auteur = auteurUtilisateurConnecte}) async {
     if (_selectedBonLivraison == null) return false;
 
     _checkedQuantitiesPerBl[_selectedBonLivraison!.id]![detailId] = quantity;
     notifyListeners();
 
     final blId = _selectedBonLivraison!.id;
-    return sendQuantity(detailId, quantity, () => _post(detailId, quantity, blId));
+    return sendQuantity(detailId, quantity, () => _post(detailId, quantity, blId), auteur: auteur);
   }
 
   /// 5.22.0 (demande 88) : dernier refus 409 BL_OCCUPE d'une écriture (un autre terminal tient le BL) ; lu une fois.

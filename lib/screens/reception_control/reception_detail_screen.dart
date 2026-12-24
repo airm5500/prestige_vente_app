@@ -411,7 +411,7 @@ class _ReceptionDetailScreenState extends State<ReceptionDetailScreen> with Pres
             ],
             body: Column(children: [
               if (provider.isLoading) const LinearProgressIndicator(minHeight: 2),
-              UnsyncedBanner(count: provider.unsyncedCount, retrying: provider.isRetrying, onRetry: _retryUnsynced),
+              UnsyncedBanner(count: provider.unsyncedCount, autres: provider.unsyncedAutresCount, retrying: provider.isRetrying, onRetry: _retryUnsynced),
               _filtersBar(bon, q),
               Expanded(child: _buildList(q, isGroupedMode)),
             ]),
@@ -640,7 +640,7 @@ class _ReceptionDetailScreenState extends State<ReceptionDetailScreen> with Pres
           ),
         ]),
       ),
-      LineSyncMark(unsynced: _provider.isUnsynced(item.id), sending: _provider.isSending(item.id)),
+      LineSyncMark(unsynced: _provider.isUnsynced(item.id), sending: _provider.isSending(item.id), autreAuteur: _provider.isUnsyncedAutre(item.id)),
       const SizedBox(width: 4),
       SizedBox(
         width: 76,

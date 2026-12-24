@@ -23,9 +23,15 @@
 //   serveur (« Par … · 22/12 21:05 ») ; explication refusée par le serveur (gardée sur le terminal) : « Non
 //   enregistrée sur le serveur : <message du serveur> ». « Expliquer l'écart » reste permis sur un BL entré en stock
 //   (droit de modifier le pointage, BL non réservé ailleurs). Sans V2 : affichage de la 5.22.
+// 5.25.0 : une saisie de cet écran appartient à l'utilisateur qui l'a ouvert ([_auteurEcran], identifiant local) :
+//   la quantité en cours enregistrée à la fermeture (et toute quantité envoyée d'ici) ne part que si cet utilisateur est
+//   encore connecté ; sinon elle reste « non enregistrée » de son auteur. Quantités et explications d'un autre
+//   utilisateur : « Saisie par un autre utilisateur : non envoyée » ; explication sans auteur (5.24 ou avant) : « Auteur
+//   inconnu : non envoyée », « Envoyer… » après la confirmation « Envoyer sous votre nom ? ». Jamais de nom affiché.
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:prestige_vente_app/api/utilisateur_session.dart';
 import 'package:prestige_vente_app/providers/auth_provider.dart';
 import 'package:prestige_vente_app/reception/controle_bl_serveur.dart';
 import 'package:prestige_vente_app/reception/ecarts_compenses.dart';
@@ -90,6 +96,9 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
   late final BlControlProvider _provider;
   late final SettingsProvider _settings;
 
+  /// 5.25.0 : utilisateur (identifiant local) qui a ouvert l'écran : auteur des quantités saisies ici.
+  late final String? _auteurEcran;
+
   /// 5.17.0 : présence de ce terminal sur le BL ; null : vérification non branchée ou consultation seule.
   GardePresenceBl? _garde;
 
@@ -109,6 +118,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
   void initState() {
     super.initState();
     loadPresentation();
+    _auteurEcran = UtilisateurSession.id;
     _provider = Provider.of<BlControlProvider>(context, listen: false);
     _settings = Provider.of<SettingsProvider>(context, listen: false);
     // 5.7.0 (demande 75) : réglages communs du contrôle des BL relus (paramètre du serveur, droits du profil).
@@ -306,9 +316,11 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
     if (_disposing) {
       // Pas de notification pendant la fermeture de l'écran : envoi juste après.
       final provider = _provider;
-      Future.microtask(() => provider.updateCheckedQuantity(item.id, quantity));
+      // 5.25.0 : envoyée seulement si l'auteur est encore connecté ; sinon gardée « non enregistrée » de son auteur.
+      final auteur = _auteurEcran;
+      Future.microtask(() => provider.updateCheckedQuantity(item.id, quantity, auteur: auteur));
     } else {
-      _provider.updateCheckedQuantity(item.id, quantity).then((ok) {
+      _provider.updateCheckedQuantity(item.id, quantity, auteur: _auteurEcran).then((ok) {
         if (!ok) _refusEcriture();
         if (!ok && mounted) showUnsyncedSnack(context);
         if (ok) _ligneTraitee(item);
@@ -442,7 +454,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
     }
     if (!mounted) return;
 
-    _provider.updateCheckedQuantity(item.id, result).then((ok) {
+    _provider.updateCheckedQuantity(item.id, result, auteur: _auteurEcran).then((ok) {
       if (!ok) _refusEcriture();
       if (!ok && mounted) showUnsyncedSnack(context);
       if (ok) _ligneTraitee(item);
@@ -578,7 +590,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
                   child: _buildFilterBar(provider.isLoading, provider.emplacements),
                 ),
               if (provider.isLoading) const LinearProgressIndicator(minHeight: 2),
-              UnsyncedBanner(count: provider.unsyncedCount, retrying: provider.isRetrying, onRetry: _retryUnsynced),
+              UnsyncedBanner(count: provider.unsyncedCount, autres: provider.unsyncedAutresCount, retrying: provider.isRetrying, onRetry: _retryUnsynced),
               ..._bandeauPresence(),
               Expanded(
                 child: _garde?.etat == EtatPresenceBl.refuse
@@ -1022,6 +1034,24 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
     );
   }
 
+  /// 5.25.0 : explication sans auteur (5.24 ou avant) : envoyée seulement après une confirmation explicite.
+  Future<void> _envoyerSansAuteur(BonLivraisonItem item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Envoyer sous votre nom ?'),
+        content: const Text('Cette explication a été gardée sur ce terminal sans indication de la personne qui l\'a saisie. '
+            'Si vous l\'envoyez, le serveur l\'enregistrera à votre nom.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Annuler')),
+          ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Envoyer sous mon nom')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _provider.envoyerExplicationSansAuteur(item.id);
+  }
+
   Widget _motif(BonLivraisonItem item, ExplicationEcart e, BlControlProvider provider) {
     final confondu = e.detailConfonduId == null ? null : provider.items.where((i) => i.id == e.detailConfonduId).firstOrNull;
     return Container(
@@ -1043,6 +1073,17 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12, color: Color(0xFFB91C1C)))
+            else if (provider.blocageExplication(item.id) case final b when b != BlocageExplication.aucun)
+              // 5.25.0 : gardée sur le terminal, non envoyée (autre utilisateur, ou auteur inconnu : envoi confirmé).
+              Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
+                Text(b.texte, key: ValueKey('motif-blocage-${item.id}'), style: const TextStyle(fontSize: 12, color: Color(0xFF8A5A00))),
+                if (b == BlocageExplication.auteurInconnu)
+                  TextButton(
+                    key: ValueKey('motif-envoyer-${item.id}'),
+                    onPressed: () => _envoyerSansAuteur(item),
+                    child: const Text('Envoyer…'),
+                  ),
+              ])
             else if (e.aEnvoyer)
               const Text('Gardée sur ce terminal, envoi au serveur en attente', style: TextStyle(fontSize: 12, color: Pal.muted))
             else if (ControleBlServeur.instance.explicationsEcartsV2 && auteurHeureExplication(e).isNotEmpty)
@@ -1117,7 +1158,7 @@ class _BlDetailScreenState extends State<BlDetailScreen> with PresentationAware,
           Text('Empl: ${item.zoneGeoName}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Pal.muted)),
         ]),
       ),
-      LineSyncMark(unsynced: provider.isUnsynced(item.id), sending: provider.isSending(item.id)),
+      LineSyncMark(unsynced: provider.isUnsynced(item.id), sending: provider.isSending(item.id), autreAuteur: provider.isUnsyncedAutre(item.id)),
       const SizedBox(width: 4),
       qtyField,
     ]);

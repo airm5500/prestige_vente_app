@@ -14,9 +14,14 @@
 // 3) jamais de boucle : pas d'interception de la connexion elle-même ni des routes publiques, une seule
 //    tentative par requête (requête rejouée marquée), une requête partie avant une reconnexion réussie
 //    est simplement rejouée (pas de deuxième reconnexion).
+// 5.25.0 : une requête n'est rejouée QUE si l'utilisateur de la session (re)ouverte est celui sous lequel elle est
+//    partie (comparaison locale de UtilisateurSession.id, jamais envoyée ni journalisée) ; sinon pas de rejeu : l'appel
+//    échoue comme un refus de session (réponse 401 d'origine), sans retour à la connexion (la nouvelle session est
+//    valide) ; l'appelant garde l'écriture (non enregistrée / en attente de son auteur).
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:prestige_vente_app/api/utilisateur_session.dart';
 
 class SessionExpiree {
   SessionExpiree();
@@ -48,6 +53,9 @@ class SessionExpiree {
   /// Diagnostic (tests) : reconnexions silencieuses tentées, requêtes rejouées.
   int reconnexions = 0;
   int rejouees = 0;
+
+  /// 5.25.0 — Diagnostic (tests) : rejeux refusés (session d'un autre utilisateur).
+  int rejeuxRefuses = 0;
 
   Future<bool>? _enCours;
   bool _redirige = false;
@@ -126,7 +134,12 @@ class IntercepteurSession extends Interceptor {
   final Dio dio;
   final SessionExpiree Function() _session;
 
-  IntercepteurSession(this.dio, {SessionExpiree Function()? session}) : _session = session ?? (() => SessionExpiree.instance);
+  IntercepteurSession(this.dio, {SessionExpiree Function()? session, String? Function()? utilisateur})
+      : _session = session ?? (() => SessionExpiree.instance),
+        _utilisateur = utilisateur ?? (() => UtilisateurSession.id);
+
+  /// 5.25.0 : utilisateur connecté (identifiant local), comparé à celui de la requête d'origine avant un rejeu.
+  final String? Function() _utilisateur;
 
   static const cleRejouee = 'session_rejouee';
   static const cleGeneration = 'session_generation';
@@ -134,6 +147,8 @@ class IntercepteurSession extends Interceptor {
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     options.extra.putIfAbsent(cleGeneration, () => _session().generation);
+    // 5.25.0 : utilisateur de la requête d'origine (posé aussi par IntercepteurUtilisateur, qui l'emporte).
+    options.extra.putIfAbsent(UtilisateurSession.cleOrigine, () => _utilisateur());
     handler.next(options);
   }
 
@@ -161,8 +176,9 @@ class IntercepteurSession extends Interceptor {
   bool _aTraiter(RequestOptions o, Response<dynamic>? r) =>
       refusDeSession(r) && o.extra[cleRejouee] != true && !routeSansSession(o.uri.path) && _session().connecte();
 
-  /// Reconnexion (partagée) puis requête rejouée une fois ; null : pas de reconnexion possible (retour à la
-  /// connexion demandé). Une requête rejouée et de nouveau refusée est rendue telle quelle (pas de boucle).
+  /// Reconnexion (partagée) puis requête rejouée une fois ; null : pas de reconnexion possible (retour à la connexion
+  /// demandé), ou (5.25.0) session d'un autre utilisateur (pas de rejeu, refus rendu). Une requête rejouée et de
+  /// nouveau refusée est rendue telle quelle (pas de boucle).
   Future<Response<dynamic>?> _rejouer(RequestOptions o) async {
     final s = _session();
     final gen = o.extra[cleGeneration];
@@ -170,6 +186,11 @@ class IntercepteurSession extends Interceptor {
     final ok = (gen is int && gen < s.generation) ? true : await s.reconnexionPartagee();
     if (!ok) {
       s.deconnecter();
+      return null;
+    }
+    // 5.25.0 : la session est maintenant celle d'un autre utilisateur : pas de rejeu (refus de session rendu tel quel).
+    if (o.extra[UtilisateurSession.cleOrigine] != _utilisateur()) {
+      s.rejeuxRefuses++;
       return null;
     }
     final headers = Map<String, dynamic>.from(o.headers)..removeWhere((k, _) => k.toLowerCase() == 'cookie');
