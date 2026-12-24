@@ -6,6 +6,9 @@
 // PrestigePOS 1.35.0 — Prestige Mobile V3 5.22.0 (demande 88, réservation du BL par le serveur) : jamais ouverte non
 // plus ; même si le serveur annonce `reservationBl`, aucun appareil n'est joint à une écriture (vérification non
 // branchée) et aucune réservation ni libération n'est demandée.
+// PrestigePOS 1.37.0 — Prestige Mobile V3 5.24.0 (demande 90, libération du BL avant la fermeture de la session) :
+// aucune garde de BL n'est jamais ouverte dans PrestigePOS ; la libération faite par AuthProvider avant la déconnexion
+// et la connexion ne trouve rien à rendre : aucun DELETE …/presence, aucune attente.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -46,5 +49,17 @@ void main() {
       final s = f.readAsStringSync();
       expect(s, isNot(matches(RegExp(r'GardePresenceBl|reservationBl|/reservation'))), reason: f.path);
     }
+  });
+
+  test('1.37.0 : libération avant fermeture de session (5.24.0) : aucune garde dans PrestigePOS, rien à rendre ni à attendre', () async {
+    PresencePointageBl.reinitialiser();
+    addTearDown(PresencePointageBl.reinitialiser);
+    PosApp.installer();
+    expect(GardePresenceBl.ouvertes, 0, reason: 'aucun écran du Pointage BL dans PrestigePOS');
+    final chrono = Stopwatch()..start();
+    await GardePresenceBl.libererAvantFermetureSession(sessionActive: true);
+    GardePresenceBl.fermerSansLiberer();
+    expect(chrono.elapsed, lessThan(const Duration(milliseconds: 500)), reason: 'déconnexion sans attente');
+    expect(GardePresenceBl.ouvertes, 0);
   });
 }

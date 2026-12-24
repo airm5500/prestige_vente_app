@@ -74,7 +74,15 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.23.0+77** (`pubspec.yaml`) : explications d'écart du pointage BL
+Version en préparation (pas encore publiée) : **5.24.0+78** (`pubspec.yaml`) : libération du BL sous la bonne
+session au changement d'utilisateur (demande 90 : le serveur libère la réservation de l'utilisateur connecté) — à la
+déconnexion et à la connexion d'un autre compte, le BL tenu par ce terminal est rendu AVANT la fermeture de la session
+(réponse attendue 2,5 s au plus, jamais renvoyée sous la session suivante) ; session déjà expirée ou changée : rien
+n'est envoyé ; l'écran qui se ferme ensuite n'envoie plus rien. Serveur sans réservation : comportement de la 5.23.0
+(voir `docs/NOTE_VERSION_5.24.0.md`). Aucune permission ni bibliothèque ajoutée, aucune demande serveur nouvelle.
+Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.23.0+77** (`pubspec.yaml`) : explications d'écart du pointage BL
 gardées sur le serveur (demande 89, contrat définitif du 23/12/2026) quand il annonce `explicationsEcartsV2` —
 commentaire, auteur et heure rendus par le serveur sous la ligne et dans le PDF, refus du serveur affichés tels quels,
 copie du terminal effacée seulement après un 200, reprise des explications gardées sur le terminal avant la bascule

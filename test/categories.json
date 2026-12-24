@@ -407,6 +407,9 @@
     "test/explications_v2_5230_test.dart": "unitaires",
     "test/explications_v2_5230_integration_test.dart": "integration",
     "test/explications_v2_5230_ecrans_test.dart": "ecrans",
-    "test/garde_5230_test.dart": "non_regression"
+    "test/garde_5230_test.dart": "non_regression",
+    "test/liberation_bl_5240_test.dart": "unitaires",
+    "test/liberation_bl_5240_integration_test.dart": "integration",
+    "test/garde_5240_test.dart": "non_regression"
   }
 }

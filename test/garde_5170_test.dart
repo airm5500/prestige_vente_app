@@ -32,8 +32,8 @@ Set<String> _atteints(String depart) {
 }
 
 void main() {
-  test('version 5.17.0+71 puis 5.18.0+72 puis 5.19.0+73 puis 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.23.0+77');
+  test('version 5.17.0+71 puis 5.18.0+72 puis 5.19.0+73 puis 5.20.0+74 puis 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 puis 5.24.0+78 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.24.0+78');
     expect(File('docs/NOTE_VERSION_5.17.0.md').existsSync(), isTrue);
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('**5.17.0+71**'));
     expect(_lire('docs/VERSIONS_SUNMI.md'), contains('Avant : **5.16.0+70**'));
@@ -88,7 +88,11 @@ void main() {
     expect(s, isNot(matches(RegExp(r'journal\w*\(|debugPrint\(|print\(|SupportCentre|log\(|JournalTerminal\.instance\.(ajouter|noter)'))));
     expect(s, contains('FingerprintService.empreinteAppareil()'));
     expect(s, contains('JournalTerminal.instance.terminalId'));
-    expect(s, isNot(contains('UtilisateurSession.id')), reason: 'l\'appareil identifie ce terminal ; aucun identifiant de personne n\'est ajouté');
+    // 5.24.0 (demande 90) : l'utilisateur de la session est lu UNE fois, pour une comparaison locale avant tout DELETE
+    // (jamais sous la session d'un autre compte) ; il n'est ajouté à aucune requête de présence (garde_5240).
+    expect(RegExp(r'UtilisateurSession\.id').allMatches(s), hasLength(2), reason: 'déclaration et réinitialisation du réglage');
+    expect(s, contains('static String? Function() utilisateur = () => UtilisateurSession.id;'));
+    expect(s, isNot(contains("'utilisateur':")), reason: 'l\'appareil identifie ce terminal ; aucun identifiant de personne n\'est ajouté');
   });
 
   test('aucune nouvelle dépendance', () {

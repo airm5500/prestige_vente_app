@@ -9,6 +9,7 @@
 //  - liberer : signal et réservation de CE couple retirés (jamais ceux d'un autre) ;
 //  - écriture : refusée si la réservation vivante est celle d'un autre couple (même utilisateur sans appareil : acceptée).
 // Données fictives uniquement (utilisateurs, appareils, BL).
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:prestige_vente_app/reception/presence_bl.dart';
@@ -247,6 +248,20 @@ class FauxPresenceApi implements PresenceBlApi {
   @override
   Future<bool> liberer(String blId, {required String appareil}) async {
     liberations.add((bl: blId, appareil: appareil));
+    table.liberer(blId, utilisateurId: utilisateurId, appareil: appareil);
+    return true;
+  }
+
+  /// 5.24.0 : délais reçus par [libererSousDelai] ; réponse retenue tant que [retenirLiberation] n'est pas complété.
+  final List<Duration> delaisLiberation = [];
+  Completer<void>? retenirLiberation;
+
+  @override
+  Future<bool> libererSousDelai(String blId, {required String appareil, required Duration delai}) async {
+    delaisLiberation.add(delai);
+    liberations.add((bl: blId, appareil: appareil));
+    final r = retenirLiberation;
+    if (r != null) await r.future;
     table.liberer(blId, utilisateurId: utilisateurId, appareil: appareil);
     return true;
   }
