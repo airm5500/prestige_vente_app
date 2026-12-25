@@ -175,15 +175,16 @@ void main() {
       expect(_repPanneau, findsOneWidget);
     });
 
-    testWidgets('« plafonné » pour l\'assurance concernée seulement', (t) async {
+    // 5.28.0 : `plafonne` est un indicateur de VENTE → « · avant son plafond » (avant : « · plafonné »).
+    testWidgets('« avant son plafond » pour l\'assurance concernée seulement', (t) async {
       ecranFictif(t, const Size(360, 720));
       final gw = GatewayPrixReferenceFictive()
         ..avecParts = true
         ..plafonnes.add('TP-B');
       await ouvrirPanierAssurance(t, gw, const [tpA, tpB]);
       await _bA80(t);
-      expect(_ligne(t, 'TP-B'), ('MUTUELLE B', '800 demandé, 200 pris en charge · plafonné'));
-      expect(_ligne(t, 'TP-A').$2, isNot(contains('plafonné')));
+      expect(_ligne(t, 'TP-B'), ('MUTUELLE B', '800 demandé, 200 pris en charge · avant son plafond'));
+      expect(_ligne(t, 'TP-A').$2, isNot(contains('plafond')));
     });
 
     testWidgets('quantité changée ensuite : la répartition disparaît (jamais recalculée)', (t) async {
@@ -231,7 +232,10 @@ void main() {
       await t.tap(_confirmer);
       await t.pumpAndSettle();
       expect(gw.appels.where((a) => a.startsWith('PUT ')), ['PUT premier L1 TP-B']);
-      expect(_repPanier, findsNothing, reason: '…/premier ne rend pas `parts` : rien d\'inventé');
+      // 5.28.0 (point 3) : …/premier ne rend pas `parts` → une relecture POST …/parts ; son `avant` est affiché
+      // (avant 5.28 : rien sous la ligne).
+      expect(gw.appels.where((a) => a.startsWith('POST parts')), ['POST parts L1 TP-B 1000', 'POST parts L1 TP-B 1000']);
+      expect(_ligne(t, 'TP-B').$2, '${_f(1000)} demandé, ${_f(1000)} pris en charge');
     });
 
     testWidgets('Annuler : aperçu retiré, rien d\'envoyé', (t) async {
@@ -289,7 +293,9 @@ void main() {
       expect(gw.appels.where((a) => a.startsWith('PUT ')), ['PUT saisie L1 TP-B 900 20', 'PUT premier L1 TP-B']);
     });
 
-    testWidgets('autre assurance déjà en premier : aucun aperçu (…/premier refusera), refus du serveur affiché', (t) async {
+    // 5.28.0 (réponse du serveur du 25/12/2026, point 1) : plus de question ni de « Confirmer » ; refus local avec le nom
+    // de l'organisme (avant : question sans aperçu, puis refus du serveur après « Confirmer »).
+    testWidgets('autre assurance déjà en premier : aucun aperçu, ni question ni « Confirmer », refus local', (t) async {
       ecranFictif(t, const Size(360, 720));
       final gw = GatewayPrixReferenceFictive()..avecParts = true;
       gw.premier['L1'] = 'TP-A';
@@ -302,10 +308,9 @@ void main() {
       await t.pumpAndSettle();
       expect(gw.appels.where((a) => a.startsWith('POST parts')), isEmpty);
       expect(_avantApres, findsNothing);
-      await t.pump(delaiConfirmationPremier);
-      await t.tap(_confirmer);
-      await t.pumpAndSettle();
-      expect(find.textContaining('passe déjà en premier'), findsOneWidget);
+      expect(_confirmer, findsNothing);
+      expect(find.text('ASSUREUR A passe déjà en premier sur cette ligne.'), findsOneWidget);
+      expect(gw.ecritures, 0);
     });
 
     testWidgets('hors ligne : aucun appel, confirmation de la 5.20.0', (t) async {
@@ -350,7 +355,7 @@ void main() {
         expect(erreurs, isEmpty, reason: erreurs.join('\n'));
         final r = t.getRect(_repPanier);
         expect(r.left >= 0 && r.right <= taille.width + 0.5, isTrue, reason: '$r');
-        expect(_ligne(t, 'TP-L').$2, endsWith('· plafonné'));
+        expect(_ligne(t, 'TP-L').$2, endsWith('· avant son plafond')); // 5.28.0 : indicateur de vente
         final nom = find.byKey(const ValueKey('ligne-repartition-nom-TP-L')), montants = find.byKey(const ValueKey('ligne-repartition-montants-TP-L'));
         final ligneTexte = 11.5 * 1.25 * texte;
         expect(t.getSize(nom).height, lessThanOrEqualTo(ligneTexte * 1.15 + 1), reason: 'nom long : une ligne');

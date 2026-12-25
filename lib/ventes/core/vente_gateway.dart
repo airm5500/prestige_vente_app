@@ -225,7 +225,7 @@ bool rechercheClientPossible(String texte) {
 }
 
 class DioVenteGateway
-    implements VenteGateway, ClientRefGateway, ClientVenteGateway, RemiseVenteGateway, RemiseVenteNetGateway, PrixReferenceGateway {
+    implements VenteGateway, ClientRefGateway, ClientVenteGateway, RemiseVenteGateway, RemiseVenteNetGateway, PrixReferenceGateway, ApercuPremierGateway {
   final ApiService _api;
 
   /// H4 : clé client envoyée (en-tête `X-Client-Ref`) sur la création de la vente (1ᵉʳ article) ; null = aucune.
@@ -1284,6 +1284,19 @@ class DioVenteGateway
     required String tiersPayantId,
     required int valeur,
     required List<VenteTp> tierspayants,
+  }) async =>
+      (await apercuPremier(venteId: venteId, detailId: detailId, tiersPayantId: tiersPayantId, valeur: valeur, tierspayants: tierspayants))
+          ?.repartition;
+
+  /// 5.28.0 : même POST (lecture seule) ; 400 → refus avec le motif du serveur tel quel (correction 1 proposée le
+  /// 25/12/2026 : même refus que …/premier) ; 403, 404, autre réponse, réseau → null (confirmation sans montants).
+  @override
+  Future<ApercuPremier?> apercuPremier({
+    required String venteId,
+    required String detailId,
+    required String tiersPayantId,
+    required int valeur,
+    required List<VenteTp> tierspayants,
   }) async {
     try {
       final r = await _dio.post<dynamic>(
@@ -1292,10 +1305,14 @@ class DioVenteGateway
         options: Options(validateStatus: (_) => true, receiveTimeout: const Duration(seconds: 8)),
       );
       final j = r.data is String ? _jsonOuNull(r.data as String) : r.data;
+      if (r.statusCode == 400) {
+        final msg = j is Map ? '${j['msg'] ?? j['message'] ?? ''}'.trim() : '';
+        return ApercuPremier.refus(msg.isEmpty ? 'Le serveur refuse le passage en premier sur cette ligne.' : msg);
+      }
       if (r.statusCode != 200 || j is! Map || j['success'] != true) return null;
       final avant = PartLigneTp.listeDepuis(j['avant']), parts = PartLigneTp.listeDepuis(j['parts']);
       if (avant == null || parts == null) return null;
-      return (avant: avant, parts: parts);
+      return ApercuPremier.repartition((avant: avant, parts: parts));
     } catch (_) {
       return null;
     }

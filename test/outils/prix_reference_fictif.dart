@@ -175,6 +175,12 @@ class GatewayPrixReferenceFictive implements VenteGateway, PrixReferenceGateway 
     return AssuranceSaleSummary(montant: total, montantTp: tp, montantNet: total - tp, tierspayants: tps);
   }
 
+  /// 5.28.0 : lignes telles que GET deatails les rend (pour le faux serveur HTTP, test/outils/prix_reference_http_fictif.dart).
+  List<Map<String, dynamic>> lignesJson() => [for (final l in _lignes) _ligneJson(l)];
+
+  /// 5.28.0 : parts actuelles d'une ligne selon le faux serveur (réponse de …/premier avec `parts`).
+  List<PartLigneTp> partsDe(String detailId) => _parts(_lignes.firstWhere((l) => l.detailId == detailId));
+
   /// Net actuel du faux serveur (comparaison avec ce qu'affiche le téléphone).
   AssuranceSaleSummary get netServeur => _net();
 

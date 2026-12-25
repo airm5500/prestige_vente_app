@@ -15,7 +15,7 @@ import 'package:prestige_vente_app/widgets/sync_status.dart';
 import 'package:provider/provider.dart';
 
 /// 5.21.0 — une assurance de la répartition affichée sous une ligne : nom, « 800 demandé, 200 pris en charge »
-/// (montants du serveur), mention « plafonné ».
+/// (montants du serveur), mention « avant son plafond » (5.28.0 : `plafonne` porte sur la vente).
 typedef LigneRepartitionPanier = ({String tpId, String nom, String montants, bool plafonne});
 
 /// Ce dont le panier a besoin (lignes, état, opérations de la file de la vente).
@@ -257,7 +257,7 @@ class _SousLigne extends StatelessWidget {
 }
 
 /// 5.21.0 — répartition entre assurances sous la petite ligne : par assurance, le nom (une ligne) puis « 800 demandé,
-/// 200 pris en charge · plafonné » (deux lignes au plus : les montants ne sont jamais coupés par un nom long).
+/// 200 pris en charge · avant son plafond » (deux lignes au plus : les montants ne sont jamais coupés par un nom long).
 /// Petit texte gris.
 class _Repartition extends StatelessWidget {
   final List<LigneRepartitionPanier> lignes;
@@ -281,7 +281,8 @@ class _Repartition extends StatelessWidget {
                 Text.rich(
                   TextSpan(children: [
                     TextSpan(text: l.montants),
-                    if (l.plafonne) const TextSpan(text: ' · plafonné', style: TextStyle(color: Color(0xFF9A3412), fontWeight: FontWeight.w600)),
+                    // 5.28.0 : `plafonne` porte sur la VENTE (un plafond réduira la part de l'assurance sur la vente).
+                    if (l.plafonne) const TextSpan(text: ' · avant son plafond', style: TextStyle(color: Color(0xFF9A3412), fontWeight: FontWeight.w600)),
                   ]),
                   key: ValueKey('ligne-repartition-montants-${l.tpId}'),
                   maxLines: 2,

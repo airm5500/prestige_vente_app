@@ -938,12 +938,41 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
   }
 
   /// § 7 : parts si [ref] passait en premier (POST …/parts, lecture seule, jamais une écriture) ; null sans la route,
-  /// en cas d'échec, de 403, hors ligne.
-  Future<({List<PartLigneTp> avant, List<PartLigneTp> parts})?> partsSiPremier(String detailId, ReferenceTp ref, int valeur) async {
+  /// en cas d'échec, de 403, hors ligne, de refus (5.28.0 : voir [apercuPremier]).
+  Future<({List<PartLigneTp> avant, List<PartLigneTp> parts})?> partsSiPremier(String detailId, ReferenceTp ref, int valeur) async =>
+      (await apercuPremier(detailId, ref, valeur))?.repartition;
+
+  /// 5.28.0 — aperçu « passe en premier » (POST …/parts, lecture seule) : répartition, ou refus du serveur (400) à
+  /// afficher tel quel ; null sans la route, en cas d'échec, de 403, hors ligne. Aucun appel quand une AUTRE assurance
+  /// passe déjà en premier sur la ligne relue (réponse du serveur du 25/12/2026, point 1 : …/premier refusera).
+  Future<ApercuPremier?> apercuPremier(String detailId, ReferenceTp ref, int valeur) async {
     final gw = _refGw, id = _venteId;
-    if (gw == null || id == null || !prixReferenceActif || serveurHorsLigne) return null;
-    return gw.partsSiPremier(venteId: id, detailId: detailId, tiersPayantId: ref.tpId, valeur: valeur, tierspayants: _tpPayload);
+    if (gw == null || id == null || _finished || !prixReferenceActif || serveurHorsLigne) return null;
+    if ((ligne(detailId)?.referencesTp ?? const <ReferenceTp>[]).any((r) => r.premier && r.tpId != ref.tpId)) return null;
+    return _lireApercu(gw, id, detailId, ref.tpId, valeur);
   }
+
+  /// 5.28.0 — aperçu de la question « passe en premier » d'un [plan] : aucun appel si une référence du plan doit
+  /// d'abord être enregistrée (point 2 : l'aperçu serait faux) ni si une autre assurance passe déjà en premier.
+  Future<ApercuPremier?> apercuDuPlan(String detailId, PlanReference plan) async {
+    final choisie = plan.aConfirmer;
+    if (choisie == null || plan.referenceAEnregistrer) return null;
+    final e = plan.etapes.where((x) => x.premier && x.ref.tpId == choisie.tpId).firstOrNull;
+    return e == null ? null : apercuPremier(detailId, choisie, e.valeur);
+  }
+
+  Future<ApercuPremier?> _lireApercu(PrixReferenceGateway gw, String id, String detailId, String tpId, int valeur) async {
+    if (gw is ApercuPremierGateway) {
+      return (gw as ApercuPremierGateway).apercuPremier(venteId: id, detailId: detailId, tiersPayantId: tpId, valeur: valeur, tierspayants: _tpPayload);
+    }
+    final p = await gw.partsSiPremier(venteId: id, detailId: detailId, tiersPayantId: tpId, valeur: valeur, tierspayants: _tpPayload);
+    return p == null ? null : ApercuPremier.repartition(p);
+  }
+
+  /// 5.28.0 (point 5) : saisie enregistrée, net absent de la réponse (ni `net` ni `msgNet`) alors que `tierspayants` a
+  /// été envoyé, et net relu par le chemin habituel en échec. L'encaissement reste bloqué (« Réessayer »).
+  static const netNonRecu = 'Prise en charge enregistrée, mais le net à payer n\'a pas été recalculé. '
+      'Encaissement impossible tant qu\'il n\'est pas à jour : touchez « Réessayer ».';
 
   /// La relecture montre-t-elle l'étape [e] appliquée ? (réponse perdue, § 6.4)
   bool _etapeAppliquee(String detailId, EtapeReference e) {
@@ -970,9 +999,13 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
         String? arret;
         var fermer = false;
         final avertissements = <String>[];
-        // 5.21.0 : `parts` de la dernière saisie réussie ; oublié après un « premier » (la répartition a changé et
-        // …/premier ne la rend pas) ou une réponse perdue.
+        // 5.21.0 : `parts` de la dernière saisie réussie ; oublié après une réponse perdue.
+        // 5.28.0 (point 3) : après un « premier » réussi, `parts` de sa réponse s'il y est (correction 3 proposée) ;
+        // sinon un POST …/parts (même corps, lecture seule) après la relecture, et son `avant` est affiché.
         List<PartLigneTp>? partsLigne;
+        EtapeReference? premierARelire;
+        // 5.28.0 (point 5) : 200 sans `net` ni `msgNet` alors que `tierspayants` a été envoyé = net en échec.
+        var netAbsent = false;
         for (final e in etapes) {
           final r = e.premier
               ? await gw.passerEnPremier(venteId: id, detailId: detailId, tiersPayantId: e.ref.tpId, valeur: e.valeur, taux: e.taux, tierspayants: _tpPayload)
@@ -984,11 +1017,13 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
             _changes++;
             net = value.net;
             msgNet = value.msgNet;
+            netAbsent = value.net == null && value.msgNet == null && _tpPayload.isNotEmpty;
             if (!e.premier) {
               final a = avertissementParts(value.parts, e.ref, e.taux, avecNom: avecNom);
               if (a != null) avertissements.add(a);
             }
-            partsLigne = e.premier ? null : value.parts;
+            partsLigne = value.parts;
+            premierARelire = e.premier && value.parts == null ? e : null;
             continue;
           }
           if (RefusPrixReference.fonctionAbsente(r)) {
@@ -1002,6 +1037,8 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
             ecrit = true;
             _changes++;
             partsLigne = null;
+            premierARelire = null;
+            netAbsent = false;
             await _reload();
             relu = true;
             net = null;
@@ -1033,9 +1070,20 @@ class AssuranceController extends ChangeNotifier with RemiseVenteVoMixin {
             }
           } else {
             await _reload();
+            // 5.28.0 (point 5) : net relu en échec lui aussi → message ; « Terminer » reste bloqué (net non à jour).
+            if (netAbsent && id == _venteId && !netUpToDate) avertissements.insert(0, netNonRecu);
           }
         }
         if (ecrit) await _remember();
+        final relire = premierARelire;
+        if (ecrit && relire != null && id == _venteId && !_refAbsente) {
+          // 5.28.0 (point 3) : répartition enregistrée = `avant` de POST …/parts (lecture seule), lu une fois ; échec,
+          // refus, 403, 404 : rien d'affiché, jamais de calcul local.
+          final changes = _changes;
+          final a = await _lireApercu(gw, id, detailId, relire.ref.tpId, relire.valeur);
+          if (epoch != _epoch || id != _venteId) return const ResultatPriseEnCharge(succes: false, message: 'La vente a changé.', fermer: true);
+          if (changes == _changes) partsLigne = a?.repartition?.avant;
+        }
         if (ecrit) {
           final p = partsLigne;
           if (p != null && p.isNotEmpty && id == _venteId && !_refAbsente) {

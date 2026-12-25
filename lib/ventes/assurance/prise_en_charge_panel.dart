@@ -15,10 +15,18 @@
 //
 // 5.21.0 — répartition entre assurances (§ 7 livré par le serveur) :
 //  - « Répartition enregistrée » sous les assurances : par assurance, montant demandé, part prise en charge,
-//    « plafonné » ; montants rendus par le PUT (`parts`), jamais calculés ici ; rien sans `parts` (5.20.0) ;
+//    mention du plafond ; montants rendus par le PUT (`parts`), jamais calculés ici ; rien sans `parts` (5.20.0) ;
 //  - confirmation « passe en premier » : « avant → après » de chaque assurance, lu par POST …/parts (lecture seule)
 //    quand le prix de référence n'a pas changé ; pendant la lecture, en cas d'échec, de 403, de 404 ou hors ligne : la
 //    confirmation est exactement celle de la 5.20.0 (aucun blocage, aucun message). Le délai de 0,7 s est inchangé.
+//
+// 5.28.0 — réponse du serveur du 25/12/2026 (en attendant ses corrections) :
+//  - autre assurance déjà en premier sur la ligne : ni question, ni POST …/parts ; « X passe déjà en premier sur cette
+//    ligne. » (refus local du plan) ; 400 sur POST …/parts : motif du serveur tel quel, sans montants, question retirée ;
+//  - prix ou taux modifié dans le panneau, pas encore enregistré : question SANS montants (aucun POST …/parts) et
+//    « Les montants seront affichés une fois le prix enregistré. » ;
+//  - après le passage : « Répartition enregistrée » lue par le contrôleur (POST …/parts, `avant`) ;
+//  - `plafonne` (indicateur de VENTE) : « · avant son plafond », jamais « la ligne est plafonnée ».
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -146,25 +154,36 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
     final choisie = plan.aConfirmer;
     if (choisie != null) {
       // § 5.3 : pas de fenêtre, le bouton devient la confirmation ; rien n'est envoyé avant.
+      // 5.28.0 (point 2) : un prix ou un taux modifié part avant le « premier » (étape de saisie dans le plan) ; le
+      // serveur établit l'aperçu avec les références ENREGISTRÉES : question sans montants, aucun POST …/parts.
+      final referenceModifiee = plan.referenceAEnregistrer;
       setState(() {
         _aConfirmer = plan;
         _confirmationPrete = false;
         _message = '${choisie.nom} paiera 100 % de sa base sur cette ligne, avant les autres assurances '
-            '(cette vente seulement).';
+            '(cette vente seulement).${referenceModifiee ? ' $montantsApresEnregistrement' : ''}';
         _ton = _Ton.confirmation;
       });
       _minuterie = Timer(delaiConfirmationPremier, () {
         if (mounted && _aConfirmer == plan) setState(() => _confirmationPrete = true);
       });
       final demande = ++_demandeEffets;
-      final valeur = int.tryParse(_saisies[choisie.tpId]!.valeur.trim()) ?? choisie.valeur;
-      // 5.21.0 : le serveur calcule l'aperçu avec le prix de référence ENREGISTRÉ (il ignore `valeur`) et sans tenir
-      // compte d'une autre assurance déjà en premier (que …/premier refusera) : dans ces deux cas, pas d'aperçu (il
-      // serait faux), confirmation de la 5.20.0.
-      if (valeur != choisie.valeur || _refs.any((r) => r.premier && r.tpId != choisie.tpId)) return;
-      final parts = await _c.partsSiPremier(widget.detailId, choisie, valeur);
-      final lignes = avantApresPremier(parts, _refs);
-      if (mounted && demande == _demandeEffets && _aConfirmer == plan && lignes.isNotEmpty) setState(() => _avantApres = lignes);
+      // 5.21.0 : le serveur calcule l'aperçu avec les références ENREGISTRÉES (il ignore `valeur` et `taux`).
+      // 5.28.0 : une autre assurance déjà en premier est refusée par le plan (point 1) : on n'arrive pas ici.
+      if (referenceModifiee || _refs.any((r) => r.premier && r.tpId != choisie.tpId)) return;
+      final apercu = await _c.apercuDuPlan(widget.detailId, plan);
+      if (!mounted || demande != _demandeEffets || _aConfirmer != plan) return;
+      if (apercu?.refus case final motif?) {
+        // 5.28.0 : 400 du serveur (correction 1 proposée) : motif tel quel, sans montants ; plus de question.
+        setState(() {
+          _annulerConfirmation();
+          _message = motif;
+          _ton = _Ton.refus;
+        });
+        return;
+      }
+      final lignes = avantApresPremier(apercu?.repartition, _refs);
+      if (lignes.isNotEmpty) setState(() => _avantApres = lignes);
       return;
     }
     await _envoyer(plan);
@@ -332,7 +351,8 @@ class _PriseEnChargePanelState extends State<PriseEnChargePanel> {
                 Text.rich(
                   TextSpan(children: [
                     TextSpan(text: l.montants),
-                    if (l.plafonne) const TextSpan(text: ' · plafonné', style: TextStyle(color: Color(0xFF9A3412), fontWeight: FontWeight.w600)),
+                    // 5.28.0 : `plafonne` porte sur la VENTE (un plafond réduira la part de l'assurance sur la vente).
+                    if (l.plafonne) const TextSpan(text: ' · avant son plafond', style: TextStyle(color: Color(0xFF9A3412), fontWeight: FontWeight.w600)),
                   ]),
                   style: const TextStyle(fontSize: 13, color: Pal.ink),
                 ),

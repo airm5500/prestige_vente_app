@@ -127,14 +127,17 @@ void main() {
       expect(_rep(c), [('TP-A', 480, 480, false), ('TP-B', 480, 480, false)]);
     });
 
-    test('prix puis « premier » : …/premier ne rend pas `parts` → aucune répartition (jamais celle d\'avant)', () async {
+    // 5.28.0 (réponse du serveur du 25/12/2026, point 3) : …/premier ne rend toujours pas `parts`, mais un POST …/parts
+    // (lecture seule) suit le passage ; son `avant` est la répartition enregistrée (avant 5.28 : aucune répartition).
+    test('prix puis « premier » : …/premier ne rend pas `parts` → répartition relue par POST …/parts (jamais celle d\'avant)', () async {
       final gw = GatewayPrixReferenceFictive()..avecParts = true;
       final c = await _vente(gw);
       final plan = planReference(c.referencesDe(c.items.first), {'TP-A': (valeur: '1000', taux: '80'), 'TP-B': (valeur: '900', taux: '100')},
           prixVente: 1000, priseEnChargeTotale: true);
       expect(plan.etapes.map((e) => e.premier), [false, true]);
       expect((await c.enregistrerPriseEnCharge(_l1(c), plan.etapes)).succes, isTrue);
-      expect(c.repartitionDe(c.items.first), isEmpty);
+      expect(gw.appels.where((a) => a.startsWith('POST parts')), ['POST parts L1 TP-B 900']);
+      expect(_rep(c), [('TP-A', 800, 100, false), ('TP-B', 900, 900, false)]);
     });
 
     test('refus du serveur après une saisie réussie : la répartition de la saisie réussie reste juste', () async {
