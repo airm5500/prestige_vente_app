@@ -205,7 +205,11 @@ void main() {
       await c.reload();
       final plan = planReference(c.referencesDe(c.items.first), {'TP-A': (valeur: '1000', taux: '100'), 'TP-B': (valeur: '1000', taux: '100')},
           prixVente: 1000, priseEnChargeTotale: true);
-      final r = await c.enregistrerPriseEnCharge(_l1(c), plan.etapes);
+      // 5.28.0 : le plan le refuse désormais sur le téléphone (réponse du serveur du 25/12/2026, point 1) ; le refus du
+      // serveur reste vérifié avec l'étape « premier » envoyée telle quelle (panneau ouvert avant la relecture).
+      expect(plan.refus, 'ASSUREUR A passe déjà en premier sur cette ligne.');
+      final b = c.referencesDe(c.items.first)[1];
+      final r = await c.enregistrerPriseEnCharge(_l1(c), [EtapeReference.premier(b, valeur: 1000)]);
       expect(r.succes, isFalse);
       expect(r.message, 'ASSUREUR A passe déjà en premier sur cette ligne : une seule assurance par ligne.');
       expect(c.netUpToDate, isTrue, reason: 'rien n\'a été écrit : le net reste valable');

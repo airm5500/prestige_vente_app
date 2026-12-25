@@ -20,6 +20,12 @@
 //    ne lit dans ce POST que `tiersPayantId`, `tierspayants` et `remiseId` (ni `valeur`, ni `taux`) : il n'est donc
 //    appelé que si le prix de référence n'a pas changé (sinon l'aperçu serait faux) ; échec, 403, 404, hors ligne :
 //    confirmation de la 5.20.0.
+//  - 5.28.0 : réponse du serveur du 25/12/2026, en attendant ses corrections 1, 3 et 5 (proposées, pas encore livrées) :
+//    autre assurance déjà en premier → ni POST …/parts ni question (refus local « X passe déjà en premier sur cette
+//    ligne. ») ; 400 sur …/parts (correction 1) → motif affiché tel quel, sans montants ; prix ou taux modifié non
+//    enregistré → question sans montants (pas de POST …/parts) ; après …/premier sans `parts` → un POST …/parts
+//    (même corps, lecture seule) et `avant` affiché en « Répartition enregistrée » (`parts` de …/premier utilisé s'il
+//    arrive un jour) ; `plafonne` est un indicateur de VENTE (« avant son plafond »).
 // Journaux : ni nom de patient, ni numéro de bon, ni montant (rien n'est journalisé ici).
 import 'package:prestige_vente_app/api/models/assurance_sale_summary.dart';
 import 'package:prestige_vente_app/api/models/reference_tp.dart';
@@ -117,6 +123,40 @@ abstract class PrixReferenceGateway {
   });
 }
 
+/// 5.28.0 — réponse de POST …/ligne/{detailId}/parts : la répartition (`avant`, `parts`), ou le refus du serveur
+/// (400, correction 1 proposée le 25/12/2026) dont le motif est affiché tel quel, sans montants.
+class ApercuPremier {
+  final ({List<PartLigneTp> avant, List<PartLigneTp> parts})? repartition;
+  final String? refus;
+  const ApercuPremier.repartition(({List<PartLigneTp> avant, List<PartLigneTp> parts}) this.repartition) : refus = null;
+  const ApercuPremier.refus(String this.refus) : repartition = null;
+
+  @override
+  String toString() => refus != null ? 'ApercuPremier(refus)' : 'ApercuPremier(…)';
+}
+
+/// 5.28.0 — interface à part (comme [PrixReferenceGateway]) : une passerelle qui ne l'implémente pas garde la lecture
+/// de la 5.21.0 ([PrixReferenceGateway.partsSiPremier], sans refus).
+abstract class ApercuPremierGateway {
+  /// POST …/ligne/{detailId}/parts (lecture seule) ; null si la route n'existe pas, échoue ou répond autre chose
+  /// qu'un 200 lisible ou un 400.
+  Future<ApercuPremier?> apercuPremier({
+    required String venteId,
+    required String detailId,
+    required String tiersPayantId,
+    required int valeur,
+    required List<VenteTp> tierspayants,
+  });
+}
+
+/// 5.28.0 — phrase ajoutée à la question « passe en premier » quand un prix ou un taux de référence vient d'être
+/// modifié sans avoir été enregistré : le serveur établit l'aperçu avec les références ENREGISTRÉES, il n'est donc pas
+/// demandé (aucun montant affiché).
+const String montantsApresEnregistrement = 'Les montants seront affichés une fois le prix enregistré.';
+
+/// 5.28.0 — refus local quand une AUTRE assurance passe déjà en premier sur la ligne (nom de l'organisme, `libelle`).
+String dejaEnPremier(ReferenceTp autre) => '${autre.nom} passe déjà en premier sur cette ligne.';
+
 /// Corps commun des écritures (§ 3.3) : `tierspayants` = TOUTES les assurances de la vente, comme net/assurance
 /// (taux DE LA VENTE). `remiseId` null : comme le calcul habituel du net de l'application (POST net/assurance), le
 /// serveur lit alors la remise posée sur la vente — mêmes montants que le chemin habituel.
@@ -194,6 +234,10 @@ class PlanReference {
   const PlanReference({this.etapes = const [], this.refus, this.aConfirmer});
 
   bool get vide => etapes.isEmpty && refus == null;
+
+  /// 5.28.0 (point 2) : un prix ou un taux modifié doit d'abord être enregistré (étape de saisie dans le plan) ; le
+  /// serveur établit l'aperçu de POST …/parts avec les références ENREGISTRÉES : la question est posée sans montants.
+  bool get referenceAEnregistrer => etapes.any((e) => !e.premier);
 }
 
 /// Construit le plan (§ 4, § 5.2, § 5.3) :
@@ -212,6 +256,9 @@ PlanReference planReference(List<ReferenceTp> refs, Map<String, SaisieTp> saisie
     if (motif != null) return PlanReference(refus: refs.length > 1 ? '${ref.nom} : $motif' : motif);
     final v = _entier(s.valeur)!, t = _entier(s.taux)!;
     if (priseEnChargeTotale && t == 100 && !ref.premier && ref.taux != 100) {
+      // 5.28.0 (réponse du serveur du 25/12/2026, point 1) : une autre assurance passe déjà en premier sur la ligne →
+      // …/premier refusera ; ni question, ni aperçu, rien n'est envoyé.
+      if (refs.where((x) => x.premier && x.tpId != ref.tpId).firstOrNull case final autre?) return PlanReference(refus: dejaEnPremier(autre));
       aConfirmer ??= ref;
       if (v != ref.valeur) etapes.add(EtapeReference.saisie(ref, valeur: v, taux: ref.taux));
       etapes.add(EtapeReference.premier(ref, valeur: v));

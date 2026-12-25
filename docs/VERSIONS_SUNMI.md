@@ -74,7 +74,15 @@ de paiement `cloturer:false` ; comptoir : refus du panier verrouillé affichés 
 
 ## Prestige Mobile V3 (5.0.0) : nouvelle fiche Sunmi
 
-Version en préparation (pas encore publiée) : **5.27.0+81** (`pubspec.yaml`) : les quantités « non enregistrées »
+Version en préparation (pas encore publiée) : **5.28.0+82** (`pubspec.yaml`) : prix de référence à la caisse (vente
+assurance), suite à la réponse du serveur du 25/12/2026 : plus de question « passe en premier » quand une autre
+assurance passe déjà en premier sur la ligne (message avec le nom de l'organisme) ; question sans montants tant qu'un
+prix modifié n'est pas enregistré ; répartition enregistrée relue après un passage en premier ; « avant son plafond »
+au lieu de « plafonné » ; encaissement bloqué tant que le net n'est pas revenu après une saisie (voir
+`docs/NOTE_VERSION_5.28.0.md`). Aucune permission ni bibliothèque ajoutée, aucune demande serveur nouvelle, aucune route
+ni corps de requête nouveau. Prestige Pointage reste 1.5.3+13.
+
+Avant : **5.27.0+81** (`pubspec.yaml`) : les quantités « non enregistrées »
 du pointage BL, du contrôle réception et du contrôle des livraisons sont gardées sur le téléphone avec leur auteur
 (coffre chiffré des explications d'écart) et restaurées après un arrêt de l'application, sans envoi automatique ;
 confirmation « Remplacer une saisie non envoyée ? » avant qu'une saisie remplace celle, non envoyée, d'un autre

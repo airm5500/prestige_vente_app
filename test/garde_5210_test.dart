@@ -17,8 +17,8 @@ final _journalisation = RegExp(r'journal\w*\(|debugPrint\(|print\(|\blog\(|Journ
 String _section(String s, String debut, String fin) => s.substring(s.indexOf(debut), s.indexOf(fin, s.indexOf(debut)));
 
 void main() {
-  test('version 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 puis 5.24.0+78 puis 5.25.0+79 puis 5.26.0+80 puis 5.27.0+81 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
-    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.27.0+81');
+  test('version 5.21.0+75 puis 5.22.0+76 puis 5.23.0+77 puis 5.24.0+78 puis 5.25.0+79 puis 5.26.0+80 puis 5.27.0+81 puis 5.28.0+82 (pubspec.yaml) ; note ; Prestige Pointage 1.5.3+13 ; demandes TestFlight inchangées', () {
+    expect(RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(_lire('pubspec.yaml'))!.group(1), '5.28.0+82');
     final note = _lire('docs/NOTE_VERSION_5.21.0.md');
     expect(note, startsWith('# Prestige Mobile V3 5.21.0+75'));
     for (final m in ['parts', 'POST', 'plafonné', 'avant → après', '3032e0de8']) {
@@ -83,12 +83,14 @@ void main() {
   test('POST …/parts : lecture seule, prix inchangé seulement ; délai de 0,7 s inchangé', () {
     expect(delaiConfirmationPremier, const Duration(milliseconds: 700));
     final p = _lire('lib/ventes/assurance/prise_en_charge_panel.dart');
-    expect(p, contains('if (valeur != choisie.valeur || _refs.any((r) => r.premier && r.tpId != choisie.tpId)) return;'));
+    // 5.28.0 : « prix inchangé » devient « aucune référence à enregistrer » (prix OU taux, toutes assurances du plan).
+    expect(p, contains('if (referenceModifiee || _refs.any((r) => r.premier && r.tpId != choisie.tpId)) return;'));
     final apercu = _section(p, 'final demande = ++_demandeEffets;', 'await _envoyer(plan);');
     expect(apercu, isNot(contains('_envoyer')));
     expect(apercu, isNot(contains('enregistrerPriseEnCharge')));
     final g = _lire('lib/ventes/core/vente_gateway.dart');
-    final post = _section(g, 'partsSiPremier({', '\n  }\n');
+    // 5.28.0 : le POST est dans apercuPremier (partsSiPremier en reprend la répartition).
+    final post = _section(g, 'Future<ApercuPremier?> apercuPremier({', '\n  }\n');
     expect(post, contains('_dio.post<dynamic>('));
     expect(post, isNot(matches(RegExp(r'_dio\.(put|delete)|SaleOpQueue|PendingSaleStore'))));
     expect(post, contains('} catch (_) {\n      return null;'));
